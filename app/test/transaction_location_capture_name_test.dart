@@ -45,19 +45,19 @@ void main() {
   double latitudeAt(double metres) => latitude + metres / 111195;
 
   Future<Transaction> transaction(String reference,
-      {int? profileId = 1}) async {
+      {int? profileId = 1, String type = 'DEBIT'}) async {
     final result = Transaction(
       reference: reference,
       amount: 25,
       bankId: 1,
-      type: 'DEBIT',
+      type: type,
       profileId: profileId,
     );
     await db.insert('transactions', <String, Object?>{
       'reference': reference,
       'amount': 25,
       'bankId': 1,
-      'type': 'DEBIT',
+      'type': type,
       'profileId': profileId,
     });
     return result;
@@ -71,8 +71,9 @@ void main() {
     double metres = 0,
     double? accuracy = 5,
     int? profileId = 1,
+    String type = 'DEBIT',
   }) async {
-    final tx = await transaction(reference, profileId: profileId);
+    final tx = await transaction(reference, profileId: profileId, type: type);
     await locations.saveLocation(
       transaction: tx,
       latitude: latitudeAt(metres),
@@ -118,6 +119,36 @@ void main() {
     expect(captured.capturedAt, capturedAt);
   });
 
+  for (final type in ['DEBIT', 'CREDIT']) {
+    test('nearby $type inherits a custom name from a coarse capture', () async {
+      await capture('original-home', accuracy: 100);
+      await locations.setPlaceNameForTransactionReferences(
+        ['original-home'],
+        'Home',
+      );
+
+      final captured = await capture(
+        'nearby',
+        metres: 6.1,
+        accuracy: 100,
+        type: type,
+      );
+
+      expect(captured.placeName, 'Home');
+      expect(captured.savedLocationId, isNotNull);
+      expect(captured.latitude, latitudeAt(6.1));
+      expect(captured.accuracy, 100);
+      expect(captured.capturedAt, capturedAt);
+      final original = await read('original-home');
+      expect(original.savedLocationId, captured.savedLocationId);
+      expect(original.latitude, latitude);
+      expect(original.accuracy, 100);
+      final anchor = (await places.getSavedLocations()).single;
+      expect(anchor.latitude, latitude);
+      expect(anchor.longitude, longitude);
+    });
+  }
+
   test('an existing custom name becomes a fixed anchor without drifting',
       () async {
     await namedTransaction('original', 'Favorite café');
@@ -138,21 +169,32 @@ void main() {
 
   test('capture uses the 50 metre limit regardless of map zoom', () async {
     await savedPlace('Home');
-    expect((await capture('inside', metres: 49)).placeName, 'Home');
-    expect((await capture('outside', metres: 51)).placeName, isNull);
+    expect(
+        (await capture('inside', metres: 49, accuracy: 100)).placeName, 'Home');
+    expect((await capture('outside', metres: 51, accuracy: 100)).placeName,
+        isNull);
   });
 
-  for (final accuracy in <double?>[null, -1, 51, 250]) {
-    test(
-        'capture with accuracy $accuracy keeps coordinates without a guessed name',
+  for (final accuracy in <double?>[null, -1, 51, 100, 250]) {
+    test('nearby saved place matches regardless of reported accuracy $accuracy',
         () async {
-      await savedPlace('Home');
-      final captured = await capture('uncertain', accuracy: accuracy);
-      expect(captured.latitude, latitude);
-      expect(captured.placeName, isNull);
-      expect(captured.savedLocationId, isNull);
+      final home = await savedPlace('Home');
+      final captured =
+          await capture('uncertain', metres: 20, accuracy: accuracy);
+      expect(captured.latitude, latitudeAt(20));
+      expect(captured.accuracy, accuracy);
+      expect(captured.placeName, 'Home');
+      expect(captured.savedLocationId, home.id);
     });
   }
+
+  test('an unnamed capture does not supply a place name', () async {
+    await capture('unnamed', accuracy: 100);
+    final nearby = await capture('nearby', metres: 6.1, accuracy: 100);
+    expect(nearby.placeName, isNull);
+    expect(nearby.savedLocationId, isNull);
+    expect(await places.getSavedLocations(), isEmpty);
+  });
 
   test('ambiguous saved places do not fall back to a historic custom name',
       () async {
@@ -160,7 +202,7 @@ void main() {
     await savedPlace('Office', metres: 60);
     await namedTransaction('historic-home', 'Home', metres: 30);
 
-    final captured = await capture('between', metres: 30);
+    final captured = await capture('between', metres: 30, accuracy: 100);
     expect(captured.placeName, isNull);
     expect(captured.savedLocationId, isNull);
   });
@@ -181,7 +223,7 @@ void main() {
     expect(captured.savedLocationId, home.id);
   });
 
-  test('poor accuracy in a historic named capture does not become an anchor',
+  test('a user-named capture remains an anchor despite its GPS uncertainty',
       () async {
     await namedTransaction('uncertain-home', 'Home');
     await db.update(
@@ -190,8 +232,11 @@ void main() {
       where: 'transactionReference = ?',
       whereArgs: ['uncertain-home'],
     );
-    expect((await capture('new')).placeName, isNull);
-    expect(await places.getSavedLocations(), isEmpty);
+    final nearby = await capture('new', metres: 20);
+    expect(nearby.placeName, 'Home');
+    expect(nearby.savedLocationId, isNotNull);
+    expect((await places.getSavedLocations()).single.latitude, latitude);
+    expect((await capture('outside', metres: 60)).placeName, isNull);
   });
 
   test('the stored transaction profile wins when the active profile changes',
