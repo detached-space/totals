@@ -105,7 +105,7 @@ class RedesignShellState extends State<RedesignShell>
   bool _isAuthenticating = false;
   bool _hasInitializedSmsPermissions = false;
   bool _hasCheckedNotificationPermissions = false;
-  bool _isShowingFirstRunTutorial = false;
+  bool _isFirstRunTutorialPending = false;
   WidgetLaunchTarget? _pendingWidgetLaunchTarget;
   String? _pendingNotificationReference;
   OpenSharedExpensesIntent? _pendingSharedExpensesIntent;
@@ -249,7 +249,7 @@ class RedesignShellState extends State<RedesignShell>
       // Not over the first-run tutorial: its prompts come once it's closed.
       if (_isAuthenticated &&
           !_hasInitializedSmsPermissions &&
-          !_isShowingFirstRunTutorial) {
+          !_isFirstRunTutorialPending) {
         unawaited(_initSmsPermissions());
       }
     }
@@ -312,6 +312,9 @@ class RedesignShellState extends State<RedesignShell>
 
   void _onAuthSuccess() {
     if (!mounted) return;
+    // Claimed now rather than once the sheet is up: closing the unlock prompt resumes the
+    // app right away, and that resume mustn't put the SMS prompt over the tutorial.
+    _isFirstRunTutorialPending = OnboardingService.instance.shouldShow;
     setState(() => _isAuthenticated = true);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !_isAuthenticated) return;
@@ -358,21 +361,20 @@ class RedesignShellState extends State<RedesignShell>
   /// On a fresh install, the video of how to add a bank account, once (see
   /// [OnboardingService]). Completes when the sheet is closed, whichever way.
   Future<void> _showFirstRunTutorial() async {
-    final onboarding = OnboardingService.instance;
-    if (!onboarding.shouldShow) return;
-    await onboarding.markCompleted();
-    if (!mounted) return;
-    final FeaturePreviewItem tutorial;
     try {
-      tutorial = addBankAccountsPreview;
-    } on StateError {
-      return; // This build has no tutorial videos configured.
-    }
-    _isShowingFirstRunTutorial = true;
-    try {
+      final onboarding = OnboardingService.instance;
+      if (!onboarding.shouldShow) return;
+      await onboarding.markCompleted();
+      if (!mounted) return;
+      final FeaturePreviewItem tutorial;
+      try {
+        tutorial = addBankAccountsPreview;
+      } on StateError {
+        return; // This build has no tutorial videos configured.
+      }
       await showFeaturePreviewSheet(context, items: [tutorial]);
     } finally {
-      _isShowingFirstRunTutorial = false;
+      _isFirstRunTutorialPending = false;
     }
   }
 

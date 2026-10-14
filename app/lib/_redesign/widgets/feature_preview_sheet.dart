@@ -46,7 +46,7 @@ const String addBankAccountsPreviewPlaceholderAsset =
     'assets/images/tutorials/add_account_blurred.webp';
 const String addBankAccountsPreviewCacheKey = 'tutorials/v1/add_account.mp4';
 const String addBankAccountsPreviewDescription =
-    'Open Money, then Accounts, and tap Add Account. Pick your bank, then enter your account number and name. Keep Sync SMS History on to import your past transactions.';
+    'Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep Sync SMS History on to import past transactions.';
 const int _featurePreviewCacheSize = 100 * 1024 * 1024;
 const int _featurePreviewCacheFileSize = 20 * 1024 * 1024;
 
@@ -149,7 +149,7 @@ class FeaturePreviewItem {
 /// How to add a bank account: shown once when the app is first opened, and in Discover Totals.
 FeaturePreviewItem get addBankAccountsPreview => FeaturePreviewItem(
       title: 'Add Bank Accounts',
-      summary: 'Pick your bank and import its SMS history',
+      summary: 'Add the banks Totals finds in your SMS',
       description: addBankAccountsPreviewDescription,
       videoUrl: addBankAccountsPreviewUrl,
       videoCacheKey: addBankAccountsPreviewCacheKey,

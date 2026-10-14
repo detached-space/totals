@@ -34,7 +34,7 @@ void main() {
     expect(find.text('Discover Totals'), findsOneWidget);
     expect(find.text('Add Bank Accounts'), findsOneWidget);
     expect(
-      find.text('Pick your bank and import its SMS history'),
+      find.text('Add the banks Totals finds in your SMS'),
       findsOneWidget,
     );
     expect(find.text('Auto-Categorization'), findsOneWidget);

@@ -2266,10 +2266,10 @@ class AppLocalizations {
     "Auto-Categorization": "ራስ-ሰር ምደባ",
     "Future transactions matched automatically": "የወደፊት ትራንዛክሽኖች በራስ-ሰር ይዛመዳሉ",
     "Add Bank Accounts": "የባንክ አካውንቶችን ያክሉ",
-    "Pick your bank and import its SMS history":
-        "ባንክዎን ይምረጡና የኤስኤምኤስ ታሪኩን ያስገቡ",
-    "Open Money, then Accounts, and tap Add Account. Pick your bank, then enter your account number and name. Keep Sync SMS History on to import your past transactions.":
-        "ገንዘብን፣ ከዚያ አካውንቶችን ይክፈቱና አካውንት አክልን ይንኩ። ባንክዎን ይምረጡ፣ ከዚያ የአካውንት ቁጥርዎንና ስምዎን ያስገቡ። ያለፉ ትራንዛክሽኖችዎን ለማስገባት የኤስኤምኤስ ታሪክ አመሳስልን ያብሩ።",
+    "Add the banks Totals finds in your SMS":
+        "Totals በኤስኤምኤስዎ ውስጥ ያገኛቸውን ባንኮች ያክሉ",
+    "Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep Sync SMS History on to import past transactions.":
+        "ገንዘብን፣ ከዚያ አካውንቶችን ይክፈቱና Totals በኤስኤምኤስዎ ውስጥ ያገኘውን ባንክ ይንኩ፤ ለሌላ ባንክ አካውንት አክልን ይንኩ። የአካውንት ቁጥርዎን (ለቴሌብር ስልክ ቁጥርዎን) እና ስምዎን ያስገቡ፣ ያለፉ ትራንዛክሽኖችን ለማስገባትም የኤስኤምኤስ ታሪክ አመሳስልን እንደበራ ይተዉት።",
     "Auto-categorization is turned off": "ራስ-ሰር ምደባ ጠፍቷል",
     "No auto-categorization rules yet.": "እስካሁን የራስ-ሰር ምደባ ደንቦች የሉም።",
     "Share or scan rules": "ደንቦችን አጋራ ወይም ቃኝ",
