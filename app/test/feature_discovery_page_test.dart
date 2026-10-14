@@ -20,6 +20,10 @@ void main() {
   });
 
   testWidgets('lists tutorials and opens the selected preview', (tester) async {
+    // Tall enough for every card to be built.
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ChangeNotifierProvider<ThemeProvider>(
         create: (_) => ThemeProvider(initialThemeMode: ThemeMode.system),
@@ -28,6 +32,11 @@ void main() {
     );
 
     expect(find.text('Discover Totals'), findsOneWidget);
+    expect(find.text('Add Bank Accounts'), findsOneWidget);
+    expect(
+      find.text('Pick your bank and import its SMS history'),
+      findsOneWidget,
+    );
     expect(find.text('Auto-Categorization'), findsOneWidget);
     expect(
       find.text('Future transactions matched automatically'),

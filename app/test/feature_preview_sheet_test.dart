@@ -23,8 +23,11 @@ void main() {
   });
 
   test('default previews use versioned R2 videos and cache keys', () {
-    expect(totalsFeaturePreviews, hasLength(6));
-    final autoCategorizationPreview = totalsFeaturePreviews.first;
+    expect(totalsFeaturePreviews, hasLength(7));
+    final addBankAccountsPreview = totalsFeaturePreviews.first;
+    final autoCategorizationPreview = totalsFeaturePreviews.firstWhere(
+      (preview) => preview.title == 'Auto-Categorization',
+    );
     final quickAccessAccountPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Quick Account Access',
     );
@@ -40,6 +43,19 @@ void main() {
     final telegramBackupPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Telegram Backup',
     );
+
+    expect(addBankAccountsPreview.title, 'Add Bank Accounts');
+    expect(addBankAccountsPreview.videoUrl, addBankAccountsPreviewUrl);
+    expect(
+      addBankAccountsPreview.videoUrl,
+      'https://tutorials.example.invalid/tutorials/v1/add_account.mp4',
+    );
+    expect(addBankAccountsPreview.videoCacheKey, addBankAccountsPreviewCacheKey);
+    expect(
+      addBankAccountsPreview.videoPlaceholderAsset,
+      addBankAccountsPreviewPlaceholderAsset,
+    );
+    expect(addBankAccountsPreview.isNew, isFalse);
 
     expect(autoCategorizationPreview.videoUrl, autoCategorizationPreviewUrl);
     expect(
@@ -172,14 +188,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('Auto-Categorization'), findsOneWidget);
+    expect(find.text('Add Bank Accounts'), findsOneWidget);
     expect(
-      find.text(autoCategorizationPreviewDescription),
+      find.text(addBankAccountsPreviewDescription),
       findsOneWidget,
     );
     expect(
       tester
-          .widget<Text>(find.text(autoCategorizationPreviewDescription))
+          .widget<Text>(find.text(addBankAccountsPreviewDescription))
           .textAlign,
       TextAlign.justify,
     );
@@ -190,7 +206,7 @@ void main() {
     );
     expect(find.text('Okay'), findsOneWidget);
     expect(
-      tester.getBottomLeft(find.text(autoCategorizationPreviewDescription)).dy,
+      tester.getBottomLeft(find.text(addBankAccountsPreviewDescription)).dy,
       lessThan(
         tester.getTopLeft(find.widgetWithText(FilledButton, 'Okay')).dy,
       ),
@@ -356,7 +372,7 @@ void main() {
       expect(playerController.dataSources, hasLength(1));
       expect(
         playerController.dataSources.single.url,
-        autoCategorizationPreviewUrl,
+        addBankAccountsPreviewUrl,
       );
       expect(playerController.maximumConcurrentSetups, 1);
 
@@ -390,7 +406,7 @@ void main() {
       expect(playerController.dataSources, hasLength(2));
       expect(
         playerController.dataSources.last.url,
-        quickAccessAccountPreviewUrl,
+        autoCategorizationPreviewUrl,
       );
       expect(playerController.maximumConcurrentSetups, 1);
       expect(playerController.concurrentSetups, 1);

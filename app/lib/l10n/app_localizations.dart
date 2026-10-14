@@ -583,6 +583,7 @@ class AppLocalizations {
         "እርግጠኛ ነዎት ይህን አካውንት መሰረዝ ይፈልጋሉ?",
     "Cash Wallet": "የጥሬ ገንዘብ ቦርሳ",
     "On-hand cash": "በእጅ ያለ ጥሬ ገንዘብ",
+    "Not in total balance": "በአጠቃላይ ቀሪ ሂሳብ ውስጥ አይቆጠርም",
     "Show in total balance": "በጠቅላላ ቀሪ ሂሳብ ውስጥ አሳይ",
     "Cash wallet included in total balance.":
         "የጥሬ ገንዘብ ቦርሳ በጠቅላላ ቀሪ ሂሳብ ውስጥ ተካቷል።",
@@ -2264,6 +2265,11 @@ class AppLocalizations {
     "No custom income categories yet.": "እስካሁን ብጁ የገቢ ምድቦች የሉም።",
     "Auto-Categorization": "ራስ-ሰር ምደባ",
     "Future transactions matched automatically": "የወደፊት ትራንዛክሽኖች በራስ-ሰር ይዛመዳሉ",
+    "Add Bank Accounts": "የባንክ አካውንቶችን ያክሉ",
+    "Pick your bank and import its SMS history":
+        "ባንክዎን ይምረጡና የኤስኤምኤስ ታሪኩን ያስገቡ",
+    "Open Money, then Accounts, and tap Add Account. Pick your bank, then enter your account number and name. Keep Sync SMS History on to import your past transactions.":
+        "ገንዘብን፣ ከዚያ አካውንቶችን ይክፈቱና አካውንት አክልን ይንኩ። ባንክዎን ይምረጡ፣ ከዚያ የአካውንት ቁጥርዎንና ስምዎን ያስገቡ። ያለፉ ትራንዛክሽኖችዎን ለማስገባት የኤስኤምኤስ ታሪክ አመሳስልን ያብሩ።",
     "Auto-categorization is turned off": "ራስ-ሰር ምደባ ጠፍቷል",
     "No auto-categorization rules yet.": "እስካሁን የራስ-ሰር ምደባ ደንቦች የሉም።",
     "Share or scan rules": "ደንቦችን አጋራ ወይም ቃኝ",

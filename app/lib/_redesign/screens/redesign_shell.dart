@@ -17,6 +17,7 @@ import 'package:totals/_redesign/screens/money/money_page.dart';
 import 'package:totals/_redesign/screens/budget_page.dart';
 import 'package:totals/_redesign/screens/settings_page.dart';
 import 'package:totals/_redesign/screens/shared_expenses_page.dart';
+import 'package:totals/_redesign/widgets/feature_preview_sheet.dart';
 import 'package:totals/_redesign/widgets/redesign_bottom_nav.dart';
 import 'package:totals/screens/accounts_page.dart';
 import 'package:totals/screens/verify_payments_page.dart';
@@ -36,6 +37,7 @@ import 'package:totals/services/bank_detection_startup_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/notification_intent_bus.dart';
+import 'package:totals/services/onboarding_service.dart';
 import 'package:totals/services/shared_expense_notification_coordinator.dart';
 import 'package:totals/services/shared_expense_push_notification_service.dart';
 import 'package:totals/services/shared_expense_vault_service.dart';
@@ -103,6 +105,7 @@ class RedesignShellState extends State<RedesignShell>
   bool _isAuthenticating = false;
   bool _hasInitializedSmsPermissions = false;
   bool _hasCheckedNotificationPermissions = false;
+  bool _isShowingFirstRunTutorial = false;
   WidgetLaunchTarget? _pendingWidgetLaunchTarget;
   String? _pendingNotificationReference;
   OpenSharedExpensesIntent? _pendingSharedExpensesIntent;
@@ -243,7 +246,10 @@ class RedesignShellState extends State<RedesignShell>
     if (state == AppLifecycleState.resumed) {
       unawaited(SmsConfigService().syncRemoteConfig());
       unawaited(SyncService.instance.requestDrain(reason: 'resume'));
-      if (_isAuthenticated && !_hasInitializedSmsPermissions) {
+      // Not over the first-run tutorial: its prompts come once it's closed.
+      if (_isAuthenticated &&
+          !_hasInitializedSmsPermissions &&
+          !_isShowingFirstRunTutorial) {
         unawaited(_initSmsPermissions());
       }
     }
@@ -309,6 +315,10 @@ class RedesignShellState extends State<RedesignShell>
     setState(() => _isAuthenticated = true);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !_isAuthenticated) return;
+      // On a fresh install the tutorial comes first; the permission prompts wait for it to
+      // be closed.
+      await _showFirstRunTutorial();
+      if (!mounted || !_isAuthenticated) return;
       await _initSmsPermissions();
       if (!mounted || !_isAuthenticated) return;
       await _checkNotificationPermissions();
@@ -343,6 +353,27 @@ class RedesignShellState extends State<RedesignShell>
         unawaited(AppUpdateService.instance.checkOnLaunch(context));
       }
     });
+  }
+
+  /// On a fresh install, the video of how to add a bank account, once (see
+  /// [OnboardingService]). Completes when the sheet is closed, whichever way.
+  Future<void> _showFirstRunTutorial() async {
+    final onboarding = OnboardingService.instance;
+    if (!onboarding.shouldShow) return;
+    await onboarding.markCompleted();
+    if (!mounted) return;
+    final FeaturePreviewItem tutorial;
+    try {
+      tutorial = addBankAccountsPreview;
+    } on StateError {
+      return; // This build has no tutorial videos configured.
+    }
+    _isShowingFirstRunTutorial = true;
+    try {
+      await showFeaturePreviewSheet(context, items: [tutorial]);
+    } finally {
+      _isShowingFirstRunTutorial = false;
+    }
   }
 
   Future<void> _handleNotificationCategorize(String reference) async {

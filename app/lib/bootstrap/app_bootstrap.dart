@@ -12,6 +12,7 @@ import 'package:totals/repositories/profile_repository.dart';
 import 'package:totals/services/data_sync/data_sync_scheduler.dart';
 import 'package:totals/services/data_sync/data_sync_settings_service.dart';
 import 'package:totals/services/notification_scheduler.dart';
+import 'package:totals/services/onboarding_service.dart';
 import 'package:totals/services/totals_engine_client.dart';
 import 'package:totals/services/widget_launch_intent_service.dart';
 import 'package:totals/services/widget_refresh_scheduler.dart';
@@ -278,6 +279,14 @@ class AppBootstrapper {
       phase: BootstrapPhase.initializingProfile,
       onPhaseChanged: onPhaseChanged,
       task: () => ProfileRepository().initializeDefaultProfile(),
+    );
+
+    // Fresh installs are shown how to add a bank account; updates never are (see
+    // OnboardingService).
+    await _runNonFatal(
+      phase: BootstrapPhase.initializingServices,
+      onPhaseChanged: onPhaseChanged,
+      task: OnboardingService.instance.resolve,
     );
 
     await _runNonFatal(
