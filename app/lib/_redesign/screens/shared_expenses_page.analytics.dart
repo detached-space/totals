@@ -2058,6 +2058,10 @@ class _SharedSpendingByDayPanel extends StatelessWidget {
     final infoText = maxValue > 0
         ? '${context.l10nText('Peak')}: $peakLabel'
         : context.l10nText('No shared spending in this range.');
+    // Dark mode is monochrome: the other days' bars are grey rather than indigo.
+    final barColors = AppColors.isDark(context)
+        ? const [AppColors.darkTextSecondary, Color(0xFF868E96)]
+        : const [Color(0xFF7C83EA), Color(0xFF5B60D9)];
 
     return Container(
       width: double.infinity,
@@ -2160,17 +2164,14 @@ class _SharedSpendingByDayPanel extends StatelessWidget {
                                         Color(0xFF4ADE80),
                                         Color(0xFF22C55E),
                                       ]
-                                    : const [
-                                        Color(0xFF7C83EA),
-                                        Color(0xFF5B60D9),
-                                      ],
+                                    : barColors,
                               ),
                               borderRadius: BorderRadius.circular(7),
                               boxShadow: [
                                 BoxShadow(
                                   color: (isPeak
                                           ? const Color(0xFF22C55E)
-                                          : const Color(0xFF5B60D9))
+                                          : barColors.last)
                                       .withValues(alpha: 0.18),
                                   blurRadius: 10,
                                   offset: const Offset(0, 4),

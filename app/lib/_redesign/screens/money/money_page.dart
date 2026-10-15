@@ -11338,6 +11338,10 @@ class _AnalyticsSpendingByDayCard extends StatelessWidget {
         : '${context.l10nText('No expenses in')} $periodLabel.';
     final infoText =
         maxValue > 0 ? '${context.l10nText('Peak')}: $peakDay' : emptyText;
+    // Dark mode is monochrome: the other days' bars are grey rather than indigo.
+    final barColors = AppColors.isDark(context)
+        ? const [AppColors.darkTextSecondary, Color(0xFF868E96)]
+        : const [Color(0xFF7C83EA), Color(0xFF5B60D9)];
     final titleStyle = TextStyle(
       color: AppColors.textPrimary(context),
       fontSize: 20,
@@ -11512,17 +11516,14 @@ class _AnalyticsSpendingByDayCard extends StatelessWidget {
                                                 Color(0xFF4ADE80),
                                                 Color(0xFF22C55E),
                                               ]
-                                            : const [
-                                                Color(0xFF7C83EA),
-                                                Color(0xFF5B60D9),
-                                              ],
+                                            : barColors,
                                       ),
                                       borderRadius: BorderRadius.circular(7),
                                       boxShadow: [
                                         BoxShadow(
                                           color: (isPeak
                                                   ? const Color(0xFF22C55E)
-                                                  : const Color(0xFF5B60D9))
+                                                  : barColors.last)
                                               .withValues(alpha: 0.18),
                                           blurRadius: 10,
                                           offset: const Offset(0, 4),
@@ -11791,7 +11792,10 @@ class _AnalyticsTopRecipientsCard extends StatelessWidget {
                                             decoration: BoxDecoration(
                                               color: snapshot.showIncome
                                                   ? AppColors.incomeSuccess
-                                                  : const Color(0xFF6D7EE8),
+                                                  : AppColors.isDark(context)
+                                                      ? AppColors
+                                                          .darkTextSecondary
+                                                      : const Color(0xFF6D7EE8),
                                               borderRadius:
                                                   BorderRadius.circular(99),
                                             ),
