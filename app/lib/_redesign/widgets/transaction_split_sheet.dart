@@ -392,10 +392,10 @@ class _TransactionSplitSheetState extends State<TransactionSplitSheet> {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: _canSave
-                                ? const LinearGradient(
+                                ? LinearGradient(
                                     colors: <Color>[
-                                      AppColors.primaryLight,
-                                      AppColors.primaryDark,
+                                      AppColors.accent(context),
+                                      AppColors.accentFill(context),
                                     ],
                                   )
                                 : null,
@@ -414,19 +414,19 @@ class _TransactionSplitSheetState extends State<TransactionSplitSheet> {
                               minimumSize: const Size.fromHeight(48),
                               backgroundColor: Colors.transparent,
                               disabledBackgroundColor: Colors.transparent,
-                              foregroundColor: AppColors.white,
+                              foregroundColor: AppColors.onAccent(context),
                               shadowColor: Colors.transparent,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             child: _isSaving
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 19,
                                     height: 19,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: AppColors.white,
+                                      color: AppColors.onAccent(context),
                                     ),
                                   )
                                 : Text(
@@ -472,7 +472,7 @@ class _TransactionSplitSheetState extends State<TransactionSplitSheet> {
     final isRemainder = index == _drafts.length - 1;
     final color = categoryPaletteColor(
       draft.category,
-      fallback: AppColors.primaryLight,
+      fallback: AppColors.accent(context),
     );
 
     return Container(
@@ -528,7 +528,7 @@ class _TransactionSplitSheetState extends State<TransactionSplitSheet> {
                 Text(
                   context.l10nText('Auto remainder'),
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -574,8 +574,8 @@ class _TransactionSplitSheetState extends State<TransactionSplitSheet> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(9),
-                    borderSide: const BorderSide(
-                      color: AppColors.primaryLight,
+                    borderSide: BorderSide(
+                      color: AppColors.accent(context),
                       width: 1.4,
                     ),
                   ),
@@ -615,10 +615,10 @@ class _SplitTotalCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight.withValues(alpha: 0.08),
+        color: AppColors.accent(context).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.primaryLight.withValues(alpha: 0.2),
+          color: AppColors.accent(context).withValues(alpha: 0.2),
         ),
       ),
       child: Row(
@@ -662,7 +662,7 @@ class _SplitTotalCard extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryLight,
+              foregroundColor: AppColors.accent(context),
               visualDensity: VisualDensity.compact,
             ),
           ),

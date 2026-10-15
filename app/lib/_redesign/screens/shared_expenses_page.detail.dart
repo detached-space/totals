@@ -1105,10 +1105,10 @@ class _SharedBalanceSubtitle extends StatelessWidget {
     }
 
     final linkStyle = baseStyle?.copyWith(
-      color: AppColors.primaryLight,
+      color: AppColors.accent(context),
       fontWeight: FontWeight.w800,
       decoration: TextDecoration.underline,
-      decorationColor: AppColors.primaryLight.withValues(alpha: 0.55),
+      decorationColor: AppColors.accent(context).withValues(alpha: 0.55),
     );
 
     return Semantics(
@@ -1194,7 +1194,7 @@ class _SharedGroupTabButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.primaryDark : Colors.transparent,
+            color: isSelected ? AppColors.accentFill(context) : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: AnimatedDefaultTextStyle(
@@ -1202,7 +1202,7 @@ class _SharedGroupTabButton extends StatelessWidget {
             curve: Curves.easeOutCubic,
             style: TextStyle(
               color: isSelected
-                  ? AppColors.white
+                  ? AppColors.onAccent(context)
                   : AppColors.textSecondary(context),
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -1486,10 +1486,10 @@ class _SharedExpenseRow extends StatelessWidget {
                                 ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               AppIcons.receipt_long_rounded,
                               size: 13,
-                              color: AppColors.primaryLight,
+                              color: AppColors.accent(context),
                             ),
                             const SizedBox(width: 6),
                             Expanded(
@@ -1503,7 +1503,7 @@ class _SharedExpenseRow extends StatelessWidget {
                                     .textTheme
                                     .bodySmall
                                     ?.copyWith(
-                                      color: AppColors.primaryLight,
+                                      color: AppColors.accent(context),
                                       fontWeight: FontWeight.w700,
                                     ),
                               ),
@@ -2040,13 +2040,13 @@ class _PartialSettleSheetState extends State<_PartialSettleSheet> {
               padding:
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: AppColors.primaryLight.withValues(alpha: 0.1),
+                color: AppColors.accent(context).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 owedLine,
-                style: const TextStyle(
-                  color: AppColors.primaryLight,
+                style: TextStyle(
+                  color: AppColors.accent(context),
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -2604,7 +2604,7 @@ class _SharedSectionHeader extends StatelessWidget {
           TextButton(
             onPressed: onAction,
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryLight,
+              foregroundColor: AppColors.accent(context),
               textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w900,
                   ),
@@ -2644,10 +2644,10 @@ class _SharedDetailEmptyBlock extends StatelessWidget {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.1),
+              color: AppColors.accent(context).withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: AppColors.primaryLight, size: 20),
+            child: Icon(icon, color: AppColors.accent(context), size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(

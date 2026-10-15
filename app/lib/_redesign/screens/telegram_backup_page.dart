@@ -551,12 +551,12 @@ class _TelegramBackupPageState extends State<TelegramBackupPage> {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withValues(alpha: 0.12),
+                      color: AppColors.accent(context).withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.send_rounded,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1120,8 +1120,8 @@ class _SetupStep extends StatelessWidget {
                 TextSpan(text: text.substring(0, linkStart)),
                 TextSpan(
                   text: linkedText,
-                  style: const TextStyle(
-                    color: AppColors.primaryLight,
+                  style: TextStyle(
+                    color: AppColors.accent(context),
                     fontWeight: FontWeight.w700,
                     decoration: TextDecoration.underline,
                   ),
@@ -1154,15 +1154,15 @@ class _SetupStep extends StatelessWidget {
         Container(
           width: 24,
           height: 24,
-          decoration: const BoxDecoration(
-            color: AppColors.primaryDark,
+          decoration: BoxDecoration(
+            color: AppColors.accentFill(context),
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Text(
             '$number',
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: AppColors.onAccent(context),
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -1202,12 +1202,12 @@ class _BackupTile extends StatelessWidget {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.12),
+              color: AppColors.accent(context).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(
+            child: Icon(
               AppIcons.cloud_download,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
               size: 20,
             ),
           ),

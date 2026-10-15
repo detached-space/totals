@@ -306,7 +306,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
         final String? trailing;
         if (st.running) {
           icon = Icons.sync_rounded;
-          color = AppColors.primaryLight;
+          color = AppColors.accent(context);
           text = st.hasProgress ? 'Syncing ${st.fraction}' : 'Preparing sync';
           trailing = st.hasProgress ? '${st.percent}%' : null;
         } else if (!st.hasResult) {
@@ -321,7 +321,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
           trailing = _relativeTime(st.at!);
         } else if (st.retried > 0) {
           icon = Icons.schedule_rounded;
-          color = AppColors.primaryLight;
+          color = AppColors.accent(context);
           text = '${st.sent} sent · ${st.retried} retrying';
           trailing = _relativeTime(st.at!);
         } else if (st.sent > 0) {
@@ -407,7 +407,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: value,
-            activeThumbColor: AppColors.primaryLight,
+            activeThumbColor: AppColors.accent(context),
             onChanged: (v) => _settings.setNotify(v),
             title: Text(
               'Notify me about syncs',
@@ -447,7 +447,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
               ),
               Switch.adaptive(
                 value: _enabled,
-                activeThumbColor: AppColors.primaryLight,
+                activeThumbColor: AppColors.accent(context),
                 onChanged: _toggleMaster,
               ),
             ],
@@ -492,7 +492,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
           DataSyncTile(
             icon: AppIcons.cloud_download,
             iconColor:
-                dest.enabled ? AppColors.primaryLight : AppColors.slate400,
+                dest.enabled ? AppColors.accent(context) : AppColors.slate400,
             title: dest.name,
             subtitle: '${dest.authType.label} · ${_host(dest.baseUrl)}',
             onTap: () => _addOrEditDestination(dest),
@@ -501,7 +501,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
               children: [
                 Switch.adaptive(
                   value: dest.enabled,
-                  activeThumbColor: AppColors.primaryLight,
+                  activeThumbColor: AppColors.accent(context),
                   onChanged: (v) => _toggleDestination(dest, v),
                 ),
                 IconButton(
@@ -544,7 +544,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
           DataSyncTile(
             icon: AppIcons.bolt_rounded,
             iconColor:
-                rule.enabled ? AppColors.primaryLight : AppColors.slate400,
+                rule.enabled ? AppColors.accent(context) : AppColors.slate400,
             title: rule.name,
             subtitle: '${rule.entity.label} → ${_destName(rule.destinationId)}',
             onTap: () => _addOrEditRule(rule),
@@ -563,7 +563,7 @@ class _DataSyncHomePageState extends State<DataSyncHomePage> {
         if (rule.lastStatus != null) DataSyncStatusPill(rule.lastStatus!),
         Switch.adaptive(
           value: rule.enabled,
-          activeThumbColor: AppColors.primaryLight,
+          activeThumbColor: AppColors.accent(context),
           onChanged: (v) => _toggleRule(rule, v),
         ),
         IconButton(

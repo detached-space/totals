@@ -312,7 +312,7 @@ class _RedesignHomePageState extends State<RedesignHomePage>
             child: Stack(
               children: [
                 RefreshIndicator(
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   onRefresh: provider.loadData,
                   child: SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -379,7 +379,7 @@ class _RedesignHomePageState extends State<RedesignHomePage>
                                         style: TextButton.styleFrom(
                                           padding: EdgeInsets.zero,
                                           foregroundColor:
-                                              AppColors.primaryLight,
+                                              AppColors.accent(context),
                                         ),
                                         child:
                                             Text(context.l10nText('See all')),
@@ -669,8 +669,8 @@ class _RedesignHomePageState extends State<RedesignHomePage>
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accentFill(context),
+                foregroundColor: AppColors.onAccent(context),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -926,8 +926,9 @@ class _TotalBalanceCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.primaryDark,
+          color: AppColors.heroFill(context),
           borderRadius: BorderRadius.circular(12),
+          border: AppColors.heroBorder(context),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -939,7 +940,7 @@ class _TotalBalanceCard extends StatelessWidget {
                     hasAddedBankAccounts ? 'TOTAL BALANCE' : 'GET STARTED',
                   ),
                   style: TextStyle(
-                    color: AppColors.white.withValues(alpha: 0.85),
+                    color: AppColors.onHero(context).withValues(alpha: 0.85),
                     fontSize: 12,
                     letterSpacing: 1.1,
                     fontWeight: FontWeight.w500,
@@ -953,8 +954,8 @@ class _TotalBalanceCard extends StatelessWidget {
                 children: [
                   Text(
                     '$currencyLabel $displayBalance',
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: AppColors.onHero(context),
                       fontSize: 32,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,
@@ -964,7 +965,8 @@ class _TotalBalanceCard extends StatelessWidget {
                   IconButton(
                     onPressed: onToggleBalance,
                     style: IconButton.styleFrom(
-                      foregroundColor: AppColors.white.withValues(alpha: 0.9),
+                      foregroundColor:
+                          AppColors.onHero(context).withValues(alpha: 0.9),
                       padding: EdgeInsets.zero,
                       fixedSize: const Size.square(60),
                     ),
@@ -988,7 +990,8 @@ class _TotalBalanceCard extends StatelessWidget {
                       Text(
                         context.l10nText('How did I get here?'),
                         style: TextStyle(
-                          color: AppColors.white.withValues(alpha: 0.85),
+                          color:
+                              AppColors.onHero(context).withValues(alpha: 0.85),
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -997,7 +1000,7 @@ class _TotalBalanceCard extends StatelessWidget {
                       Icon(
                         AppIcons.arrow_forward,
                         size: 14,
-                        color: AppColors.white.withValues(alpha: 0.8),
+                        color: AppColors.onHero(context).withValues(alpha: 0.8),
                       ),
                     ],
                   ),
@@ -1006,7 +1009,7 @@ class _TotalBalanceCard extends StatelessWidget {
               const SizedBox(height: 10),
               Container(
                 height: 1,
-                color: AppColors.white.withValues(alpha: 0.22),
+                color: AppColors.onHero(context).withValues(alpha: 0.22),
               ),
               const SizedBox(height: 10),
               Row(
@@ -1032,8 +1035,8 @@ class _TotalBalanceCard extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 context.l10nText('No bank accounts added yet.'),
-                style: const TextStyle(
-                  color: AppColors.white,
+                style: TextStyle(
+                  color: AppColors.onHero(context),
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.3,
@@ -1045,7 +1048,7 @@ class _TotalBalanceCard extends StatelessWidget {
                   'Tap this card to open Accounts and add your bank accounts.',
                 ),
                 style: TextStyle(
-                  color: AppColors.white.withValues(alpha: 0.82),
+                  color: AppColors.onHero(context).withValues(alpha: 0.82),
                   fontSize: 14,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
@@ -1057,7 +1060,7 @@ class _TotalBalanceCard extends StatelessWidget {
                   Text(
                     context.l10nText('Open Accounts'),
                     style: TextStyle(
-                      color: AppColors.white.withValues(alpha: 0.95),
+                      color: AppColors.onHero(context).withValues(alpha: 0.95),
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                     ),
@@ -1066,7 +1069,7 @@ class _TotalBalanceCard extends StatelessWidget {
                   Icon(
                     AppIcons.arrow_forward,
                     size: 16,
-                    color: AppColors.white.withValues(alpha: 0.9),
+                    color: AppColors.onHero(context).withValues(alpha: 0.9),
                   ),
                 ],
               ),
@@ -1098,7 +1101,7 @@ class _RefreshButton extends StatelessWidget {
           backgroundColor: AppColors.cardColor(context),
           side: BorderSide(color: AppColors.borderColor(context)),
           foregroundColor: AppColors.isDark(context)
-              ? AppColors.slate400
+              ? AppColors.darkTextSecondary
               : AppColors.slate700,
           disabledForegroundColor: AppColors.textTertiary(context),
           shape: RoundedRectangleBorder(
@@ -1106,12 +1109,12 @@ class _RefreshButton extends StatelessWidget {
           ),
         ),
         icon: isLoading
-            ? const SizedBox(
+            ? SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                 ),
               )
             : const Icon(AppIcons.refresh, size: 18),
@@ -1139,7 +1142,7 @@ class _BalanceDelta extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            color: AppColors.white.withValues(alpha: 0.85),
+            color: AppColors.onHero(context).withValues(alpha: 0.85),
             fontSize: 11,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.5,
@@ -1163,7 +1166,7 @@ class _BalanceDelta extends StatelessWidget {
             Container(
               width: 1,
               height: 12,
-              color: AppColors.white.withValues(alpha: 0.35),
+              color: AppColors.onHero(context).withValues(alpha: 0.35),
             ),
             const SizedBox(width: 8),
             Text(
@@ -1235,7 +1238,7 @@ class _HomeToolsFabMenuState extends State<_HomeToolsFabMenu> {
     const itemHeight = 48.0;
     const itemGap = 8.0;
     const menuGap = 8.0;
-    const actionColor = AppColors.primaryLight;
+    final actionColor = AppColors.accent(context);
     final visibleItems = widget.visibleItems.isEmpty
         ? AdvancedSettingsService.defaultToolsFabItems
         : widget.visibleItems;
@@ -1334,8 +1337,8 @@ class _HomeToolsFabMenuState extends State<_HomeToolsFabMenu> {
               child: FloatingActionButton(
                 heroTag: 'home-tools-fab',
                 onPressed: _toggleMenu,
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accent(context),
+                foregroundColor: AppColors.onAccent(context),
                 elevation: 0,
                 focusElevation: 0,
                 hoverElevation: 0,
@@ -1575,7 +1578,7 @@ class _InsightCard extends StatelessWidget {
                     ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AppColors.isDark(context)
-                          ? AppColors.slate400
+                          ? AppColors.darkTextSecondary
                           : AppColors.slate700,
                       height: 1.45,
                     ),
@@ -1584,8 +1587,8 @@ class _InsightCard extends StatelessWidget {
                   FilledButton.icon(
                     onPressed: isImportingBackup ? null : onImportBackupTap,
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
-                      foregroundColor: AppColors.white,
+                      backgroundColor: AppColors.accentFill(context),
+                      foregroundColor: AppColors.onAccent(context),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
@@ -1595,12 +1598,12 @@ class _InsightCard extends StatelessWidget {
                       ),
                     ),
                     icon: isImportingBackup
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppColors.white,
+                              color: AppColors.onAccent(context),
                             ),
                           )
                         : const Icon(AppIcons.cloud_download, size: 16),
@@ -1615,7 +1618,7 @@ class _InsightCard extends StatelessWidget {
                     localizedMessage,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AppColors.isDark(context)
-                          ? AppColors.slate400
+                          ? AppColors.darkTextSecondary
                           : AppColors.slate700,
                       height: 1.4,
                     ),
@@ -1823,8 +1826,9 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.primaryDark,
+        color: AppColors.heroFill(context),
         borderRadius: BorderRadius.circular(12),
+        border: AppColors.heroBorder(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1834,7 +1838,7 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
               Text(
                 context.l10nText('TOTAL BALANCE'),
                 style: TextStyle(
-                  color: AppColors.white.withValues(alpha: 0.82),
+                  color: AppColors.onHero(context).withValues(alpha: 0.82),
                   fontSize: 12,
                   letterSpacing: 1.1,
                   fontWeight: FontWeight.w500,
@@ -1848,7 +1852,7 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
               Text(
                 '${context.l10nText('ETB')} ...',
                 style: TextStyle(
-                  color: AppColors.white.withValues(alpha: 0.74),
+                  color: AppColors.onHero(context).withValues(alpha: 0.74),
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.5,
@@ -1858,7 +1862,7 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
               Icon(
                 AppIcons.visibility_off_outlined,
                 size: 22,
-                color: AppColors.white.withValues(alpha: 0.42),
+                color: AppColors.onHero(context).withValues(alpha: 0.42),
               ),
             ],
           ),
@@ -1866,7 +1870,7 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
           Text(
             context.l10nText('How did I get here?'),
             style: TextStyle(
-              color: AppColors.white.withValues(alpha: 0.7),
+              color: AppColors.onHero(context).withValues(alpha: 0.7),
               fontSize: 13,
               fontWeight: FontWeight.w500,
             ),
@@ -1874,7 +1878,7 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
           const SizedBox(height: 14),
           Container(
             height: 1,
-            color: AppColors.white.withValues(alpha: 0.18),
+            color: AppColors.onHero(context).withValues(alpha: 0.18),
           ),
           const SizedBox(height: 14),
           Row(
@@ -2048,7 +2052,7 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
             Text(
               context.l10nText('See all'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.primaryLight.withValues(alpha: 0.7),
+                    color: AppColors.accent(context).withValues(alpha: 0.7),
                     fontWeight: FontWeight.w500,
                   ),
             ),
@@ -2300,27 +2304,27 @@ class _SelectionBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight.withValues(alpha: 0.08),
+        color: AppColors.accent(context).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(10),
         border:
-            Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
+            Border.all(color: AppColors.accent(context).withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
           Text(
             '$count selected',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.primaryDark,
+              color: AppColors.accentFill(context),
               fontWeight: FontWeight.w600,
             ),
           ),
           const Spacer(),
           GestureDetector(
             onTap: onCategorize,
-            child: const Icon(
+            child: Icon(
               AppIcons.category,
               size: 20,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
             ),
           ),
           const SizedBox(width: 16),
@@ -2368,7 +2372,7 @@ class _EmptyTransactions extends StatelessWidget {
             context.l10nText('No transactions today'),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: AppColors.isDark(context)
-                  ? AppColors.slate400
+                  ? AppColors.darkTextSecondary
                   : AppColors.slate700,
               fontWeight: FontWeight.w600,
             ),
@@ -3036,8 +3040,8 @@ class _BalanceBreakdownSheetState extends State<_BalanceBreakdownSheet> {
                                 Container(
                                   width: 10,
                                   height: 10,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.primaryLight,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accent(context),
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -3218,19 +3222,20 @@ class _PeriodChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? AppColors.primaryDark : Colors.transparent,
+          color: selected ? AppColors.accentFill(context) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected
-                ? AppColors.primaryDark
+                ? AppColors.accentFill(context)
                 : AppColors.borderColor(context),
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color:
-                selected ? AppColors.white : AppColors.textSecondary(context),
+            color: selected
+                ? AppColors.onAccent(context)
+                : AppColors.textSecondary(context),
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),

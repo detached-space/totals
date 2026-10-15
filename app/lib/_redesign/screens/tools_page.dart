@@ -39,7 +39,7 @@ class RedesignToolsPage extends StatelessWidget {
               const SizedBox(height: 20),
               _ToolTile(
                 icon: AppIcons.dashboard_outlined,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10nText('Web Dashboard'),
                 subtitle: context.l10nText('View your finances in a browser'),
                 onTap: () => Navigator.push(

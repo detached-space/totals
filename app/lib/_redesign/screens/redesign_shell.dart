@@ -954,7 +954,7 @@ class RedesignShellState extends State<RedesignShell>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: isActive
-                      ? AppColors.primaryLight
+                      ? AppColors.accent(context)
                       : AppColors.mutedFill(context),
                 ),
                 alignment: Alignment.center,
@@ -964,7 +964,7 @@ class RedesignShellState extends State<RedesignShell>
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: isActive
-                        ? Colors.white
+                        ? AppColors.onAccent(context)
                         : AppColors.textSecondary(context),
                   ),
                 ),
@@ -982,10 +982,10 @@ class RedesignShellState extends State<RedesignShell>
                 ),
               ),
               if (isActive)
-                const Icon(
+                Icon(
                   AppIcons.check_rounded,
                   size: 16,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                 ),
             ],
           ),
@@ -1346,7 +1346,7 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                           gradient: LinearGradient(
                             colors: [
                               AppColors.blue.withValues(alpha: 0.18),
-                              AppColors.primaryLight.withValues(alpha: 0.12),
+                              AppColors.accent(context).withValues(alpha: 0.12),
                             ],
                           ),
                         ),
@@ -1393,11 +1393,12 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                     child: TabBar(
                       controller: _tabController,
                       indicator: BoxDecoration(
-                        color: AppColors.primaryDark,
+                        color: AppColors.accentFill(context),
                         borderRadius: BorderRadius.circular(8),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.primaryDark.withValues(alpha: 0.2),
+                            color: AppColors.accentFill(context)
+                                .withValues(alpha: 0.2),
                             blurRadius: 10,
                             offset: const Offset(0, 4),
                           ),
@@ -1405,7 +1406,7 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                       ),
                       indicatorSize: TabBarIndicatorSize.tab,
                       dividerColor: Colors.transparent,
-                      labelColor: Colors.white,
+                      labelColor: AppColors.onAccent(context),
                       unselectedLabelColor: AppColors.textSecondary(context),
                       labelStyle: const TextStyle(
                         fontWeight: FontWeight.w600,
@@ -1472,8 +1473,8 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                           ),
                           onPressed: widget.onManageAccounts,
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryLight,
-                            foregroundColor: Colors.white,
+                            backgroundColor: AppColors.accent(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),

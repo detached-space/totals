@@ -491,7 +491,7 @@ class SharedExpenseFabButton extends StatelessWidget {
                   heroTag: 'shared-expense-fab',
                   onPressed: () {},
                   backgroundColor:
-                      AppColors.primaryLight.withValues(alpha: 0.82),
+                      AppColors.accent(context).withValues(alpha: 0.82),
                   foregroundColor: AppColors.white,
                   elevation: 8,
                   icon: const SizedBox(
@@ -516,8 +516,8 @@ class SharedExpenseFabButton extends StatelessWidget {
               child: FloatingActionButton(
                 heroTag: 'shared-expense-fab',
                 onPressed: config.onPressed,
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accent(context),
+                foregroundColor: AppColors.onAccent(context),
                 elevation: 8,
                 shape: const CircleBorder(),
                 child: const Icon(AppIcons.add, size: 26),
@@ -1899,7 +1899,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () => _loadGroups(refreshFromEngine: true),
-          color: AppColors.primaryLight,
+          color: AppColors.accent(context),
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
@@ -2074,12 +2074,12 @@ class _HeaderJoinButton extends StatelessWidget {
     return OutlinedButton.icon(
       onPressed: disabled ? null : onTap,
       icon: isBusy
-          ? const SizedBox(
+          ? SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
               ),
             )
           : Icon(
@@ -2120,19 +2120,19 @@ class _HeaderCreateButton extends StatelessWidget {
     return FilledButton.icon(
       onPressed: disabled ? null : onTap,
       icon: isBusy
-          ? const SizedBox(
+          ? SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: AppColors.white,
+                color: AppColors.onAccent(context),
               ),
             )
-          : const Icon(AppIcons.add, size: 16, color: AppColors.white),
+          : Icon(AppIcons.add, size: 16, color: AppColors.onAccent(context)),
       label: Text(context.l10nText(isBusy ? 'Creating' : 'New')),
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.primaryLight,
-        foregroundColor: AppColors.white,
+        backgroundColor: AppColors.accent(context),
+        foregroundColor: AppColors.onAccent(context),
         minimumSize: const Size(0, 36),
         padding: const EdgeInsets.symmetric(horizontal: 13),
         textStyle: const TextStyle(
@@ -2175,12 +2175,12 @@ class _SharedGroupsSectionHeader extends StatelessWidget {
           IconButton(
             onPressed: isRefreshing ? null : onRefresh,
             icon: isRefreshing
-                ? const SizedBox(
+                ? SizedBox(
                     width: 14,
                     height: 14,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                     ),
                   )
                 : Icon(
@@ -2306,7 +2306,7 @@ class _SharedHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = AppColors.cardColor(context);
-    final tint = AppColors.primaryLight.withValues(alpha: 0.04);
+    final tint = AppColors.accent(context).withValues(alpha: 0.04);
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       decoration: BoxDecoration(
@@ -2791,14 +2791,14 @@ class _SplitGroupOption extends StatelessWidget {
                       height: 28,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                         shape: BoxShape.circle,
                         border: Border.all(color: cardColor, width: 2),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         AppIcons.group_outlined,
                         size: 14,
-                        color: AppColors.white,
+                        color: AppColors.onAccent(context),
                       ),
                     ),
                 ],
@@ -2906,12 +2906,12 @@ class _EmptySharedState extends StatelessWidget {
             width: 92,
             height: 92,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.09),
+              color: AppColors.accent(context).withValues(alpha: 0.09),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: const Icon(
+            child: Icon(
               AppIcons.group_outlined,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
               size: 38,
             ),
           ),
@@ -2941,23 +2941,23 @@ class _EmptySharedState extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: isBusy ? null : onCreate,
               icon: isCreatingGroup
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.white,
+                        color: AppColors.onAccent(context),
                       ),
                     )
-                  : const Icon(AppIcons.add, color: AppColors.white),
+                  : Icon(AppIcons.add, color: AppColors.onAccent(context)),
               label: Text(
                 context.l10nText(
                   isCreatingGroup ? 'Creating group' : 'Create group',
                 ),
               ),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accent(context),
+                foregroundColor: AppColors.onAccent(context),
                 minimumSize: const Size(0, 56),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -2974,12 +2974,12 @@ class _EmptySharedState extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: isBusy ? null : onJoin,
               icon: isSendingRequest
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                       ),
                     )
                   : Icon(
@@ -3039,7 +3039,7 @@ class _CreatingGroupCard extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: AppColors.primaryLight.withValues(alpha: 0.28),
+            color: AppColors.accent(context).withValues(alpha: 0.28),
           ),
           boxShadow: [
             BoxShadow(
@@ -3096,12 +3096,12 @@ class _CreatingGroupCard extends StatelessWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                 ),
                 const SizedBox(width: 10),

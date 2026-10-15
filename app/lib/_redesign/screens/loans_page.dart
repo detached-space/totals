@@ -893,7 +893,7 @@ class _LoansPageState extends State<LoansPage> {
                   }
 
                   return RefreshIndicator(
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     onRefresh: () async {
                       await provider.loadData();
                       _refreshEntries();
@@ -1001,10 +1001,10 @@ bool _isLoanDebtReturnDateToday(DateTime date) {
   );
 }
 
-Color _loanDebtReturnDateColor(DateTime date) {
+Color _loanDebtReturnDateColor(BuildContext context, DateTime date) {
   if (_isLoanDebtReturnDateOverdue(date)) return AppColors.red;
   if (_isLoanDebtReturnDateToday(date)) return AppColors.amber;
-  return AppColors.primaryLight;
+  return AppColors.accent(context);
 }
 
 Future<DateTime?> _pickLoanDebtReturnDate(
@@ -1030,14 +1030,14 @@ Future<DateTime?> _pickLoanDebtReturnDate(
       return Theme(
         data: Theme.of(ctx).copyWith(
           colorScheme: dark
-              ? const ColorScheme.dark(
-                  primary: AppColors.primaryLight,
-                  onPrimary: AppColors.white,
+              ? ColorScheme.dark(
+                  primary: AppColors.accent(context),
+                  onPrimary: AppColors.onAccent(context),
                   surface: AppColors.darkCard,
-                  onSurface: AppColors.white,
+                  onSurface: AppColors.darkText,
                 )
-              : const ColorScheme.light(
-                  primary: AppColors.primaryDark,
+              : ColorScheme.light(
+                  primary: AppColors.accentFill(context),
                   onPrimary: AppColors.white,
                   surface: AppColors.white,
                   onSurface: AppColors.slate900,
@@ -1342,16 +1342,16 @@ class _LoanDebtPersonSheetState extends State<_LoanDebtPersonSheet> {
                             });
                           },
                           selectedColor:
-                              AppColors.primaryLight.withValues(alpha: 0.16),
+                              AppColors.accent(context).withValues(alpha: 0.16),
                           backgroundColor: AppColors.surfaceColor(context),
                           side: BorderSide(
                             color: selected
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.borderColor(context),
                           ),
                           labelStyle: theme.textTheme.labelLarge?.copyWith(
                             color: selected
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.textPrimary(context),
                             fontWeight: FontWeight.w700,
                           ),
@@ -1395,8 +1395,7 @@ class _LoanDebtPersonSheetState extends State<_LoanDebtPersonSheet> {
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide:
-                          const BorderSide(color: AppColors.primaryLight),
+                      borderSide: BorderSide(color: AppColors.accent(context)),
                     ),
                   ),
                 ),
@@ -1424,21 +1423,21 @@ class _LoanDebtPersonSheetState extends State<_LoanDebtPersonSheet> {
                   child: FilledButton(
                     onPressed: canSubmit ? _save : null,
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryLight,
-                      foregroundColor: AppColors.white,
+                      backgroundColor: AppColors.accent(context),
+                      foregroundColor: AppColors.onAccent(context),
                       disabledBackgroundColor:
-                          AppColors.primaryLight.withValues(alpha: 0.35),
+                          AppColors.accent(context).withValues(alpha: 0.35),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                     child: _isSaving
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppColors.white,
+                              color: AppColors.onAccent(context),
                             ),
                           )
                         : Text(context.l10nText('Save')),
@@ -1686,7 +1685,8 @@ class _LoansMainTabButton extends StatelessWidget {
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
           decoration: BoxDecoration(
-            color: selected ? AppColors.primaryDark : Colors.transparent,
+            color:
+                selected ? AppColors.accentFill(context) : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           alignment: Alignment.center,
@@ -1694,8 +1694,9 @@ class _LoansMainTabButton extends StatelessWidget {
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
             style: TextStyle(
-              color:
-                  selected ? AppColors.white : AppColors.textSecondary(context),
+              color: selected
+                  ? AppColors.onAccent(context)
+                  : AppColors.textSecondary(context),
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
@@ -1810,8 +1811,8 @@ class _LoanDebtSearchFilterRowState extends State<_LoanDebtSearchFilterRow>
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                      color: AppColors.primaryLight,
+                    borderSide: BorderSide(
+                      color: AppColors.accent(context),
                       width: 1.3,
                     ),
                   ),
@@ -2153,7 +2154,7 @@ class _LoanDebtDayHeader extends StatelessWidget {
         label,
         style: TextStyle(
           color: AppColors.isDark(context)
-              ? AppColors.slate400
+              ? AppColors.darkTextSecondary
               : AppColors.slate700,
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -2247,19 +2248,19 @@ class _LoanDebtFilterActionButton extends StatelessWidget {
             height: size,
             decoration: BoxDecoration(
               color: hasFilters
-                  ? AppColors.primaryDark.withValues(alpha: 0.1)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.1)
                   : AppColors.cardColor(context),
               borderRadius: BorderRadius.circular(borderRadius),
               border: Border.all(
                 color: hasFilters
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.borderColor(context),
               ),
             ),
             child: Icon(
               AppIcons.filter_list,
               color: hasFilters
-                  ? AppColors.primaryDark
+                  ? AppColors.accentFill(context)
                   : AppColors.textSecondary(context),
               size: iconSize,
             ),
@@ -2271,15 +2272,15 @@ class _LoanDebtFilterActionButton extends StatelessWidget {
               child: Container(
                 width: badgeSize,
                 height: badgeSize,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: Text(
                     '$activeFilterCount',
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: AppColors.onAccent(context),
                       fontSize: badgeFontSize,
                       fontWeight: FontWeight.w700,
                     ),
@@ -2892,12 +2893,12 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight.withValues(alpha: 0.12),
+                  color: AppColors.accent(context).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   AppIcons.debts,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   size: 18,
                 ),
               ),
@@ -2976,16 +2977,16 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
                         });
                       },
                       selectedColor:
-                          AppColors.primaryLight.withValues(alpha: 0.16),
+                          AppColors.accent(context).withValues(alpha: 0.16),
                       backgroundColor: AppColors.cardColor(context),
                       side: BorderSide(
                         color: selected
-                            ? AppColors.primaryLight
+                            ? AppColors.accent(context)
                             : AppColors.borderColor(context),
                       ),
                       labelStyle: theme.textTheme.labelMedium?.copyWith(
                         color: selected
-                            ? AppColors.primaryLight
+                            ? AppColors.accent(context)
                             : AppColors.textPrimary(context),
                         fontWeight: FontWeight.w700,
                       ),
@@ -2999,7 +3000,8 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
             ],
           ] else if (personName.isNotEmpty) ...[
             const SizedBox(height: 12),
-            _TinyStatusPill(label: personName, color: AppColors.primaryLight),
+            _TinyStatusPill(
+                label: personName, color: AppColors.accent(context)),
           ],
           if (allowForget) ...[
             const SizedBox(height: 14),
@@ -3099,10 +3101,10 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight.withValues(alpha: 0.08),
+        color: AppColors.accent(context).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.primaryLight.withValues(alpha: 0.18),
+          color: AppColors.accent(context).withValues(alpha: 0.18),
         ),
       ),
       child: Column(
@@ -3134,7 +3136,7 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
                 Text(
                   _formatEtb(allocation.appliedAmount, context),
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -3162,21 +3164,21 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
           child: FilledButton(
             onPressed: canSave && !_isSaving ? _save : null,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryLight,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppColors.accent(context),
+              foregroundColor: AppColors.onAccent(context),
               disabledBackgroundColor:
-                  AppColors.primaryLight.withValues(alpha: 0.35),
+                  AppColors.accent(context).withValues(alpha: 0.35),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
             child: _isSaving
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.white,
+                      color: AppColors.onAccent(context),
                     ),
                   )
                 : Text(canSave ? saveLabel : disabledLabel),
@@ -3409,12 +3411,13 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryLight.withValues(alpha: 0.12),
+                        color:
+                            AppColors.accent(context).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         AppIcons.debts,
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                         size: 22,
                       ),
                     ),
@@ -3571,16 +3574,16 @@ class _RepaymentLinkSheetState extends State<_RepaymentLinkSheet> {
                             });
                           },
                           selectedColor:
-                              AppColors.primaryLight.withValues(alpha: 0.16),
+                              AppColors.accent(context).withValues(alpha: 0.16),
                           backgroundColor: AppColors.surfaceColor(context),
                           side: BorderSide(
                             color: selected
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.borderColor(context),
                           ),
                           labelStyle: theme.textTheme.labelLarge?.copyWith(
                             color: selected
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.textPrimary(context),
                             fontWeight: FontWeight.w700,
                           ),
@@ -4049,7 +4052,7 @@ class _RepaymentDebtOption extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: selected
-            ? AppColors.primaryLight.withValues(alpha: 0.08)
+            ? AppColors.accent(context).withValues(alpha: 0.08)
             : AppColors.surfaceColor(context),
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
@@ -4061,7 +4064,7 @@ class _RepaymentDebtOption extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: selected
-                    ? AppColors.primaryLight
+                    ? AppColors.accent(context)
                     : AppColors.borderColor(context),
               ),
             ),
@@ -4724,16 +4727,16 @@ class _LoanDebtDetailsSheetState extends State<_LoanDebtDetailsSheet> {
                       });
                     },
                     selectedColor:
-                        AppColors.primaryLight.withValues(alpha: 0.16),
+                        AppColors.accent(context).withValues(alpha: 0.16),
                     backgroundColor: AppColors.cardColor(context),
                     side: BorderSide(
                       color: selected
-                          ? AppColors.primaryLight
+                          ? AppColors.accent(context)
                           : AppColors.borderColor(context),
                     ),
                     labelStyle: theme.textTheme.labelLarge?.copyWith(
                       color: selected
-                          ? AppColors.primaryLight
+                          ? AppColors.accent(context)
                           : AppColors.textPrimary(context),
                       fontWeight: FontWeight.w700,
                     ),
@@ -4775,7 +4778,7 @@ class _LoanDebtDetailsSheetState extends State<_LoanDebtDetailsSheet> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.primaryLight),
+                borderSide: BorderSide(color: AppColors.accent(context)),
               ),
             ),
           ),
@@ -4803,21 +4806,21 @@ class _LoanDebtDetailsSheetState extends State<_LoanDebtDetailsSheet> {
             child: FilledButton(
               onPressed: canSubmit ? _savePerson : null,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accent(context),
+                foregroundColor: AppColors.onAccent(context),
                 disabledBackgroundColor:
-                    AppColors.primaryLight.withValues(alpha: 0.35),
+                    AppColors.accent(context).withValues(alpha: 0.35),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
               child: _isSavingPerson
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.white,
+                        color: AppColors.onAccent(context),
                       ),
                     )
                   : Text(context.l10nText('Save person')),
@@ -5001,7 +5004,7 @@ class _LoanDebtDetailsSheetState extends State<_LoanDebtDetailsSheet> {
         label: unlinkArmed
             ? context.l10nText('Tap again')
             : context.l10nText('Unlink'),
-        color: AppColors.primaryLight,
+        color: AppColors.accent(context),
         isLoading: _pendingAction == 'unlink',
         enabled: !_isActionBusy,
         armed: unlinkArmed,
@@ -5197,7 +5200,7 @@ class _LoanDebtActionButton extends StatelessWidget {
         armed ? color.withValues(alpha: 0.65) : AppColors.borderColor(context);
     final iconBackground =
         armed ? color : effectiveColor.withValues(alpha: 0.12);
-    final iconColor = armed ? AppColors.white : effectiveColor;
+    final iconColor = armed ? AppColors.onColor(color) : effectiveColor;
     final titleColor = armed ? color : AppColors.textPrimary(context);
 
     return Material(
@@ -6012,14 +6015,14 @@ class _TransactionFilterSheetState extends State<_TransactionFilterSheet> {
         return Theme(
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
-                ? const ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                ? ColorScheme.dark(
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -6306,8 +6309,8 @@ class _TransactionFilterSheetState extends State<_TransactionFilterSheet> {
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -6367,12 +6370,12 @@ class _LoanDebtFilterChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryDark
+              ? AppColors.accentFill(context)
               : AppColors.surfaceColor(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: selected
-                ? AppColors.primaryDark
+                ? AppColors.accentFill(context)
                 : AppColors.borderColor(context),
           ),
         ),
@@ -6381,8 +6384,9 @@ class _LoanDebtFilterChip extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color:
-                selected ? AppColors.white : AppColors.textSecondary(context),
+            color: selected
+                ? AppColors.onAccent(context)
+                : AppColors.textSecondary(context),
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -6512,7 +6516,7 @@ class _LoanDebtAmountFilterField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(
-            color: hasError ? AppColors.red : AppColors.primaryLight,
+            color: hasError ? AppColors.red : AppColors.accent(context),
             width: 1.3,
           ),
         ),
@@ -6991,7 +6995,7 @@ List<_LoanDebtChipData> _loanDebtTransactionChips({
       : _LoanDebtChipData(
           label:
               '${context.l10nText('Due')} ${_formatLoanDebtReturnDate(context, returnDate)}',
-          color: _loanDebtReturnDateColor(returnDate),
+          color: _loanDebtReturnDateColor(context, returnDate),
         );
 
   if (item.status == LoanDebtStatus.active) {

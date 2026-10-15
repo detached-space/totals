@@ -94,7 +94,7 @@ class _DataSyncConsentPageState extends State<DataSyncConsentPage> {
                           value: _acknowledged,
                           onChanged: (v) =>
                               setState(() => _acknowledged = v ?? false),
-                          activeColor: AppColors.primaryLight,
+                          activeColor: AppColors.accent(context),
                         ),
                         Expanded(
                           child: Text(
@@ -143,7 +143,7 @@ class _ConsentPoint extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: AppColors.primaryLight, size: 22),
+        Icon(icon, color: AppColors.accent(context), size: 22),
         const SizedBox(width: 14),
         Expanded(
           child: Column(

@@ -26,12 +26,20 @@ class AppColors {
   static const Color slate800 = Color(0xFF1E293B);
   static const Color slate900 = Color(0xFF0F172A);
 
-  // ── Dark-mode neutral black scale ────────────────────────────────────────
-  static const Color darkBg = Color(0xFF161A26);
-  static const Color darkCard = Color(0xFF161A26);
-  static const Color darkSurface = Color(0xFF1E2230);
-  static const Color darkBorder = Color(0xFF34384A);
-  static const Color darkMuted = Color(0xFF2A3040);
+  // ── Dark-mode graphite scale ─────────────────────────────────────────────
+  // Charcoal and silver with no blue in them, after Relay's night palette.
+  static const Color darkBg = Color(0xFF141619);
+  static const Color darkCard = Color(0xFF141619);
+  static const Color darkSurface = Color(0xFF212529);
+  static const Color darkMuted = Color(0xFF2B3035);
+  static const Color darkBorder = Color(0xFF343A40);
+
+  /// Raised above the cards, e.g. snack bars.
+  static const Color darkRaised = Color(0xFF343A40);
+  /// A step below Relay's near-white: easier on the eyes, for text and the silver accent.
+  static const Color darkText = Color(0xFFE9ECEF);
+  static const Color darkTextSecondary = Color(0xFFADB5BD);
+  static const Color darkTextTertiary = Color(0xFF6C757D);
 
   // ── Theme-aware helpers ──────────────────────────────────────────────────
   static bool isDark(BuildContext context) =>
@@ -44,13 +52,13 @@ class AppColors {
       isDark(context) ? darkSurface : white;
 
   static Color textPrimary(BuildContext context) =>
-      isDark(context) ? white : slate900;
+      isDark(context) ? darkText : slate900;
 
   static Color textSecondary(BuildContext context) =>
-      isDark(context) ? slate400 : slate500;
+      isDark(context) ? darkTextSecondary : slate500;
 
   static Color textTertiary(BuildContext context) =>
-      isDark(context) ? slate500 : slate400;
+      isDark(context) ? darkTextTertiary : slate400;
 
   static Color borderColor(BuildContext context) =>
       isDark(context) ? darkBorder : border;
@@ -61,4 +69,38 @@ class AppColors {
   /// Subtle muted fill for shimmer, toggles, chips in dark mode.
   static Color mutedFill(BuildContext context) =>
       isDark(context) ? darkMuted : slate200;
+
+  // ── Accent ───────────────────────────────────────────────────────────────
+  // The brand indigo in light mode. Dark mode is monochrome, as in Relay: the accent is
+  // silver, so only money (income, expenses, warnings) keeps a colour.
+
+  /// The accent for text, icons, borders and indicators ([primaryLight] in light mode).
+  static Color accent(BuildContext context) =>
+      isDark(context) ? darkText : primaryLight;
+
+  /// The accent for filled surfaces, e.g. buttons ([primaryDark] in light mode).
+  static Color accentFill(BuildContext context) =>
+      isDark(context) ? darkText : primaryDark;
+
+  /// Text and icons on [accentFill] or a solid [accent].
+  static Color onAccent(BuildContext context) =>
+      isDark(context) ? darkSurface : white;
+
+  /// Text and icons on a solid [fill] of any colour: white, except on light fills such as
+  /// dark mode's silver accent.
+  static Color onColor(Color fill) =>
+      fill.computeLuminance() > 0.5 ? darkSurface : white;
+
+  /// Hero cards, such as the balance card: the accent in light mode, and a raised grey
+  /// card in dark mode rather than a white one.
+  static Color heroFill(BuildContext context) =>
+      isDark(context) ? darkMuted : primaryDark;
+
+  /// Text and icons on [heroFill].
+  static Color onHero(BuildContext context) =>
+      isDark(context) ? darkText : white;
+
+  /// The outline of a [heroFill] card; dark mode's cards are all outlined.
+  static Border? heroBorder(BuildContext context) =>
+      isDark(context) ? Border.all(color: darkBorder) : null;
 }

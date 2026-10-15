@@ -466,20 +466,20 @@ class _ReimbursementLinkSheetState extends State<_ReimbursementLinkSheet> {
                             ? null
                             : _save,
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primaryLight,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppColors.accent(context),
+                          foregroundColor: AppColors.onAccent(context),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                         child: _isSaving
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: AppColors.onAccent(context),
                                 ),
                               )
                             : Text(
@@ -578,7 +578,7 @@ class _ReimbursementLinkSheetState extends State<_ReimbursementLinkSheet> {
           color: error != null
               ? AppColors.red
               : isSelected
-                  ? AppColors.primaryLight
+                  ? AppColors.accent(context)
                   : AppColors.borderColor(context),
           width: isSelected ? 1.4 : 1,
         ),
@@ -645,8 +645,8 @@ class _ReimbursementLinkSheetState extends State<_ReimbursementLinkSheet> {
                     ? null
                     : () => _applyCandidate(candidate),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primaryLight,
-                  side: const BorderSide(color: AppColors.primaryLight),
+                  foregroundColor: AppColors.accent(context),
+                  side: BorderSide(color: AppColors.accent(context)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -852,9 +852,9 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.currency_exchange_rounded,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     size: 19,
                   ),
                   const SizedBox(width: 8),
@@ -873,7 +873,7 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
                     Text(
                       'ETB ${NumberFormat('#,##0.##').format(total)}',
                       style: theme.textTheme.labelLarge?.copyWith(
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                         fontWeight: FontWeight.w900,
                       ),
                     ),

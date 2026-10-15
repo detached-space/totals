@@ -346,8 +346,8 @@ class _SharedTransactionsSearchFilterRow extends StatelessWidget {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(
-                    color: AppColors.primaryLight,
+                  borderSide: BorderSide(
+                    color: AppColors.accent(context),
                     width: 1.3,
                   ),
                 ),
@@ -397,19 +397,19 @@ class _SharedTransactionsFilterActionButton extends StatelessWidget {
             height: size,
             decoration: BoxDecoration(
               color: hasFilters
-                  ? AppColors.primaryDark.withValues(alpha: 0.1)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.1)
                   : AppColors.cardColor(context),
               borderRadius: BorderRadius.circular(borderRadius),
               border: Border.all(
                 color: hasFilters
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.borderColor(context),
               ),
             ),
             child: Icon(
               AppIcons.filter_list,
               color: hasFilters
-                  ? AppColors.primaryDark
+                  ? AppColors.accentFill(context)
                   : AppColors.textSecondary(context),
               size: iconSize,
             ),
@@ -421,15 +421,15 @@ class _SharedTransactionsFilterActionButton extends StatelessWidget {
               child: Container(
                 width: badgeSize,
                 height: badgeSize,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: Text(
                     '$activeFilterCount',
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: AppColors.onAccent(context),
                       fontSize: badgeFontSize,
                       fontWeight: FontWeight.w700,
                     ),
@@ -595,14 +595,14 @@ class _SharedTransactionsFilterSheetState
         return Theme(
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
-                ? const ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                ? ColorScheme.dark(
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -827,8 +827,8 @@ class _SharedTransactionsFilterSheetState
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -888,12 +888,12 @@ class _SharedFilterSheetChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryDark
+              ? AppColors.accentFill(context)
               : AppColors.surfaceColor(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: selected
-                ? AppColors.primaryDark
+                ? AppColors.accentFill(context)
                 : AppColors.borderColor(context),
           ),
         ),
@@ -903,7 +903,7 @@ class _SharedFilterSheetChip extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color:
-                selected ? AppColors.white : AppColors.textSecondary(context),
+                selected ? AppColors.onAccent(context) : AppColors.textSecondary(context),
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -1033,7 +1033,7 @@ class _SharedAmountFilterField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(
-            color: hasError ? AppColors.red : AppColors.primaryLight,
+            color: hasError ? AppColors.red : AppColors.accent(context),
           ),
         ),
       ),
@@ -1093,12 +1093,12 @@ class _SharedTransactionsEmptyState extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.1),
+              color: AppColors.accent(context).withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(13),
             ),
-            child: const Icon(
+            child: Icon(
               AppIcons.receipt_long_rounded,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
               size: 21,
             ),
           ),

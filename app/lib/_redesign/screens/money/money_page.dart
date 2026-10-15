@@ -2230,7 +2230,7 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
     ];
 
     return RefreshIndicator(
-      color: AppColors.primaryLight,
+      color: AppColors.accent(context),
       onRefresh: provider.loadData,
       child: CustomScrollView(
         controller: _activityScrollController,
@@ -3375,8 +3375,8 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
                     Container(
                       width: 10,
                       height: 10,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primaryLight,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent(context),
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -3646,7 +3646,7 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
             'Accounts',
           );
     return RefreshIndicator(
-      color: AppColors.primaryLight,
+      color: AppColors.accent(context),
       onRefresh: provider.loadData,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -3776,7 +3776,7 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
                       ? 'Syncing accounts...'
                       : 'Reparse accounts',
                   icon: AppIcons.refresh,
-                  color: AppColors.primaryDark,
+                  color: AppColors.accentFill(context),
                   outlined: true,
                   isLoading: isSelectedBankSyncing,
                   onTap: isSelectedBankSyncing
@@ -5755,10 +5755,10 @@ class _TopTabItem extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.only(bottom: 10),
         decoration: selected
-            ? const BoxDecoration(
+            ? BoxDecoration(
                 border: Border(
                   bottom: BorderSide(
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     width: 2.5,
                   ),
                 ),
@@ -5768,7 +5768,7 @@ class _TopTabItem extends StatelessWidget {
           context.l10nText(label),
           style: TextStyle(
             color: selected
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.textSecondary(context),
             fontSize: 20,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -6352,7 +6352,7 @@ class _SubTabButton extends StatelessWidget {
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? AppColors.primaryDark : Colors.transparent,
+          color: selected ? AppColors.accentFill(context) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         alignment: Alignment.center,
@@ -6361,7 +6361,7 @@ class _SubTabButton extends StatelessWidget {
           curve: Curves.easeOutCubic,
           style: TextStyle(
             color:
-                selected ? AppColors.white : AppColors.textSecondary(context),
+                selected ? AppColors.onAccent(context) : AppColors.textSecondary(context),
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -6679,7 +6679,7 @@ class _AnalyticsOverviewGrid extends StatelessWidget {
                     child: _AnalyticsMetricCard(
                       icon: AppIcons.receipt_long_rounded,
                       iconBg: const Color(0xFFEDE9FE),
-                      iconFg: const Color(0xFF6366F1),
+                      iconFg: AppColors.accent(context),
                       title: 'TRANSACTIONS',
                       value: _formatCount(snapshot.totalTransactions),
                       subtitle: '$expenseLabel | $incomeFlowLabel',
@@ -6751,7 +6751,10 @@ class _AnalyticsMetricCard extends StatelessWidget {
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              color: iconBg,
+              // The pastels glare on graphite; dark mode tints the icon's own colour.
+              color: AppColors.isDark(context)
+                  ? iconFg.withValues(alpha: 0.16)
+                  : iconBg,
               borderRadius: BorderRadius.circular(10),
             ),
             alignment: Alignment.center,
@@ -8278,11 +8281,11 @@ class _AnalyticsHeatmapCardState extends State<_AnalyticsHeatmapCard> {
     }
 
     final borderColor = isCurrent
-        ? AppColors.primaryLight
+        ? AppColors.accent(context)
         : (isSelected ? AppColors.borderColor(context) : Colors.transparent);
     final primaryTextColor = hasValue
         ? baseValueColor
-        : (isCurrent ? AppColors.primaryLight : AppColors.textPrimary(context));
+        : (isCurrent ? AppColors.accent(context) : AppColors.textPrimary(context));
 
     final cell = LayoutBuilder(
       builder: (context, constraints) {
@@ -8432,12 +8435,12 @@ class _AnalyticsFilterBadgeButton extends StatelessWidget {
             height: 38,
             decoration: BoxDecoration(
               color: hasFilters
-                  ? AppColors.primaryDark.withValues(alpha: 0.1)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.1)
                   : AppColors.surfaceColor(context),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: hasFilters
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.borderColor(context),
               ),
             ),
@@ -8445,7 +8448,7 @@ class _AnalyticsFilterBadgeButton extends StatelessWidget {
               AppIcons.filter_list,
               size: 18,
               color: hasFilters
-                  ? AppColors.primaryDark
+                  ? AppColors.accentFill(context)
                   : AppColors.textSecondary(context),
             ),
           ),
@@ -8456,15 +8459,15 @@ class _AnalyticsFilterBadgeButton extends StatelessWidget {
               child: Container(
                 width: 18,
                 height: 18,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: Text(
                     '$activeCount',
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: AppColors.onAccent(context),
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                     ),
@@ -8816,7 +8819,7 @@ class _AnalyticsBottomSheetOption extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected
-          ? AppColors.primaryLight.withValues(alpha: 0.12)
+          ? AppColors.accent(context).withValues(alpha: 0.12)
           : AppColors.surfaceColor(context),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -8836,9 +8839,9 @@ class _AnalyticsBottomSheetOption extends StatelessWidget {
                 ),
               ),
               if (selected)
-                const Icon(
+                Icon(
                   AppIcons.check_rounded,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   size: 20,
                 ),
             ],
@@ -10793,6 +10796,7 @@ class _AnalyticsBarChartCard extends StatelessWidget {
                 barGroups: [
                   for (int index = 0; index < series.labels.length; index++)
                     _buildAnalyticsBarGroup(
+                      context: context,
                       index: index,
                       categories: series.categories,
                       width: _barWidth(),
@@ -10891,6 +10895,7 @@ class _AnalyticsBarChartCard extends StatelessWidget {
 }
 
 BarChartGroupData _buildAnalyticsBarGroup({
+  required BuildContext context,
   required int index,
   required List<_AnalyticsBarCategorySeries> categories,
   required double width,
@@ -10919,7 +10924,7 @@ BarChartGroupData _buildAnalyticsBarGroup({
         toY: runningTotal,
         width: width,
         color: categories.isEmpty
-            ? AppColors.primaryLight
+            ? AppColors.accent(context)
             : categories.first.color,
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(6),
@@ -12151,8 +12156,8 @@ class _SearchFilterRowState extends State<_SearchFilterRow>
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                      color: AppColors.primaryLight,
+                    borderSide: BorderSide(
+                      color: AppColors.accent(context),
                       width: 1.3,
                     ),
                   ),
@@ -12204,19 +12209,19 @@ class _FilterActionButton extends StatelessWidget {
             height: size,
             decoration: BoxDecoration(
               color: hasFilters
-                  ? AppColors.primaryDark.withValues(alpha: 0.1)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.1)
                   : AppColors.cardColor(context),
               borderRadius: BorderRadius.circular(borderRadius),
               border: Border.all(
                 color: hasFilters
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.borderColor(context),
               ),
             ),
             child: Icon(
               AppIcons.filter_list,
               color: hasFilters
-                  ? AppColors.primaryDark
+                  ? AppColors.accentFill(context)
                   : AppColors.textSecondary(context),
               size: iconSize,
             ),
@@ -12228,15 +12233,15 @@ class _FilterActionButton extends StatelessWidget {
               child: Container(
                 width: badgeSize,
                 height: badgeSize,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: Text(
                     '$activeFilterCount',
                     style: TextStyle(
-                      color: AppColors.white,
+                      color: AppColors.onAccent(context),
                       fontSize: badgeFontSize,
                       fontWeight: FontWeight.w700,
                     ),
@@ -12345,27 +12350,27 @@ class _SelectionBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight.withValues(alpha: 0.08),
+        color: AppColors.accent(context).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(10),
         border:
-            Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
+            Border.all(color: AppColors.accent(context).withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
           Text(
             '$count ${context.l10nText('selected')}',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.primaryDark,
+              color: AppColors.accentFill(context),
               fontWeight: FontWeight.w600,
             ),
           ),
           const Spacer(),
           GestureDetector(
             onTap: onCategorize,
-            child: const Icon(
+            child: Icon(
               AppIcons.category,
               size: 20,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
             ),
           ),
           const SizedBox(width: 16),
@@ -12399,7 +12404,7 @@ class _DateHeader extends StatelessWidget {
         label,
         style: TextStyle(
           color: AppColors.isDark(context)
-              ? AppColors.slate400
+              ? AppColors.darkTextSecondary
               : AppColors.slate700,
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -12533,7 +12538,7 @@ class _ArrowButton extends StatelessWidget {
         height: _paginationPageButtonSize,
         decoration: BoxDecoration(
           color: enabled
-              ? AppColors.primaryLight.withValues(alpha: 0.1)
+              ? AppColors.accent(context).withValues(alpha: 0.1)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
@@ -12541,7 +12546,7 @@ class _ArrowButton extends StatelessWidget {
           icon,
           size: 20,
           color: enabled
-              ? AppColors.primaryLight
+              ? AppColors.accent(context)
               : AppColors.textTertiary(context),
         ),
       ),
@@ -12571,7 +12576,7 @@ class _PageButton extends StatelessWidget {
           horizontal: _paginationPageButtonHorizontalMargin,
         ),
         decoration: BoxDecoration(
-          color: isCurrent ? AppColors.primaryLight : Colors.transparent,
+          color: isCurrent ? AppColors.accent(context) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Center(
@@ -12579,7 +12584,7 @@ class _PageButton extends StatelessWidget {
             '${page + 1}',
             style: TextStyle(
               color: isCurrent
-                  ? AppColors.white
+                  ? AppColors.onAccent(context)
                   : AppColors.textSecondary(context),
               fontSize: 13,
               fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
@@ -13318,7 +13323,7 @@ class _BankTransactionsPageState extends State<_BankTransactionsPage> {
               title,
               style: theme.textTheme.titleMedium?.copyWith(
                 color: _isSelecting
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.textPrimary(context),
                 fontWeight: FontWeight.w700,
               ),
@@ -13342,9 +13347,9 @@ class _BankTransactionsPageState extends State<_BankTransactionsPage> {
                 IconButton(
                   onPressed: () => _categorizeSelected(provider),
                   tooltip: context.l10nText('Categorize selected'),
-                  icon: const Icon(
+                  icon: Icon(
                     AppIcons.category,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                 ),
               if (_isSelecting)
@@ -13360,7 +13365,7 @@ class _BankTransactionsPageState extends State<_BankTransactionsPage> {
           body: Stack(
             children: [
               RefreshIndicator(
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
                 onRefresh: provider.loadData,
                 child: CustomScrollView(
                   controller: _scrollController,
@@ -13608,8 +13613,8 @@ class _ReconciliationLedgerPageState extends State<_ReconciliationLedgerPage> {
                 ),
                 Text(
                   context.l10nText(_reconciliationSortLabel(_filter.sort)),
-                  style: const TextStyle(
-                    color: AppColors.primaryLight,
+                  style: TextStyle(
+                    color: AppColors.accent(context),
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -14053,14 +14058,14 @@ class _ReconciliationLedgerFilterSheetState
         return Theme(
           data: Theme.of(pickerContext).copyWith(
             colorScheme: dark
-                ? const ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                ? ColorScheme.dark(
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -14316,8 +14321,8 @@ class _ReconciliationLedgerFilterSheetState
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -14965,8 +14970,10 @@ class _AccountsBalanceCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: _balanceCardGradient,
+        color: AppColors.heroFill(context),
+        gradient: AppColors.isDark(context) ? null : _balanceCardGradient,
         borderRadius: BorderRadius.circular(12),
+        border: AppColors.heroBorder(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -14976,7 +14983,7 @@ class _AccountsBalanceCard extends StatelessWidget {
               Text(
                 title.toUpperCase(),
                 style: TextStyle(
-                  color: AppColors.white.withValues(alpha: 0.85),
+                  color: AppColors.onHero(context).withValues(alpha: 0.85),
                   fontSize: 12,
                   letterSpacing: 1.2,
                   fontWeight: FontWeight.w500,
@@ -14989,8 +14996,8 @@ class _AccountsBalanceCard extends StatelessWidget {
             children: [
               Text(
                 balanceLabel,
-                style: const TextStyle(
-                  color: AppColors.white,
+                style: TextStyle(
+                  color: AppColors.onHero(context),
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.5,
@@ -15003,7 +15010,7 @@ class _AccountsBalanceCard extends StatelessWidget {
                   showBalance
                       ? AppIcons.visibility_outlined
                       : AppIcons.visibility_off_outlined,
-                  color: AppColors.white.withValues(alpha: 0.9),
+                  color: AppColors.onHero(context).withValues(alpha: 0.9),
                   size: 22,
                 ),
               ),
@@ -15013,7 +15020,7 @@ class _AccountsBalanceCard extends StatelessWidget {
           Text(
             '$subtitle | ${_formatLocalizedCount(context, transactionCount, 'Transaction', 'Transactions')}',
             style: TextStyle(
-              color: AppColors.white.withValues(alpha: 0.8),
+              color: AppColors.onHero(context).withValues(alpha: 0.8),
               fontSize: 13,
               fontWeight: FontWeight.w500,
             ),
@@ -15021,7 +15028,7 @@ class _AccountsBalanceCard extends StatelessWidget {
           const SizedBox(height: 14),
           Container(
             height: 1,
-            color: AppColors.white.withValues(alpha: 0.2),
+            color: AppColors.onHero(context).withValues(alpha: 0.2),
           ),
           const SizedBox(height: 12),
           Semantics(
@@ -15064,7 +15071,7 @@ class _AccountsBalanceCard extends StatelessWidget {
                     Text(
                       ' | ',
                       style: TextStyle(
-                        color: AppColors.white.withValues(alpha: 0.5),
+                        color: AppColors.onHero(context).withValues(alpha: 0.5),
                         fontSize: 14,
                       ),
                     ),
@@ -15265,7 +15272,7 @@ class _BankGridCard extends StatelessWidget {
           color: AppColors.cardColor(context),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: AppColors.primaryLight.withValues(alpha: 0.3),
+            color: AppColors.accent(context).withValues(alpha: 0.3),
           ),
         ),
         child: Column(
@@ -15308,10 +15315,10 @@ class _BankGridCard extends StatelessWidget {
                         : balanceLabel,
                     style: TextStyle(
                       color: isSyncing
-                          ? AppColors.primaryLight
+                          ? AppColors.accent(context)
                           : showBalance && isIncludedInTotalBalance
                               ? (AppColors.isDark(context)
-                                  ? AppColors.slate400
+                                  ? AppColors.darkTextSecondary
                                   : AppColors.slate700)
                               : AppColors.textSecondary(context),
                       fontSize: 13,
@@ -15332,7 +15339,7 @@ class _BankGridCard extends StatelessWidget {
                 minHeight: 3,
                 backgroundColor: Colors.transparent,
                 valueColor:
-                    const AlwaysStoppedAnimation(AppColors.primaryLight),
+                    AlwaysStoppedAnimation(AppColors.accent(context)),
               ),
           ],
         ),
@@ -15472,24 +15479,24 @@ class _DetectedBankCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.primaryLight.withValues(alpha: 0.12),
+                color: AppColors.accent(context).withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     AppIcons.add_rounded,
                     size: 12,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                   const SizedBox(width: 3),
                   Text(
                     context.l10nText('Tap to add'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                     ),
                   ),
                 ],
@@ -15540,7 +15547,7 @@ class _BankSelectorStrip extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: isTotalsSelected
-                        ? Border.all(color: AppColors.primaryLight, width: 2.5)
+                        ? Border.all(color: AppColors.accent(context), width: 2.5)
                         : null,
                   ),
                   child: Padding(
@@ -15568,7 +15575,7 @@ class _BankSelectorStrip extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: isSelected
                           ? Border.all(
-                              color: AppColors.primaryLight, width: 2.5)
+                              color: AppColors.accent(context), width: 2.5)
                           : null,
                     ),
                     child: Padding(
@@ -15654,12 +15661,12 @@ class _UnmatchedTransactionsCard extends StatelessWidget {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight.withValues(alpha: 0.12),
+                          color: AppColors.accent(context).withValues(alpha: 0.12),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           AppIcons.help_outline_rounded,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                           size: 23,
                         ),
                       ),
@@ -15691,8 +15698,8 @@ class _UnmatchedTransactionsCard extends StatelessWidget {
                               const SizedBox(height: 4),
                               Text(
                                 localizedSyncStatus,
-                                style: const TextStyle(
-                                  color: AppColors.primaryLight,
+                                style: TextStyle(
+                                  color: AppColors.accent(context),
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -15706,9 +15713,9 @@ class _UnmatchedTransactionsCard extends StatelessWidget {
                       IconButton(
                         onPressed: onAddAccount,
                         tooltip: context.l10nText('Add account'),
-                        icon: const Icon(
+                        icon: Icon(
                           AppIcons.add_rounded,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                           size: 22,
                         ),
                       ),
@@ -15720,8 +15727,8 @@ class _UnmatchedTransactionsCard extends StatelessWidget {
                       padding: const EdgeInsets.only(left: 56),
                       child: Text(
                         syncPercentLabel,
-                        style: const TextStyle(
-                          color: AppColors.primaryLight,
+                        style: TextStyle(
+                          color: AppColors.accent(context),
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -15827,7 +15834,7 @@ class _UnmatchedTransactionsCard extends StatelessWidget {
                 minHeight: 3,
                 backgroundColor: Colors.transparent,
                 valueColor:
-                    const AlwaysStoppedAnimation(AppColors.primaryLight),
+                    AlwaysStoppedAnimation(AppColors.accent(context)),
               ),
           ],
         ),
@@ -15845,18 +15852,18 @@ class _UnmatchedTransactionsNotice extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight.withValues(alpha: 0.1),
+        color: AppColors.accent(context).withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: AppColors.primaryLight.withValues(alpha: 0.24),
+          color: AppColors.accent(context).withValues(alpha: 0.24),
         ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             AppIcons.info_outline_rounded,
-            color: AppColors.primaryLight,
+            color: AppColors.accent(context),
             size: 19,
           ),
           const SizedBox(width: 9),
@@ -15954,12 +15961,12 @@ class _MoveTransactionsAccountSheet extends StatelessWidget {
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight.withValues(alpha: 0.1),
+                          color: AppColors.accent(context).withValues(alpha: 0.1),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           AppIcons.account_balance_outlined,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                           size: 20,
                         ),
                       ),
@@ -16148,7 +16155,7 @@ class _AccountActionsSheetState extends State<_AccountActionsSheet> {
               trailing: Switch.adaptive(
                 key: const ValueKey<String>('cash-total-balance-switch'),
                 value: _includeInTotals,
-                activeThumbColor: AppColors.primaryLight,
+                activeThumbColor: AppColors.accent(context),
                 onChanged: _isUpdating ? null : (_) => _toggleTotals(),
               ),
               onTap: _isUpdating ? null : _toggleTotals,
@@ -16273,18 +16280,18 @@ class _AccountStatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight.withValues(alpha: 0.1),
+        color: AppColors.accent(context).withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: AppColors.primaryLight),
+          Icon(icon, size: 11, color: AppColors.accent(context)),
           const SizedBox(width: 4),
           Text(
             context.l10nText(label),
-            style: const TextStyle(
-              color: AppColors.primaryLight,
+            style: TextStyle(
+              color: AppColors.accent(context),
               fontSize: 10,
               fontWeight: FontWeight.w600,
             ),
@@ -16406,8 +16413,8 @@ class _AccountCard extends StatelessWidget {
                               const SizedBox(height: 4),
                               Text(
                                 localizedSyncStatus,
-                                style: const TextStyle(
-                                  color: AppColors.primaryLight,
+                                style: TextStyle(
+                                  color: AppColors.accent(context),
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -16465,10 +16472,10 @@ class _AccountCard extends StatelessWidget {
                           primaryValueLabel,
                           style: TextStyle(
                             color: syncStatus != null
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : showBalance
                                     ? (AppColors.isDark(context)
-                                        ? AppColors.slate400
+                                        ? AppColors.darkTextSecondary
                                         : AppColors.slate700)
                                     : AppColors.textSecondary(context),
                             fontSize: 13,
@@ -16637,7 +16644,7 @@ class _AccountCard extends StatelessWidget {
                           child: _CashActionButton(
                             label: 'Set amount',
                             icon: AppIcons.tune,
-                            color: AppColors.primaryDark,
+                            color: AppColors.accentFill(context),
                             outlined: true,
                             onTap: onSetCashAmount,
                           ),
@@ -16655,7 +16662,7 @@ class _AccountCard extends StatelessWidget {
                 minHeight: 3,
                 backgroundColor: Colors.transparent,
                 valueColor:
-                    const AlwaysStoppedAnimation(AppColors.primaryLight),
+                    AlwaysStoppedAnimation(AppColors.accent(context)),
               ),
           ],
         ),
@@ -16733,7 +16740,8 @@ class _CashActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDisabled = onTap == null;
     final effectiveColor = isDisabled ? color.withValues(alpha: 0.5) : color;
-    final foregroundColor = outlined ? effectiveColor : AppColors.white;
+    final foregroundColor =
+        outlined ? effectiveColor : AppColors.onColor(color);
 
     return GestureDetector(
       onTap: onTap,
@@ -16890,7 +16898,7 @@ class _SetCashAmountSheetState extends State<_SetCashAmountSheet> {
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide:
-                          const BorderSide(color: AppColors.primaryLight),
+                          BorderSide(color: AppColors.accent(context)),
                     ),
                   ),
                   validator: (value) {
@@ -16936,8 +16944,8 @@ class _SetCashAmountSheetState extends State<_SetCashAmountSheet> {
                         },
                         style: ElevatedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 14),
-                          backgroundColor: AppColors.primaryDark,
-                          foregroundColor: AppColors.white,
+                          backgroundColor: AppColors.accentFill(context),
+                          foregroundColor: AppColors.onAccent(context),
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -17269,7 +17277,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                       context.l10nText('Bank'),
                       style: TextStyle(
                         color: AppColors.isDark(context)
-                            ? AppColors.slate400
+                            ? AppColors.darkTextSecondary
                             : AppColors.slate700,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -17321,7 +17329,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                           borderSide:
-                              const BorderSide(color: AppColors.primaryLight),
+                              BorderSide(color: AppColors.accent(context)),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 14),
@@ -17364,7 +17372,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                           borderSide:
-                              const BorderSide(color: AppColors.primaryLight),
+                              BorderSide(color: AppColors.accent(context)),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 14),
@@ -17420,7 +17428,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                             onChanged: (value) {
                               setState(() => _syncPreviousSms = value);
                             },
-                            activeColor: AppColors.primaryDark,
+                            activeColor: AppColors.accentFill(context),
                           ),
                         ],
                       ),
@@ -17457,8 +17465,8 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                             onPressed: _canSubmit ? _submit : null,
                             style: ElevatedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 14),
-                              backgroundColor: AppColors.primaryDark,
-                              foregroundColor: AppColors.white,
+                              backgroundColor: AppColors.accentFill(context),
+                              foregroundColor: AppColors.onAccent(context),
                               elevation: 0,
                               disabledBackgroundColor:
                                   AppColors.mutedFill(context),
@@ -17469,12 +17477,12 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                               ),
                             ),
                             child: _isSubmitting
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 20,
                                     height: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: AppColors.white,
+                                      color: AppColors.onAccent(context),
                                     ),
                                   )
                                 : Text(
@@ -17645,13 +17653,13 @@ class _ReparseAccountsSheetState extends State<_ReparseAccountsSheet> {
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
                 ? ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -18018,8 +18026,8 @@ class _ReparseAccountsSheetState extends State<_ReparseAccountsSheet> {
                             ),
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      backgroundColor: AppColors.primaryDark,
-                      foregroundColor: AppColors.white,
+                      backgroundColor: AppColors.accentFill(context),
+                      foregroundColor: AppColors.onAccent(context),
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -18074,7 +18082,7 @@ class _ReparseAccountTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDark.withValues(alpha: 0.45)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.45)
                   : AppColors.borderColor(context),
             ),
           ),
@@ -18122,7 +18130,7 @@ class _ReparseAccountTile extends StatelessWidget {
               Checkbox(
                 value: selected,
                 onChanged: (_) => onChanged(),
-                activeColor: AppColors.primaryDark,
+                activeColor: AppColors.accentFill(context),
                 checkColor: AppColors.white,
               ),
             ],
@@ -18158,7 +18166,7 @@ class _ReparseOtherTransactionsTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDark.withValues(alpha: 0.45)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.45)
                   : AppColors.borderColor(context),
             ),
           ),
@@ -18202,7 +18210,7 @@ class _ReparseOtherTransactionsTile extends StatelessWidget {
               Checkbox(
                 value: selected,
                 onChanged: (_) => onChanged(),
-                activeColor: AppColors.primaryDark,
+                activeColor: AppColors.accentFill(context),
                 checkColor: AppColors.white,
               ),
             ],
@@ -18293,8 +18301,8 @@ class _ReparseScopeTile extends StatelessWidget {
           Switch.adaptive(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: AppColors.primaryDark,
-            activeTrackColor: AppColors.primaryDark.withValues(alpha: 0.32),
+            activeThumbColor: AppColors.accentFill(context),
+            activeTrackColor: AppColors.accentFill(context).withValues(alpha: 0.32),
           ),
         ],
       ),
@@ -18461,8 +18469,8 @@ class _BankStatementReadySheet extends StatelessWidget {
               icon: const Icon(AppIcons.download_rounded, size: 20),
               label: Text(context.l10nText('Save to device')),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accentFill(context),
+                foregroundColor: AppColors.onAccent(context),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -18569,8 +18577,8 @@ class _BankStatementLoadingDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = AppColors.isDark(context)
-        ? AppColors.primaryLight
-        : AppColors.primaryDark;
+        ? AppColors.accent(context)
+        : AppColors.accentFill(context);
     return ValueListenableBuilder<_BankStatementGenerationProgress>(
       valueListenable: progressListenable,
       builder: (context, progress, _) {
@@ -18862,14 +18870,14 @@ class _BankStatementDateSheetState extends State<_BankStatementDateSheet> {
         return Theme(
           data: Theme.of(pickerContext).copyWith(
             colorScheme: dark
-                ? const ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                ? ColorScheme.dark(
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -18943,11 +18951,11 @@ class _BankStatementDateSheetState extends State<_BankStatementDateSheet> {
           child: ElevatedButton(
             onPressed: _isSubmitting ? null : _generate,
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: AppColors.accentFill(context),
               disabledBackgroundColor:
-                  AppColors.primaryDark.withValues(alpha: 0.78),
-              foregroundColor: AppColors.white,
-              disabledForegroundColor: AppColors.white,
+                  AppColors.accentFill(context).withValues(alpha: 0.78),
+              foregroundColor: AppColors.onAccent(context),
+              disabledForegroundColor: AppColors.onAccent(context),
               padding: const EdgeInsets.symmetric(vertical: 14),
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -18961,12 +18969,12 @@ class _BankStatementDateSheetState extends State<_BankStatementDateSheet> {
                       key: const ValueKey('statement-preparing'),
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
+                        SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: AppColors.white,
+                            color: AppColors.onAccent(context),
                           ),
                         ),
                         const SizedBox(width: 9),
@@ -19149,8 +19157,8 @@ class _BankStatementDateSheetState extends State<_BankStatementDateSheet> {
                                   ),
                                   focusedBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                      color: AppColors.primaryLight,
+                                    borderSide: BorderSide(
+                                      color: AppColors.accent(context),
                                     ),
                                   ),
                                 ),
@@ -19509,13 +19517,13 @@ class _FilterTransactionsSheetState extends State<_FilterTransactionsSheet> {
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
                 ? ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -19910,8 +19918,8 @@ class _FilterTransactionsSheetState extends State<_FilterTransactionsSheet> {
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -20086,13 +20094,13 @@ class _LedgerFilterSheetState extends State<_LedgerFilterSheet> {
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
                 ? ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -20308,8 +20316,8 @@ class _LedgerFilterSheetState extends State<_LedgerFilterSheet> {
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -20452,13 +20460,13 @@ class _AnalyticsChartFilterSheetState
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
                 ? ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -20783,8 +20791,8 @@ class _AnalyticsChartFilterSheetState
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -20844,12 +20852,12 @@ class _FilterChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryDark
+              ? AppColors.accentFill(context)
               : AppColors.surfaceColor(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: selected
-                ? AppColors.primaryDark
+                ? AppColors.accentFill(context)
                 : AppColors.borderColor(context),
           ),
         ),
@@ -20857,7 +20865,7 @@ class _FilterChip extends StatelessWidget {
           context.l10nText(label),
           style: TextStyle(
             color:
-                selected ? AppColors.white : AppColors.textSecondary(context),
+                selected ? AppColors.onAccent(context) : AppColors.textSecondary(context),
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -20985,7 +20993,7 @@ class _AmountFilterField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(
-            color: hasError ? AppColors.red : AppColors.primaryLight,
+            color: hasError ? AppColors.red : AppColors.accent(context),
           ),
         ),
       ),

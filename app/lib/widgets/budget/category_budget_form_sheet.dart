@@ -246,7 +246,7 @@ class _CategoryBudgetFormSheetState extends State<CategoryBudgetFormSheet> {
                             },
                       labelStyle: TextStyle(
                         color: isSelected
-                            ? Colors.white
+                            ? Theme.of(context).colorScheme.onPrimary
                             : theme.colorScheme.onSurfaceVariant,
                         fontWeight:
                             isSelected ? FontWeight.bold : FontWeight.normal,
@@ -331,11 +331,13 @@ class _CategoryBudgetFormSheetState extends State<CategoryBudgetFormSheet> {
                             borderRadius: BorderRadius.circular(18)),
                       ),
                       child: _isLoading
-                          ? const SizedBox(
+                          ? SizedBox(
                               height: 20,
                               width: 20,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
+                                  strokeWidth: 2,
+                                  color:
+                                      Theme.of(context).colorScheme.onPrimary))
                           : Text(
                               widget.budget == null
                                   ? 'Create Budget'

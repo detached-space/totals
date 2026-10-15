@@ -31,7 +31,7 @@ class CategoryFilterChip extends StatelessWidget {
     final isDark = AppColors.isDark(context);
     final backgroundColor = accent == null
         ? selected
-            ? AppColors.primaryDark
+            ? AppColors.accentFill(context)
             : AppColors.surfaceColor(context)
         : accent.withValues(
             alpha: selected
@@ -44,12 +44,12 @@ class CategoryFilterChip extends StatelessWidget {
           );
     final borderColor = accent == null
         ? selected
-            ? AppColors.primaryDark
+            ? AppColors.accentFill(context)
             : AppColors.borderColor(context)
         : accent.withValues(alpha: selected ? 0.7 : 0.35);
     final foregroundColor = accent == null
         ? selected
-            ? AppColors.white
+            ? AppColors.onAccent(context)
             : AppColors.textSecondary(context)
         : _flowForegroundColor(normalizedFlow!, isDark: isDark);
     final localizedLabel = context.l10nText(label);

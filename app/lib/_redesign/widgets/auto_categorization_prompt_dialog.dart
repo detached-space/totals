@@ -41,14 +41,14 @@ Future<bool?> showAutoCategorizationPromptDialog({
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight.withValues(alpha: 0.12),
+                  color: AppColors.accent(context).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
                   updatesExistingRule
                       ? Icons.autorenew_rounded
                       : Icons.auto_awesome_rounded,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                 ),
               ),
               const SizedBox(height: 16),
@@ -116,8 +116,8 @@ Future<bool?> showAutoCategorizationPromptDialog({
                     child: ElevatedButton(
                       onPressed: () => Navigator.of(dialogContext).pop(true),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryLight,
-                        foregroundColor: AppColors.white,
+                        backgroundColor: AppColors.accent(context),
+                        foregroundColor: AppColors.onAccent(context),
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(

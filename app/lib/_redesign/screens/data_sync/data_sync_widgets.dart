@@ -74,7 +74,7 @@ class DataSyncTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = iconColor ?? AppColors.primaryLight;
+    final color = iconColor ?? AppColors.accent(context);
     return DataSyncCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: InkWell(
@@ -137,7 +137,7 @@ class DataSyncStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (color, label) = _styleFor(status);
+    final (color, label) = _styleFor(context, status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -155,7 +155,7 @@ class DataSyncStatusPill extends StatelessWidget {
     );
   }
 
-  (Color, String) _styleFor(String status) {
+  (Color, String) _styleFor(BuildContext context, String status) {
     switch (status) {
       case SyncOutboxStatus.sent:
       case 'ok':
@@ -163,7 +163,7 @@ class DataSyncStatusPill extends StatelessWidget {
       case SyncOutboxStatus.pending:
         return (AppColors.amber, 'Pending');
       case SyncOutboxStatus.sending:
-        return (AppColors.primaryLight, 'Sending');
+        return (AppColors.accent(context), 'Sending');
       case 'stopped':
         return (AppColors.slate500, 'Stopped');
       case SyncOutboxStatus.dead:
@@ -236,7 +236,7 @@ class DataSyncTextField extends StatelessWidget {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.primaryLight),
+              borderSide: BorderSide(color: AppColors.accent(context)),
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
@@ -270,20 +270,21 @@ class DataSyncPrimaryButton extends StatelessWidget {
       child: ElevatedButton(
         onPressed: loading ? null : onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primaryLight,
-          foregroundColor: Colors.white,
+          backgroundColor: AppColors.accent(context),
+          foregroundColor: AppColors.onAccent(context),
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
         ),
         child: loading
-            ? const SizedBox(
+            ? SizedBox(
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                      AppColors.onAccent(context)),
                 ),
               )
             : Row(

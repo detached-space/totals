@@ -141,11 +141,11 @@ class _NudgeTargetRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: selected
-                ? AppColors.primaryLight.withValues(alpha: 0.08)
+                ? AppColors.accent(context).withValues(alpha: 0.08)
                 : cardColor,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? AppColors.primaryLight : borderColor,
+              color: selected ? AppColors.accent(context) : borderColor,
             ),
           ),
           child: Row(
@@ -197,7 +197,7 @@ class _NudgeTargetRow extends StatelessWidget {
               Checkbox(
                 value: selected,
                 onChanged: (_) => onTap(),
-                activeColor: AppColors.primaryLight,
+                activeColor: AppColors.accent(context),
               ),
             ],
           ),
@@ -432,8 +432,8 @@ class _GroupFormSheetState extends State<_GroupFormSheet> {
                           ),
                           label: Text(widget.primaryLabel),
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryLight,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accent(context),
+                            foregroundColor: AppColors.onAccent(context),
                             minimumSize: const Size(0, 58),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -483,18 +483,18 @@ class _ScanInviteChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: AppColors.primaryLight.withValues(alpha: 0.08),
+          color: AppColors.accent(context).withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: AppColors.primaryLight.withValues(alpha: 0.4),
+            color: AppColors.accent(context).withValues(alpha: 0.4),
           ),
         ),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               AppIcons.qr_code_scanner_rounded,
               size: 22,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -668,7 +668,7 @@ class _SheetTextField extends StatelessWidget {
     final borderColor =
         showError ? AppColors.red : AppColors.borderColor(context);
     final focusedBorderColor =
-        showError ? AppColors.red : AppColors.primaryLight;
+        showError ? AppColors.red : AppColors.accent(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -818,9 +818,9 @@ class _PaymentAddressChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final borderColor =
-        selected ? AppColors.primaryLight : AppColors.borderColor(context);
+        selected ? AppColors.accent(context) : AppColors.borderColor(context);
     final textColor =
-        selected ? AppColors.primaryLight : AppColors.textSecondary(context);
+        selected ? AppColors.accent(context) : AppColors.textSecondary(context);
 
     return Semantics(
       button: true,
@@ -841,7 +841,7 @@ class _PaymentAddressChip extends StatelessWidget {
                 padding: EdgeInsets.all(selected ? 3 : 4),
                 decoration: BoxDecoration(
                   color: selected
-                      ? AppColors.primaryLight.withValues(alpha: 0.08)
+                      ? AppColors.accent(context).withValues(alpha: 0.08)
                       : Colors.transparent,
                   shape: BoxShape.circle,
                   border: Border.all(
@@ -1384,7 +1384,7 @@ class _LinkedTransactionOption extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     final cardColor = AppColors.cardColor(context);
     final borderColor =
-        selected ? AppColors.primaryLight : AppColors.borderColor(context);
+        selected ? AppColors.accent(context) : AppColors.borderColor(context);
     final date = _transactionDateLabel(transaction);
     final subtitle = [
       _formatEtb(transaction.amount.abs(), context),
@@ -1409,12 +1409,12 @@ class _LinkedTransactionOption extends StatelessWidget {
               height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.primaryLight.withValues(alpha: 0.1),
+                color: AppColors.accent(context).withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 AppIcons.receipt_long_rounded,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
                 size: 17,
               ),
             ),
@@ -1448,9 +1448,9 @@ class _LinkedTransactionOption extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(
+              Icon(
                 AppIcons.check_circle_rounded,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
                 size: 18,
               ),
           ],

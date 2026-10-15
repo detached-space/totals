@@ -499,7 +499,7 @@ class _BarSegmentedControlOption extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             color: selected
-                ? Colors.white
+                ? Theme.of(context).colorScheme.onPrimary
                 : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.86),
             fontSize: 13,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w600,

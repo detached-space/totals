@@ -543,7 +543,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     if (_loading) {
       return Center(
         child: CircularProgressIndicator(
-          color: AppColors.primaryLight,
+          color: AppColors.accent(context),
           strokeWidth: 2.5,
         ),
       );
@@ -581,7 +581,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
 
     return RefreshIndicator(
       onRefresh: _load,
-      color: AppColors.primaryLight,
+      color: AppColors.accent(context),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
@@ -649,7 +649,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   width: 1.5,
                 ),
               ),
@@ -676,7 +676,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
                 )
               : RefreshIndicator(
                   onRefresh: _load,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
@@ -839,7 +839,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
                   child: Text(
                     context.l10nText('All'),
                     style: TextStyle(
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -879,9 +879,9 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
               if (_retrying)
                 LinearProgressIndicator(
                   minHeight: 2,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   backgroundColor:
-                      AppColors.primaryLight.withValues(alpha: 0.15),
+                      AppColors.accent(context).withValues(alpha: 0.15),
                 ),
               Expanded(
                 child: selectedGroup == null
@@ -1184,12 +1184,12 @@ class _FailedParseCardState extends State<_FailedParseCard> {
         curve: Curves.easeOut,
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.primaryLight.withValues(alpha: 0.06)
+              ? AppColors.accent(context).withValues(alpha: 0.06)
               : AppColors.cardColor(context),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected
-                ? AppColors.primaryLight.withValues(alpha: 0.5)
+                ? AppColors.accent(context).withValues(alpha: 0.5)
                 : AppColors.borderColor(context),
             width: isSelected ? 1.5 : 1,
           ),
@@ -1210,7 +1210,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                           : AppIcons.add_circle_outline,
                       size: 20,
                       color: isSelected
-                          ? AppColors.primaryLight
+                          ? AppColors.accent(context)
                           : AppColors.textTertiary(context),
                     ),
                   ),
@@ -1322,7 +1322,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                   _QuickAction(
                     label: context.l10nText('Share to Telegram'),
                     icon: Icons.share_outlined,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     onTap: _shareToTelegram,
                   ),
                   if (_numberIndices.isNotEmpty &&
@@ -1337,7 +1337,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                     _QuickAction(
                       label: context.l10nText('Unscramble all'),
                       icon: AppIcons.visibility_outlined,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                       onTap: _unscrambleAll,
                     ),
                 ],
@@ -1376,7 +1376,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                 ),
                 if (!widget.selecting)
                   Material(
-                    color: AppColors.primaryLight.withValues(alpha: 0.1),
+                    color: AppColors.accent(context).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(8),
@@ -1392,7 +1392,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                             Icon(
                               AppIcons.refresh,
                               size: 15,
-                              color: AppColors.primaryLight,
+                              color: AppColors.accent(context),
                             ),
                             const SizedBox(width: 5),
                             Text(
@@ -1400,7 +1400,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.primaryLight,
+                                color: AppColors.accent(context),
                               ),
                             ),
                           ],
@@ -1771,7 +1771,7 @@ class _BankLogo extends StatelessWidget {
           ? Icon(
               AppIcons.account_balance_rounded,
               size: size * 0.52,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
             )
           : Padding(
               padding: EdgeInsets.all(size * 0.18),
@@ -1782,8 +1782,9 @@ class _BankLogo extends StatelessWidget {
                   return Icon(
                     AppIcons.account_balance_rounded,
                     size: size * 0.52,
-                    color:
-                        darkForeground ? Colors.white : AppColors.primaryLight,
+                    color: darkForeground
+                        ? Colors.white
+                        : AppColors.accent(context),
                   );
                 },
               ),

@@ -313,8 +313,9 @@ class _TodaysTransactionsPageState extends State<TodaysTransactionsPage> {
         section.group.canEdit &&
         !_isSelecting &&
         _updatingLocationGroupKey == null;
-    final headerColor =
-        AppColors.isDark(context) ? AppColors.slate400 : AppColors.slate700;
+    final headerColor = AppColors.isDark(context)
+        ? AppColors.darkTextSecondary
+        : AppColors.slate700;
     final isCollapsed = _collapsedLocationGroupKeys.contains(section.group.key);
 
     return Semantics(
@@ -780,7 +781,7 @@ class _TodaysTransactionsPageState extends State<TodaysTransactionsPage> {
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w700,
                                 color: _isSelecting
-                                    ? AppColors.primaryDark
+                                    ? AppColors.accentFill(context)
                                     : AppColors.textPrimary(context),
                               ),
                             ),
@@ -821,9 +822,9 @@ class _TodaysTransactionsPageState extends State<TodaysTransactionsPage> {
                 IconButton(
                   onPressed: () => _categorizeSelected(provider),
                   tooltip: context.l10nText('Categorize selected'),
-                  icon: const Icon(
+                  icon: Icon(
                     AppIcons.category,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                 ),
               if (_isSelecting)
@@ -1177,15 +1178,17 @@ class _TodayTransactionsFilterSheetState
       selected: selected,
       showCheckmark: false,
       onSelected: (_) => onTap(),
-      selectedColor: AppColors.primaryLight.withValues(alpha: 0.14),
+      selectedColor: AppColors.accent(context).withValues(alpha: 0.14),
       backgroundColor: AppColors.surfaceColor(context),
       side: BorderSide(
-        color:
-            selected ? AppColors.primaryLight : AppColors.borderColor(context),
+        color: selected
+            ? AppColors.accent(context)
+            : AppColors.borderColor(context),
       ),
       labelStyle: TextStyle(
-        color:
-            selected ? AppColors.primaryLight : AppColors.textPrimary(context),
+        color: selected
+            ? AppColors.accent(context)
+            : AppColors.textPrimary(context),
         fontSize: 13,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
       ),
@@ -1245,7 +1248,7 @@ class _TodayTransactionsFilterSheetState
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.primaryLight),
+          borderSide: BorderSide(color: AppColors.accent(context)),
         ),
       ),
     );
@@ -1508,8 +1511,8 @@ class _TodayTransactionsFilterSheetState
               child: FilledButton(
                 onPressed: _apply,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primaryLight,
-                  foregroundColor: AppColors.white,
+                  backgroundColor: AppColors.accent(context),
+                  foregroundColor: AppColors.onAccent(context),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 child: Text(context.l10nText('Apply Filters')),
@@ -1542,7 +1545,7 @@ class _TodayFilterActionButton extends StatelessWidget {
           Icon(
             AppIcons.filter_list,
             color: activeCount > 0
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.textSecondary(context),
           ),
           if (activeCount > 0)
@@ -1552,15 +1555,15 @@ class _TodayFilterActionButton extends StatelessWidget {
               child: Container(
                 constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryLight,
+                decoration: BoxDecoration(
+                  color: AppColors.accent(context),
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   '$activeCount',
-                  style: const TextStyle(
-                    color: AppColors.white,
+                  style: TextStyle(
+                    color: AppColors.onAccent(context),
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
                   ),

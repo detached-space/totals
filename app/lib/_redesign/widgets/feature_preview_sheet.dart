@@ -131,7 +131,7 @@ class FeaturePreviewItem {
     required this.videoCacheKey,
     required this.videoPlaceholderAsset,
     required this.icon,
-    required this.accentColor,
+    this.accentColor,
     this.isNew = false,
   });
 
@@ -142,7 +142,9 @@ class FeaturePreviewItem {
   final String videoCacheKey;
   final String videoPlaceholderAsset;
   final IconData icon;
-  final Color accentColor;
+
+  /// The page dot's colour when this preview is shown; the app's accent if null.
+  final Color? accentColor;
   final bool isNew;
 }
 
@@ -155,7 +157,6 @@ FeaturePreviewItem get addBankAccountsPreview => FeaturePreviewItem(
       videoCacheKey: addBankAccountsPreviewCacheKey,
       videoPlaceholderAsset: addBankAccountsPreviewPlaceholderAsset,
       icon: Icons.account_balance_rounded,
-      accentColor: AppColors.primaryLight,
     );
 
 List<FeaturePreviewItem> get totalsFeaturePreviews =>
@@ -170,7 +171,6 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoCacheKey: autoCategorizationPreviewCacheKey,
           videoPlaceholderAsset: autoCategorizationPreviewPlaceholderAsset,
           icon: Icons.auto_awesome_rounded,
-          accentColor: AppColors.primaryLight,
         ),
         FeaturePreviewItem(
           title: 'Quick Account Access',
@@ -190,7 +190,6 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoCacheKey: categorySplitPreviewCacheKey,
           videoPlaceholderAsset: categorySplitPreviewPlaceholderAsset,
           icon: AppIcons.scales,
-          accentColor: AppColors.primaryLight,
           isNew: true,
         ),
         FeaturePreviewItem(
@@ -201,7 +200,6 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoCacheKey: spendingMapPreviewCacheKey,
           videoPlaceholderAsset: spendingMapPreviewPlaceholderAsset,
           icon: AppIcons.map_rounded,
-          accentColor: AppColors.primaryLight,
           isNew: true,
         ),
         FeaturePreviewItem(
@@ -222,7 +220,6 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoCacheKey: telegramBackupPreviewCacheKey,
           videoPlaceholderAsset: telegramBackupPreviewPlaceholderAsset,
           icon: Icons.send_rounded,
-          accentColor: AppColors.primaryLight,
         ),
       ]..sort(
           (first, second) =>
@@ -579,8 +576,8 @@ class _FeaturePreviewSheetState extends State<_FeaturePreviewSheet> {
                       child: FilledButton(
                         onPressed: () => Navigator.of(context).pop(),
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primaryLight,
-                          foregroundColor: AppColors.white,
+                          backgroundColor: AppColors.accent(context),
+                          foregroundColor: AppColors.onAccent(context),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
@@ -590,7 +587,7 @@ class _FeaturePreviewSheetState extends State<_FeaturePreviewSheet> {
                           'Okay',
                           style:
                               Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                    color: AppColors.white,
+                                    color: AppColors.onAccent(context),
                                     fontWeight: FontWeight.w700,
                                   ),
                         ),
@@ -905,7 +902,8 @@ class _FeaturePreviewNavigation extends StatelessWidget {
                                     shape: BoxShape.circle,
                                     color: Color.lerp(
                                       inactiveColor,
-                                      items[index].accentColor,
+                                      items[index].accentColor ??
+                                          AppColors.accent(context),
                                       Curves.easeOutCubic.transform(
                                         _selectionProgress(page, index),
                                       ),

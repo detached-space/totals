@@ -110,7 +110,7 @@ class _TelegramBackupConsentPageState extends State<TelegramBackupConsentPage> {
                           onChanged: (value) => setState(
                             () => _acknowledged = value ?? false,
                           ),
-                          activeColor: AppColors.primaryLight,
+                          activeColor: AppColors.accent(context),
                         ),
                         Expanded(
                           child: Text(
@@ -167,7 +167,7 @@ class _TelegramConsentPoint extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: AppColors.primaryLight, size: 22),
+        Icon(icon, color: AppColors.accent(context), size: 22),
         const SizedBox(width: 14),
         Expanded(
           child: Column(

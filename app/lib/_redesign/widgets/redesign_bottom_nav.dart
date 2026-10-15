@@ -247,9 +247,9 @@ class _RedesignBottomNavState extends State<RedesignBottomNav>
                               ),
                               width: indicatorSize,
                               height: indicatorSize,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: AppColors.primaryLight,
+                                color: AppColors.accent(context),
                               ),
                             ),
                           ),
@@ -335,7 +335,7 @@ class _NavItemState extends State<_NavItem>
     const indicatorSize = 4.0;
     final color = Color.lerp(
       AppColors.textTertiary(context),
-      AppColors.primaryLight,
+      AppColors.accent(context),
       emphasis,
     )!;
     final labelOpacity = lerpDouble(0.72, 1, emphasis)!;

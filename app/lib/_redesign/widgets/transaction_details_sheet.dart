@@ -673,7 +673,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
               'transaction-saved-location-option-${savedLocation.id}',
             ),
             label: savedLocation.name,
-            color: AppColors.primaryLight,
+            color: AppColors.accent(context),
             isSelected: _isSavedLocationSelected(savedLocation),
             showColorDot: false,
             onTap: _isAssigningSavedLocation
@@ -689,7 +689,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
               'transaction-known-location-option-${knownLocation.key}',
             ),
             label: knownLocation.name,
-            color: AppColors.primaryLight,
+            color: AppColors.accent(context),
             isSelected: _isKnownLocationSelected(knownLocation),
             showColorDot: false,
             onTap: _isAssigningSavedLocation
@@ -2387,8 +2387,8 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
           ),
         ),
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primaryLight,
-          foregroundColor: AppColors.white,
+          backgroundColor: AppColors.accent(context),
+          foregroundColor: AppColors.onAccent(context),
           disabledBackgroundColor:
               AppColors.textTertiary(context).withValues(alpha: 0.16),
           disabledForegroundColor: AppColors.textSecondary(context),
@@ -2680,7 +2680,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                     'transaction-details-split-action',
                   ),
                   label: 'Split',
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   isSelected: _tx.hasCategorySplit,
                   showColorDot: false,
                   onTap: _isApplyingCategory ? null : _openAmountSplit,
@@ -2698,7 +2698,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     if (counterparty == null) return const SizedBox.shrink();
 
     final isChecked = _autoCategorizeFutureTransactions;
-    const activeColor = AppColors.primaryLight;
+    final activeColor = AppColors.accent(context);
     final borderColor =
         isChecked ? activeColor : AppColors.borderColor(context);
 
@@ -2827,7 +2827,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     final textFieldBorderColor =
         isDuplicateName ? AppColors.red : AppColors.borderColor(context);
     final focusedBorderColor =
-        isDuplicateName ? AppColors.red : AppColors.primaryLight;
+        isDuplicateName ? AppColors.red : AppColors.accent(context);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -2916,8 +2916,8 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                 child: ElevatedButton(
                   onPressed: canSubmit ? _createNewCategoryInline : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
@@ -3121,7 +3121,7 @@ class _TransactionAccountChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground =
-        selected ? AppColors.white : AppColors.textPrimary(context);
+        selected ? AppColors.onAccent(context) : AppColors.textPrimary(context);
     return InkWell(
       onTap: isLoading ? null : onTap,
       borderRadius: BorderRadius.circular(18),
@@ -3129,12 +3129,12 @@ class _TransactionAccountChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryLight
+              ? AppColors.accent(context)
               : AppColors.surfaceColor(context),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.borderColor(context),
           ),
         ),

@@ -136,7 +136,7 @@ class _NewFeatureChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = AppColors.primaryLight;
+    final color = AppColors.accent(context);
 
     return Container(
       key: ValueKey<String>('feature-discovery-new-$cacheKey'),
@@ -147,7 +147,7 @@ class _NewFeatureChip extends StatelessWidget {
       ),
       child: Text(
         context.l10nText('New'),
-        style: const TextStyle(
+        style: TextStyle(
           color: color,
           fontSize: 11,
           fontWeight: FontWeight.w700,

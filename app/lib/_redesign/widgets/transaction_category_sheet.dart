@@ -452,8 +452,8 @@ class _BatchTransactionCategorySheetState
                         icon: const Icon(AppIcons.category, size: 18),
                         label: Text(context.l10nText('Apply category')),
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primaryLight,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppColors.accent(context),
+                          foregroundColor: AppColors.onAccent(context),
                           disabledBackgroundColor:
                               AppColors.borderColor(context),
                           padding: const EdgeInsets.symmetric(vertical: 13),
@@ -613,7 +613,7 @@ class _BatchTransactionCategorySheetState
                       borderSide: BorderSide(
                         color: isDuplicate
                             ? AppColors.red
-                            : AppColors.primaryLight,
+                            : AppColors.accent(context),
                         width: 1.2,
                       ),
                     ),
@@ -653,20 +653,20 @@ class _BatchTransactionCategorySheetState
                 child: FilledButton(
                   onPressed: canCreate ? _createNewCategory : null,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   child: _isCreatingCategory
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: AppColors.onAccent(context),
                           ),
                         )
                       : Text(
@@ -1700,7 +1700,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primaryLight,
+                          foregroundColor: AppColors.accent(context),
                           disabledForegroundColor:
                               AppColors.textTertiary(context),
                           minimumSize: Size.zero,
@@ -1853,7 +1853,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
     if (counterparty == null) return const SizedBox.shrink();
 
     final isChecked = _autoCategorizeFutureTransactions;
-    const activeColor = AppColors.primaryLight;
+    final activeColor = AppColors.accent(context);
     final borderColor =
         isChecked ? activeColor : AppColors.borderColor(context);
 
@@ -1971,7 +1971,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
     final textFieldBorderColor =
         isDuplicateName ? AppColors.red : AppColors.borderColor(context);
     final focusedBorderColor =
-        isDuplicateName ? AppColors.red : AppColors.primaryLight;
+        isDuplicateName ? AppColors.red : AppColors.accent(context);
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -2061,8 +2061,8 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                 child: ElevatedButton(
                   onPressed: canSubmit ? _createNewCategoryInline : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
