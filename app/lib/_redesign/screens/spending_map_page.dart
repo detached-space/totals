@@ -1107,20 +1107,30 @@ class _SpendingMapPageState extends State<SpendingMapPage>
     );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
+    // Dark mode's accent is silver, which would melt into the white ring; there the puck
+    // is dark, like the place labels, so the ring shows.
+    final isDark = AppColors.isDark(context);
 
     final shadowPath = Path()
       ..addOval(Rect.fromCircle(center: center, radius: 58));
     canvas.drawShadow(shadowPath, AppColors.black, 7, true);
     canvas.drawCircle(center, 60, Paint()..color = AppColors.white);
-    canvas.drawCircle(center, 54, Paint()..color = AppColors.accent(context));
     canvas.drawCircle(
       center,
       54,
       Paint()
-        ..color = AppColors.accentFill(context)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
+        ..color = isDark ? AppColors.slate900 : AppColors.accent(context),
     );
+    if (!isDark) {
+      canvas.drawCircle(
+        center,
+        54,
+        Paint()
+          ..color = AppColors.accentFill(context)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
 
     final fontSize = switch (label.length) {
       <= 2 => 48.0,
@@ -1132,7 +1142,7 @@ class _SpendingMapPageState extends State<SpendingMapPage>
       text: TextSpan(
         text: label,
         style: TextStyle(
-          color: AppColors.onAccent(context),
+          color: isDark ? AppColors.white : AppColors.onAccent(context),
           fontSize: fontSize,
           fontWeight: FontWeight.w900,
           letterSpacing: -1.5,
