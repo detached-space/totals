@@ -34,12 +34,16 @@ class AppColors {
   static const Color darkMuted = Color(0xFF2B3035);
   static const Color darkBorder = Color(0xFF343A40);
 
-  /// Raised above the cards, e.g. snack bars.
+  /// Raised above the cards, e.g. snack bars and the balance cards.
   static const Color darkRaised = Color(0xFF343A40);
-  /// A step below Relay's near-white: easier on the eyes, for text and the silver accent.
+  /// A step below Relay's near-white: easier on the eyes.
   static const Color darkText = Color(0xFFE9ECEF);
   static const Color darkTextSecondary = Color(0xFFADB5BD);
   static const Color darkTextTertiary = Color(0xFF6C757D);
+
+  /// The silver accent, a step below [darkText] so filled accents (buttons, the tools
+  /// button, selections) don't glare.
+  static const Color darkAccent = Color(0xFFCED4DA);
 
   // ── Theme-aware helpers ──────────────────────────────────────────────────
   static bool isDark(BuildContext context) =>
@@ -76,11 +80,11 @@ class AppColors {
 
   /// The accent for text, icons, borders and indicators ([primaryLight] in light mode).
   static Color accent(BuildContext context) =>
-      isDark(context) ? darkText : primaryLight;
+      isDark(context) ? darkAccent : primaryLight;
 
   /// The accent for filled surfaces, e.g. buttons ([primaryDark] in light mode).
   static Color accentFill(BuildContext context) =>
-      isDark(context) ? darkText : primaryDark;
+      isDark(context) ? darkAccent : primaryDark;
 
   /// Text and icons on [accentFill] or a solid [accent].
   static Color onAccent(BuildContext context) =>
@@ -91,16 +95,12 @@ class AppColors {
   static Color onColor(Color fill) =>
       fill.computeLuminance() > 0.5 ? darkSurface : white;
 
-  /// Hero cards, such as the balance card: the accent in light mode, and a raised grey
-  /// card in dark mode rather than a white one.
+  /// Hero cards, such as the balance card: the accent in light mode, and a raised grey in
+  /// dark mode, a step lighter than the other cards so it stands out without an outline.
   static Color heroFill(BuildContext context) =>
-      isDark(context) ? darkMuted : primaryDark;
+      isDark(context) ? darkRaised : primaryDark;
 
   /// Text and icons on [heroFill].
   static Color onHero(BuildContext context) =>
       isDark(context) ? darkText : white;
-
-  /// The outline of a [heroFill] card; dark mode's cards are all outlined.
-  static Border? heroBorder(BuildContext context) =>
-      isDark(context) ? Border.all(color: darkBorder) : null;
 }

@@ -3145,7 +3145,7 @@ class _MapBackdropPainter extends CustomPainter {
     canvas.drawPath(minorPath, minorRoadPaint);
 
     // AppColors.accent, for a painter.
-    final accent = isDark ? AppColors.darkText : AppColors.primaryLight;
+    final accent = isDark ? AppColors.darkAccent : AppColors.primaryLight;
     final pulsePaint = Paint()
       ..shader = RadialGradient(
         colors: [

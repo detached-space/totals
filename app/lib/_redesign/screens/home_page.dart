@@ -928,7 +928,6 @@ class _TotalBalanceCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.heroFill(context),
           borderRadius: BorderRadius.circular(12),
-          border: AppColors.heroBorder(context),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1828,7 +1827,6 @@ class _HomeLoadingSkeletonState extends State<_HomeLoadingSkeleton>
       decoration: BoxDecoration(
         color: AppColors.heroFill(context),
         borderRadius: BorderRadius.circular(12),
-        border: AppColors.heroBorder(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

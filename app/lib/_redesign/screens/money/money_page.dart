@@ -14977,7 +14977,6 @@ class _AccountsBalanceCard extends StatelessWidget {
         color: AppColors.heroFill(context),
         gradient: AppColors.isDark(context) ? null : _balanceCardGradient,
         borderRadius: BorderRadius.circular(12),
-        border: AppColors.heroBorder(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

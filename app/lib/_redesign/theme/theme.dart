@@ -76,7 +76,7 @@ class RedesignTheme {
     // defaults fall back to white (outlineVariant, which M3 dividers use) or to the accent
     // (surfaceTint).
     final colorScheme = ColorScheme.dark(
-      primary: AppColors.darkText,
+      primary: AppColors.darkAccent,
       onPrimary: AppColors.darkSurface,
       primaryContainer: AppColors.darkMuted,
       onPrimaryContainer: AppColors.darkText,
@@ -142,7 +142,7 @@ class RedesignTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.darkText, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.darkAccent, width: 1.5),
         ),
       ),
     );
