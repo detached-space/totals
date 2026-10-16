@@ -16,8 +16,12 @@ const String autoCategorizationPreviewCacheKey =
 const String autoCategorizationDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/auto_categorization_dark_blurred.webp';
 const String autoCategorizationDarkPreviewCacheKey =
-    'tutorials/v1/dark/auto-categorization.mp4';
-const double featurePreviewAspectRatio = 876 / 810;
+    'dark-tutorials/auto-categorization.mp4';
+/// The tutorial videos' size (px).
+const double _featurePreviewVideoWidth = 876;
+const double _featurePreviewVideoHeight = 810;
+const double featurePreviewAspectRatio =
+    _featurePreviewVideoWidth / _featurePreviewVideoHeight;
 const String autoCategorizationPreviewDescription =
     'Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize future transactions to the same recipient.';
 const String quickAccessAccountPreviewPlaceholderAsset =
@@ -27,7 +31,7 @@ const String quickAccessAccountPreviewCacheKey =
 const String quickAccessAccountDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/quick_access_account_dark_blurred.webp';
 const String quickAccessAccountDarkPreviewCacheKey =
-    'tutorials/v1/dark/quick-access-account.mp4';
+    'dark-tutorials/quick-access-account.mp4';
 const String quickAccessAccountPreviewDescription =
     'Long-press Shared in the bottom navigation to open Account Hub. Search your saved accounts or switch to Mine, then tap an account to copy its number.';
 const String categorySplitPreviewPlaceholderAsset =
@@ -36,7 +40,7 @@ const String categorySplitPreviewCacheKey = 'tutorials/v1/category_split.mp4';
 const String categorySplitDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/category_split_dark_blurred.webp';
 const String categorySplitDarkPreviewCacheKey =
-    'tutorials/v1/dark/category_split.mp4';
+    'dark-tutorials/category_split.mp4';
 const String categorySplitPreviewDescription =
     'Select two or more categories on a transaction, then tap Split. Set the amounts or split evenly, and Totals assigns the remainder to the last category. Tap Save split to apply.';
 const String spendingMapPreviewPlaceholderAsset =
@@ -45,7 +49,7 @@ const String spendingMapPreviewCacheKey = 'tutorials/v1/spending_map.mp4';
 const String spendingMapDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/spending_map_dark_blurred.webp';
 const String spendingMapDarkPreviewCacheKey =
-    'tutorials/v1/dark/spending_map.mp4';
+    'dark-tutorials/spending_map.mp4';
 const String spendingMapPreviewDescription =
     'Enable Spending Map in Advanced Settings, then open Quick Tools on Home and tap Spending Map. New transactions appear at their recorded locations so you can see where you spend.';
 const String reimbursementPreviewPlaceholderAsset =
@@ -54,7 +58,7 @@ const String reimbursementPreviewCacheKey = 'tutorials/v1/reimbursement.mp4';
 const String reimbursementDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/reimbursement_dark_blurred.webp';
 const String reimbursementDarkPreviewCacheKey =
-    'tutorials/v1/dark/reimbursement.mp4';
+    'dark-tutorials/reimbursement.mp4';
 const String reimbursementPreviewDescription =
     'Open an incoming transaction and link it to the original expense as a reimbursement. Totals adjusts your spending and budgets by the amount you received.';
 const String telegramBackupPreviewPlaceholderAsset =
@@ -63,7 +67,7 @@ const String telegramBackupPreviewCacheKey = 'tutorials/v1/telegram-backup.mp4';
 const String telegramBackupDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/telegram_backup_dark_blurred.webp';
 const String telegramBackupDarkPreviewCacheKey =
-    'tutorials/v1/dark/telegram-backup.mp4';
+    'dark-tutorials/telegram-backup.mp4';
 const String telegramBackupPreviewDescription =
     'Connect your own private Telegram bot for encrypted backups. Totals encrypts everything on your device, supports automatic weekly backups, and restores with your recovery key.';
 const String addBankAccountsPreviewPlaceholderAsset =
@@ -72,7 +76,7 @@ const String addBankAccountsPreviewCacheKey = 'tutorials/v1/add_account.mp4';
 const String addBankAccountsDarkPreviewPlaceholderAsset =
     'assets/images/tutorials/add_account_dark_blurred.webp';
 const String addBankAccountsDarkPreviewCacheKey =
-    'tutorials/v1/dark/add_account.mp4';
+    'dark-tutorials/add_account.mp4';
 const String addBankAccountsPreviewDescription =
     'Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep Sync SMS History on to import past transactions.';
 const int _featurePreviewCacheSize = 100 * 1024 * 1024;
@@ -852,23 +856,37 @@ class _FeaturePreviewPage extends StatelessWidget {
       content = _buildStreamingVideo();
     }
 
-    return AspectRatio(
-      aspectRatio: featurePreviewAspectRatio,
-      child: ClipRect(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            fit: StackFit.expand,
-            children: [
-              ...previousChildren,
-              if (currentChild != null) currentChild,
-            ],
+    // Always as wide as the sheet. When the sheet is too short for the video's full height
+    // (a long description, a large font size, a short screen), the video is cropped top and
+    // bottom rather than narrowed, so the sheet's background never shows beside it.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final height = math.min(
+          width / featurePreviewAspectRatio,
+          constraints.maxHeight,
+        );
+        return SizedBox(
+          key: const Key('feature-preview-video-area'),
+          width: width,
+          height: height,
+          child: ClipRect(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 320),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  ...previousChildren,
+                  if (currentChild != null) currentChild,
+                ],
+              ),
+              child: content,
+            ),
           ),
-          child: content,
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -944,9 +962,19 @@ class _FeaturePreviewPage extends StatelessWidget {
         children: [
           Transform.scale(
             scale: 1.03,
-            child: BetterPlayer(
-              key: const Key('feature-preview-shared-player'),
-              controller: controller,
+            // The player at the video's own proportions, covering the area as the
+            // placeholder does.
+            child: FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(
+                width: _featurePreviewVideoWidth,
+                height: _featurePreviewVideoHeight,
+                child: BetterPlayer(
+                  key: const Key('feature-preview-shared-player'),
+                  controller: controller,
+                ),
+              ),
             ),
           ),
           if (isBuffering) Center(child: _buildLoadingIndicator()),

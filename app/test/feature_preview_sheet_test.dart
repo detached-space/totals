@@ -154,7 +154,7 @@ void main() {
     for (final preview in totalsFeaturePreviews) {
       final dark = preview.darkVideo;
       expect(dark, isNotNull, reason: preview.title);
-      expect(dark!.cacheKey, startsWith('tutorials/v1/dark/'));
+      expect(dark!.cacheKey, startsWith('dark-tutorials/'));
       expect(dark.cacheKey, isNot(preview.videoCacheKey));
       expect(Uri.parse(dark.url).path, '/${dark.cacheKey}');
       expect(dark.placeholderAsset, isNot(preview.videoPlaceholderAsset));
@@ -167,7 +167,7 @@ void main() {
     }
     expect(
       totalsFeaturePreviews.first.darkVideo!.url,
-      'https://tutorials.example.invalid/tutorials/v1/dark/add_account.mp4',
+      'https://tutorials.example.invalid/dark-tutorials/add_account.mp4',
     );
   });
 
@@ -446,6 +446,43 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets('the video spans the sheet even when the sheet is short', (
+    tester,
+  ) async {
+    // A short screen leaves the video less than its full height.
+    await tester.binding.setSurfaceSize(const Size(360, 560));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(initialThemeMode: ThemeMode.light),
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showFeaturePreviewSheet(
+                  context,
+                  playerControllerFactory: _ControllableBetterPlayerController.new,
+                ),
+                child: const Text('Open preview'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open preview'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final area = tester.getSize(
+      find.byKey(const Key('feature-preview-video-area')),
+    );
+    expect(area.height, lessThan(360 / featurePreviewAspectRatio));
+    expect(area.width, 360);
+  });
 
   /// Opens the default previews in dark mode on [platform] and checks which recording the
   /// first one streams and which placeholder it shows.
