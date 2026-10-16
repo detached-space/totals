@@ -1888,10 +1888,10 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                     ),
                   ),
                   child: isChecked
-                      ? const Icon(
+                      ? Icon(
                           Icons.check,
                           size: 14,
-                          color: Colors.white,
+                          color: AppColors.onAccent(context),
                         )
                       : null,
                 ),
