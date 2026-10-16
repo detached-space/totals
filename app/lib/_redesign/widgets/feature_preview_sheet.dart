@@ -13,6 +13,10 @@ const String autoCategorizationPreviewPlaceholderAsset =
     'assets/images/tutorials/auto_categorization_blurred.webp';
 const String autoCategorizationPreviewCacheKey =
     'tutorials/v1/auto-categorization.mp4';
+const String autoCategorizationDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/auto_categorization_dark_blurred.webp';
+const String autoCategorizationDarkPreviewCacheKey =
+    'tutorials/v1/dark/auto-categorization.mp4';
 const double featurePreviewAspectRatio = 876 / 810;
 const String autoCategorizationPreviewDescription =
     'Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize future transactions to the same recipient.';
@@ -20,31 +24,55 @@ const String quickAccessAccountPreviewPlaceholderAsset =
     'assets/images/tutorials/quick_access_account_blurred.webp';
 const String quickAccessAccountPreviewCacheKey =
     'tutorials/v1/quick-access-account.mp4';
+const String quickAccessAccountDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/quick_access_account_dark_blurred.webp';
+const String quickAccessAccountDarkPreviewCacheKey =
+    'tutorials/v1/dark/quick-access-account.mp4';
 const String quickAccessAccountPreviewDescription =
     'Long-press Shared in the bottom navigation to open Account Hub. Search your saved accounts or switch to Mine, then tap an account to copy its number.';
 const String categorySplitPreviewPlaceholderAsset =
     'assets/images/tutorials/category_split_blurred.webp';
 const String categorySplitPreviewCacheKey = 'tutorials/v1/category_split.mp4';
+const String categorySplitDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/category_split_dark_blurred.webp';
+const String categorySplitDarkPreviewCacheKey =
+    'tutorials/v1/dark/category_split.mp4';
 const String categorySplitPreviewDescription =
     'Select two or more categories on a transaction, then tap Split. Set the amounts or split evenly, and Totals assigns the remainder to the last category. Tap Save split to apply.';
 const String spendingMapPreviewPlaceholderAsset =
     'assets/images/tutorials/spending_map_blurred.webp';
 const String spendingMapPreviewCacheKey = 'tutorials/v1/spending_map.mp4';
+const String spendingMapDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/spending_map_dark_blurred.webp';
+const String spendingMapDarkPreviewCacheKey =
+    'tutorials/v1/dark/spending_map.mp4';
 const String spendingMapPreviewDescription =
     'Enable Spending Map in Advanced Settings, then open Quick Tools on Home and tap Spending Map. New transactions appear at their recorded locations so you can see where you spend.';
 const String reimbursementPreviewPlaceholderAsset =
     'assets/images/tutorials/reimbursement_blurred.webp';
 const String reimbursementPreviewCacheKey = 'tutorials/v1/reimbursement.mp4';
+const String reimbursementDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/reimbursement_dark_blurred.webp';
+const String reimbursementDarkPreviewCacheKey =
+    'tutorials/v1/dark/reimbursement.mp4';
 const String reimbursementPreviewDescription =
     'Open an incoming transaction and link it to the original expense as a reimbursement. Totals adjusts your spending and budgets by the amount you received.';
 const String telegramBackupPreviewPlaceholderAsset =
     'assets/images/tutorials/telegram_backup_blurred.webp';
 const String telegramBackupPreviewCacheKey = 'tutorials/v1/telegram-backup.mp4';
+const String telegramBackupDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/telegram_backup_dark_blurred.webp';
+const String telegramBackupDarkPreviewCacheKey =
+    'tutorials/v1/dark/telegram-backup.mp4';
 const String telegramBackupPreviewDescription =
     'Connect your own private Telegram bot for encrypted backups. Totals encrypts everything on your device, supports automatic weekly backups, and restores with your recovery key.';
 const String addBankAccountsPreviewPlaceholderAsset =
     'assets/images/tutorials/add_account_blurred.webp';
 const String addBankAccountsPreviewCacheKey = 'tutorials/v1/add_account.mp4';
+const String addBankAccountsDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/add_account_dark_blurred.webp';
+const String addBankAccountsDarkPreviewCacheKey =
+    'tutorials/v1/dark/add_account.mp4';
 const String addBankAccountsPreviewDescription =
     'Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep Sync SMS History on to import past transactions.';
 const int _featurePreviewCacheSize = 100 * 1024 * 1024;
@@ -70,6 +98,27 @@ String get telegramBackupPreviewUrl =>
 
 String get addBankAccountsPreviewUrl =>
     _tutorialVideoUrl(addBankAccountsPreviewCacheKey);
+
+String get autoCategorizationDarkPreviewUrl =>
+    _tutorialVideoUrl(autoCategorizationDarkPreviewCacheKey);
+
+String get quickAccessAccountDarkPreviewUrl =>
+    _tutorialVideoUrl(quickAccessAccountDarkPreviewCacheKey);
+
+String get categorySplitDarkPreviewUrl =>
+    _tutorialVideoUrl(categorySplitDarkPreviewCacheKey);
+
+String get spendingMapDarkPreviewUrl =>
+    _tutorialVideoUrl(spendingMapDarkPreviewCacheKey);
+
+String get reimbursementDarkPreviewUrl =>
+    _tutorialVideoUrl(reimbursementDarkPreviewCacheKey);
+
+String get telegramBackupDarkPreviewUrl =>
+    _tutorialVideoUrl(telegramBackupDarkPreviewCacheKey);
+
+String get addBankAccountsDarkPreviewUrl =>
+    _tutorialVideoUrl(addBankAccountsDarkPreviewCacheKey);
 
 String _tutorialVideoUrl(String objectKey) {
   if (!dotenv.isInitialized) {
@@ -121,6 +170,20 @@ BetterPlayerController _createFeaturePreviewPlayerController(
   return BetterPlayerController(configuration);
 }
 
+/// A tutorial recording: where it streams from, its cache key and its blurred first frame.
+@immutable
+class FeaturePreviewVideo {
+  const FeaturePreviewVideo({
+    required this.url,
+    required this.cacheKey,
+    required this.placeholderAsset,
+  });
+
+  final String url;
+  final String cacheKey;
+  final String placeholderAsset;
+}
+
 @immutable
 class FeaturePreviewItem {
   const FeaturePreviewItem({
@@ -131,6 +194,7 @@ class FeaturePreviewItem {
     required this.videoCacheKey,
     required this.videoPlaceholderAsset,
     required this.icon,
+    this.darkVideo,
     this.accentColor,
     this.isNew = false,
   });
@@ -139,13 +203,39 @@ class FeaturePreviewItem {
   final String summary;
   final String description;
   final String videoUrl;
+
+  /// Also identifies the preview, e.g. for its New badge, so it stays the light key.
   final String videoCacheKey;
   final String videoPlaceholderAsset;
   final IconData icon;
 
+  /// The tutorial recorded in dark mode, played while the app is dark on Android. Without
+  /// one the light recording plays in both themes.
+  final FeaturePreviewVideo? darkVideo;
+
   /// The page dot's colour when this preview is shown; the app's accent if null.
   final Color? accentColor;
   final bool isNew;
+
+  /// The recording that matches the app's [brightness].
+  FeaturePreviewVideo videoFor(Brightness brightness) {
+    final dark = darkVideo;
+    if (brightness == Brightness.dark && dark != null) return dark;
+    return FeaturePreviewVideo(
+      url: videoUrl,
+      cacheKey: videoCacheKey,
+      placeholderAsset: videoPlaceholderAsset,
+    );
+  }
+}
+
+/// The theme to pick tutorial recordings for. The dark-mode recordings play on Android only
+/// for now; the iOS app keeps the light ones in both themes.
+Brightness featurePreviewBrightness(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.platform == TargetPlatform.android
+      ? theme.brightness
+      : Brightness.light;
 }
 
 /// How to add a bank account: shown once when the app is first opened, and in Discover Totals.
@@ -156,6 +246,11 @@ FeaturePreviewItem get addBankAccountsPreview => FeaturePreviewItem(
       videoUrl: addBankAccountsPreviewUrl,
       videoCacheKey: addBankAccountsPreviewCacheKey,
       videoPlaceholderAsset: addBankAccountsPreviewPlaceholderAsset,
+      darkVideo: FeaturePreviewVideo(
+        url: addBankAccountsDarkPreviewUrl,
+        cacheKey: addBankAccountsDarkPreviewCacheKey,
+        placeholderAsset: addBankAccountsDarkPreviewPlaceholderAsset,
+      ),
       icon: Icons.account_balance_rounded,
     );
 
@@ -170,6 +265,11 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoUrl: autoCategorizationPreviewUrl,
           videoCacheKey: autoCategorizationPreviewCacheKey,
           videoPlaceholderAsset: autoCategorizationPreviewPlaceholderAsset,
+          darkVideo: FeaturePreviewVideo(
+            url: autoCategorizationDarkPreviewUrl,
+            cacheKey: autoCategorizationDarkPreviewCacheKey,
+            placeholderAsset: autoCategorizationDarkPreviewPlaceholderAsset,
+          ),
           icon: Icons.auto_awesome_rounded,
         ),
         FeaturePreviewItem(
@@ -179,6 +279,11 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoUrl: quickAccessAccountPreviewUrl,
           videoCacheKey: quickAccessAccountPreviewCacheKey,
           videoPlaceholderAsset: quickAccessAccountPreviewPlaceholderAsset,
+          darkVideo: FeaturePreviewVideo(
+            url: quickAccessAccountDarkPreviewUrl,
+            cacheKey: quickAccessAccountDarkPreviewCacheKey,
+            placeholderAsset: quickAccessAccountDarkPreviewPlaceholderAsset,
+          ),
           icon: Icons.account_balance_wallet_rounded,
           accentColor: AppColors.blue,
         ),
@@ -189,6 +294,11 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoUrl: categorySplitPreviewUrl,
           videoCacheKey: categorySplitPreviewCacheKey,
           videoPlaceholderAsset: categorySplitPreviewPlaceholderAsset,
+          darkVideo: FeaturePreviewVideo(
+            url: categorySplitDarkPreviewUrl,
+            cacheKey: categorySplitDarkPreviewCacheKey,
+            placeholderAsset: categorySplitDarkPreviewPlaceholderAsset,
+          ),
           icon: AppIcons.scales,
           isNew: true,
         ),
@@ -199,6 +309,11 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoUrl: spendingMapPreviewUrl,
           videoCacheKey: spendingMapPreviewCacheKey,
           videoPlaceholderAsset: spendingMapPreviewPlaceholderAsset,
+          darkVideo: FeaturePreviewVideo(
+            url: spendingMapDarkPreviewUrl,
+            cacheKey: spendingMapDarkPreviewCacheKey,
+            placeholderAsset: spendingMapDarkPreviewPlaceholderAsset,
+          ),
           icon: AppIcons.map_rounded,
           isNew: true,
         ),
@@ -209,6 +324,11 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoUrl: reimbursementPreviewUrl,
           videoCacheKey: reimbursementPreviewCacheKey,
           videoPlaceholderAsset: reimbursementPreviewPlaceholderAsset,
+          darkVideo: FeaturePreviewVideo(
+            url: reimbursementDarkPreviewUrl,
+            cacheKey: reimbursementDarkPreviewCacheKey,
+            placeholderAsset: reimbursementDarkPreviewPlaceholderAsset,
+          ),
           icon: Icons.currency_exchange_rounded,
           accentColor: AppColors.blue,
         ),
@@ -219,6 +339,11 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           videoUrl: telegramBackupPreviewUrl,
           videoCacheKey: telegramBackupPreviewCacheKey,
           videoPlaceholderAsset: telegramBackupPreviewPlaceholderAsset,
+          darkVideo: FeaturePreviewVideo(
+            url: telegramBackupDarkPreviewUrl,
+            cacheKey: telegramBackupDarkPreviewCacheKey,
+            placeholderAsset: telegramBackupDarkPreviewPlaceholderAsset,
+          ),
           icon: Icons.send_rounded,
         ),
       ]..sort(
@@ -299,6 +424,9 @@ class _FeaturePreviewSheetState extends State<_FeaturePreviewSheet> {
   bool _isSwitchingVideo = false;
   bool _isDisposing = false;
 
+  /// The theme the current recording was picked for.
+  Brightness? _videoBrightness;
+
   @override
   void initState() {
     super.initState();
@@ -320,6 +448,19 @@ class _FeaturePreviewSheetState extends State<_FeaturePreviewSheet> {
       _ensureNavigationItemVisible(_selectedIndex, animate: false);
       unawaited(_processVideoRequests());
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final brightness = featurePreviewBrightness(context);
+    if (_videoBrightness != null && _videoBrightness != brightness) {
+      // The theme changed while the sheet was open: play the other recording.
+      _videoBrightness = brightness;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _requestVideo(_selectedIndex, force: true);
+      });
+    }
   }
 
   @override
@@ -398,16 +539,18 @@ class _FeaturePreviewSheetState extends State<_FeaturePreviewSheet> {
       await _pauseVideo();
       if (!mounted || _isDisposing || _requestedVideoIndex != index) return;
 
-      final item = widget.items[index];
+      final brightness = featurePreviewBrightness(context);
+      final video = widget.items[index].videoFor(brightness);
+      _videoBrightness = brightness;
       await _videoController.setupDataSource(
         BetterPlayerDataSource.network(
-          item.videoUrl,
+          video.url,
           videoFormat: BetterPlayerVideoFormat.other,
           cacheConfiguration: BetterPlayerCacheConfiguration(
             useCache: true,
             maxCacheSize: _featurePreviewCacheSize,
             maxCacheFileSize: _featurePreviewCacheFileSize,
-            key: item.videoCacheKey,
+            key: video.cacheKey,
           ),
         ),
       );
@@ -742,7 +885,7 @@ class _FeaturePreviewPage extends StatelessWidget {
         Transform.scale(
           scale: 1.03,
           child: Image.asset(
-            item.videoPlaceholderAsset,
+            item.videoFor(featurePreviewBrightness(context)).placeholderAsset,
             key: const Key('feature-preview-placeholder'),
             fit: BoxFit.cover,
             filterQuality: FilterQuality.low,

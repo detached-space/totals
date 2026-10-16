@@ -150,13 +150,37 @@ void main() {
     );
   });
 
+  test('every preview has a dark-mode recording for dark mode', () {
+    for (final preview in totalsFeaturePreviews) {
+      final dark = preview.darkVideo;
+      expect(dark, isNotNull, reason: preview.title);
+      expect(dark!.cacheKey, startsWith('tutorials/v1/dark/'));
+      expect(dark.cacheKey, isNot(preview.videoCacheKey));
+      expect(Uri.parse(dark.url).path, '/${dark.cacheKey}');
+      expect(dark.placeholderAsset, isNot(preview.videoPlaceholderAsset));
+
+      expect(preview.videoFor(Brightness.dark), same(dark));
+      final light = preview.videoFor(Brightness.light);
+      expect(light.url, preview.videoUrl);
+      expect(light.cacheKey, preview.videoCacheKey);
+      expect(light.placeholderAsset, preview.videoPlaceholderAsset);
+    }
+    expect(
+      totalsFeaturePreviews.first.darkVideo!.url,
+      'https://tutorials.example.invalid/tutorials/v1/dark/add_account.mp4',
+    );
+  });
+
   test('blurred first-frame placeholders are bundled as app assets', () async {
     for (final preview in totalsFeaturePreviews) {
-      final placeholder = await rootBundle.load(
+      for (final asset in <String>[
         preview.videoPlaceholderAsset,
-      );
+        preview.darkVideo!.placeholderAsset,
+      ]) {
+        final placeholder = await rootBundle.load(asset);
 
-      expect(placeholder.lengthInBytes, greaterThan(0));
+        expect(placeholder.lengthInBytes, greaterThan(0), reason: asset);
+      }
     }
   });
 
@@ -422,6 +446,87 @@ void main() {
       await tester.pump();
     },
   );
+
+  /// Opens the default previews in dark mode on [platform] and checks which recording the
+  /// first one streams and which placeholder it shows.
+  Future<void> expectDarkModeRecording(
+    WidgetTester tester, {
+    required TargetPlatform platform,
+    required String url,
+    required String cacheKey,
+    required String placeholderAsset,
+  }) async {
+    late _ControllableBetterPlayerController playerController;
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(initialThemeMode: ThemeMode.dark),
+        child: MaterialApp(
+          theme: ThemeData.light().copyWith(platform: platform),
+          darkTheme: ThemeData.dark().copyWith(platform: platform),
+          themeMode: ThemeMode.dark,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showFeaturePreviewSheet(
+                  context,
+                  playerControllerFactory: (configuration) =>
+                      playerController = _ControllableBetterPlayerController(
+                    configuration,
+                  ),
+                ),
+                child: const Text('Open dark preview'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open dark preview'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    final source = playerController.dataSources.single;
+    expect(source.url, url);
+    expect(source.cacheConfiguration?.key, cacheKey);
+    final placeholder = tester.widget<Image>(
+      find.byKey(const Key('feature-preview-placeholder')),
+    );
+    expect((placeholder.image as AssetImage).assetName, placeholderAsset);
+
+    await tester.tap(find.byKey(const Key('feature-preview-close')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    playerController.completeNextSetup();
+    await tester.pump();
+  }
+
+  testWidgets('dark mode on Android shows and streams the dark-mode recording', (
+    tester,
+  ) async {
+    await expectDarkModeRecording(
+      tester,
+      platform: TargetPlatform.android,
+      url: addBankAccountsDarkPreviewUrl,
+      cacheKey: addBankAccountsDarkPreviewCacheKey,
+      placeholderAsset: addBankAccountsDarkPreviewPlaceholderAsset,
+    );
+  });
+
+  testWidgets('dark mode on iOS keeps the light recording for now', (
+    tester,
+  ) async {
+    await expectDarkModeRecording(
+      tester,
+      platform: TargetPlatform.iOS,
+      url: addBankAccountsPreviewUrl,
+      cacheKey: addBankAccountsPreviewCacheKey,
+      placeholderAsset: addBankAccountsPreviewPlaceholderAsset,
+    );
+  });
 }
 
 class _ControllableBetterPlayerController extends BetterPlayerController {
