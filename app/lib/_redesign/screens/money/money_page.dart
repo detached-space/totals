@@ -17208,6 +17208,9 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
   bool _isLoadingBanks = true;
   bool _syncPreviousSms = true;
 
+  /// The bank the user just taught Totals from this sheet, if any.
+  int? _taughtBankId;
+
   @override
   void initState() {
     super.initState();
@@ -17322,7 +17325,17 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
       ),
     );
     if (!mounted || bankId == null) return;
+    _taughtBankId = bankId;
     await _loadBanks(preferredBankId: bankId);
+  }
+
+  /// Whether to offer teaching a bank. Not when the sheet is for a bank
+  /// Totals already reads, one it was opened for or one just taught from it:
+  /// "Bank not supported?" under a supported bank reads as if it weren't.
+  bool get _offersTeaching {
+    final bankId =
+        _taughtBankId ?? widget.initialBankId ?? widget.initialBank?.id;
+    return bankId == null || !_supportedBankIds.contains(bankId);
   }
 
   Widget _buildTeachLink() {
@@ -17563,9 +17576,12 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                       const SizedBox(height: 12),
                       _buildUnsupportedBankNotice(),
                     ],
-                    const SizedBox(height: 4),
-                    _buildTeachLink(),
-                    const SizedBox(height: 12),
+                    if (_offersTeaching) ...[
+                      const SizedBox(height: 4),
+                      _buildTeachLink(),
+                      const SizedBox(height: 12),
+                    ] else
+                      const SizedBox(height: 20),
 
                     TextFormField(
                       controller: _accountNumberController,
