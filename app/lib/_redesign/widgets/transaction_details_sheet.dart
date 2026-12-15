@@ -25,6 +25,7 @@ import 'package:totals/services/transaction_sms_source_service.dart';
 import 'package:totals/utils/app_date_format.dart';
 import 'package:totals/utils/account_sort.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
 import 'package:totals/utils/category_sort.dart';
 import 'package:totals/utils/spending_map_clustering.dart';
@@ -107,6 +108,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   bool _isApplyingAccount = false;
   bool _isSavingCounterparty = false;
   bool _isSavingNote = false;
+  bool _isSavingDate = false;
   bool _isApplyingCategory = false;
   bool _isLoadingLocation = true;
   bool _locationLoadFailed = false;
@@ -881,6 +883,100 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
       return DateTime.parse(raw).toLocal();
     } catch (_) {
       return null;
+    }
+  }
+
+  bool get _canEditDate => isManuallyAddedTransaction(_tx);
+
+  Widget _buildPickerTheme(BuildContext pickerContext, Widget? child) {
+    final dark = AppColors.isDark(pickerContext);
+    return Theme(
+      data: Theme.of(pickerContext).copyWith(
+        colorScheme: dark
+            ? ColorScheme.dark(
+                primary: AppColors.accent(pickerContext),
+                onPrimary: AppColors.onAccent(pickerContext),
+                surface: AppColors.darkCard,
+                onSurface: AppColors.darkText,
+              )
+            : ColorScheme.light(
+                primary: AppColors.accentFill(pickerContext),
+                onPrimary: AppColors.white,
+                surface: AppColors.white,
+                onSurface: AppColors.slate900,
+              ),
+      ),
+      child: child!,
+    );
+  }
+
+  /// Lets the user move a transaction they added to the day and time it
+  /// really happened, using the same pickers as adding one.
+  Future<void> _changeTransactionDate() async {
+    if (!_canEditDate || _isSavingDate) return;
+    _dismissComposerState();
+
+    final current = _parseTime(_tx.time) ?? DateTime.now();
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime.now().add(const Duration(days: 3650));
+    final initialDate = current.isBefore(firstDate)
+        ? firstDate
+        : (current.isAfter(lastDate) ? lastDate : current);
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      builder: _buildPickerTheme,
+    );
+    if (!mounted || pickedDate == null) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(current),
+      builder: _buildPickerTheme,
+    );
+    if (!mounted) return;
+
+    final time = pickedTime ?? TimeOfDay.fromDateTime(current);
+    final next = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      time.hour,
+      time.minute,
+    );
+    final unchanged = next ==
+        DateTime(
+          current.year,
+          current.month,
+          current.day,
+          current.hour,
+          current.minute,
+        );
+    if (unchanged) return;
+
+    final previous = _tx;
+    setState(() {
+      _transaction = previous.copyWith(time: next.toIso8601String());
+      _isSavingDate = true;
+    });
+    try {
+      await _provider.updateTimeForTransaction(previous, next);
+      if (!mounted) return;
+      setState(() => _isSavingDate = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _transaction = previous;
+        _isSavingDate = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10nTextRead('Could not change the date')),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -2298,7 +2394,17 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                         _buildAccountPicker(),
                       if (_formattedDate != null)
                         _DetailRow(
-                            label: 'Date & Time', value: _formattedDate!),
+                          key: const ValueKey<String>(
+                            'transaction-details-date-row',
+                          ),
+                          label: 'Date & Time',
+                          value: _formattedDate!,
+                          // No trailing icon: the date only fits its column
+                          // without one, and would scroll instead.
+                          onTap: _canEditDate && !_isSavingDate
+                              ? () => unawaited(_changeTransactionDate())
+                              : null,
+                        ),
                       if (_formattedBalance != null)
                         _DetailRow(
                             label: 'Balance After', value: _formattedBalance!),
@@ -3041,6 +3147,7 @@ class _DetailRow extends StatelessWidget {
   final IconData? trailingIcon;
 
   const _DetailRow({
+    super.key,
     required this.label,
     required this.value,
     this.onTap,

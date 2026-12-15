@@ -255,13 +255,6 @@ class _AddCashTransactionContentState
     }
   }
 
-  String _manualReference(int bankId, int micros) {
-    if (bankId == CashConstants.bankId) {
-      return CashConstants.buildManualReference(micros);
-    }
-    return 'manual_${bankId}_$micros';
-  }
-
   String _bankLabel(BuildContext context, AccountSummary account) {
     if (account.bankId == CashConstants.bankId) {
       return context.l10nText('Cash Wallet');
@@ -514,7 +507,7 @@ class _AddCashTransactionContentState
             return category != null && isReimbursementCategory(category);
           });
       await _updateStoredAccountBalance(selectedAccount, remainingBalance);
-      final reference = _manualReference(
+      final reference = buildManualTransactionReference(
         selectedAccount.bankId,
         now.microsecondsSinceEpoch,
       );

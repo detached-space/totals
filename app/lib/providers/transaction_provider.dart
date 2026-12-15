@@ -32,6 +32,7 @@ import 'package:totals/utils/account_sort.dart';
 import 'package:totals/utils/auto_categorization_rules_share_payload.dart';
 import 'package:totals/utils/category_filter_utils.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
 import 'package:totals/utils/text_utils.dart';
 import 'package:totals/utils/transaction_amounts.dart';
@@ -2336,6 +2337,34 @@ class TransactionProvider with ChangeNotifier {
     _filterTransactions(_allTransactions);
     _dataVersion += 1;
     notifyListeners();
+  }
+
+  /// Moves a transaction the user added by hand to [time]. Bank SMS
+  /// transactions keep the date the bank reported.
+  Future<Transaction> updateTimeForTransaction(
+    Transaction transaction,
+    DateTime time,
+  ) async {
+    if (!isManuallyAddedTransaction(transaction)) {
+      throw StateError('Only transactions you added can change date');
+    }
+    final updated = transaction.copyWith(time: time.toIso8601String());
+    await _transactionRepo.saveTransaction(
+      updated,
+      skipAutoCategorization: true,
+    );
+    // A new date can move the transaction into another day, month or
+    // budget period, so every total is rebuilt like after adding one.
+    await loadData();
+    try {
+      await WidgetService.refreshWidget();
+      if (updated.type == 'DEBIT') {
+        await _budgetAlertService.checkAndNotifyBudgetAlerts();
+      }
+    } catch (e) {
+      debugPrint("debug: Error refreshing after changing a date: $e");
+    }
+    return updated;
   }
 
   Future<Transaction> updateAccountForTransaction(
