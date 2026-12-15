@@ -454,6 +454,10 @@ class AccountTransactionReparseService {
     }
 
     _cachedBanks ??= await _bankConfigService.getBanks();
+    if (!_cachedBanks!.any((item) => item.id == bankId)) {
+      // A bank taught after the list was cached.
+      _cachedBanks = await _bankConfigService.getBanks();
+    }
     final bank = _cachedBanks!.firstWhere(
       (item) => item.id == bankId,
       orElse: () => throw StateError('Bank $bankId not found'),

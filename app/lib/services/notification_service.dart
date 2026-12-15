@@ -16,6 +16,7 @@ import 'package:totals/repositories/category_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/background_refresh_signal_service.dart';
+import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/notification_intent_bus.dart';
 import 'package:totals/services/notification_settings_service.dart';
 import 'package:totals/services/widget_service.dart';
@@ -1482,7 +1483,16 @@ class NotificationService {
         );
       }
     }
-    return null;
+    // Banks only in banks.json, or added by the user.
+    final configured = BankConfigService.cachedBank(bankId);
+    if (configured == null) return null;
+    return Bank(
+      id: configured.id,
+      name: configured.name,
+      shortName: configured.shortName,
+      codes: configured.codes,
+      image: configured.image,
+    );
   }
 
   static int _notificationId(Transaction transaction) {

@@ -23,11 +23,16 @@ import 'package:totals/models/summary_models.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/providers/transaction_provider.dart';
 import 'package:totals/repositories/account_repository.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 import 'package:totals/repositories/transaction_location_repository.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
+import 'package:totals/services/custom_pattern_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:totals/services/account_registration_service.dart';
 import 'package:totals/services/account_transaction_reparse_service.dart';
 import 'package:totals/services/account_sync_status_service.dart';
+import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/bank_detection_service.dart';
 import 'package:totals/services/bank_statement_description_service.dart';
 import 'package:totals/services/bank_statement_pdf_service.dart';
@@ -5317,6 +5322,13 @@ Color _healthColor(int score) {
   return AppColors.incomeSuccess;
 }
 
+/// A bank the app doesn't bundle: one only in banks.json, or one the user
+/// added while teaching Totals.
+bank_model.Bank? _configuredBank(int bankId) {
+  return BankConfigService.cachedBank(bankId) ??
+      CustomSmsPatternRepository.cachedBank(bankId);
+}
+
 String _bankLabel(int? bankId) {
   if (bankId == null) return 'Bank';
   if (bankId == CashConstants.bankId) return CashConstants.bankShortName;
@@ -5328,7 +5340,7 @@ String _bankLabel(int? bankId) {
       final bank = AppConstants.banks.firstWhere((b) => b.id == bankId);
       return bank.shortName;
     } catch (_) {
-      return 'Bank $bankId';
+      return _configuredBank(bankId)?.shortName ?? 'Bank $bankId';
     }
   }
 }
@@ -5351,6 +5363,8 @@ String _localizedBankName(BuildContext context, int bankId) {
       final bank = AppConstants.banks.firstWhere((b) => b.id == bankId);
       return context.l10nText(bank.name);
     } catch (_) {
+      final configured = _configuredBank(bankId);
+      if (configured != null) return configured.name;
       return '${context.l10nText('Bank')} $bankId';
     }
   }
@@ -5700,7 +5714,7 @@ String _getBankImage(int bankId) {
     try {
       return AppConstants.banks.firstWhere((b) => b.id == bankId).image;
     } catch (_) {
-      return '';
+      return _configuredBank(bankId)?.image ?? '';
     }
   }
 }
@@ -15123,7 +15137,13 @@ class _BankGrid extends StatefulWidget {
 class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
   final BankDetectionService _detectionService = BankDetectionService();
   List<DetectedBank> _detectedBanks = [];
+
+  /// Banks in the inbox that Totals can't read yet.
+  List<TeachableBank> _teachableBanks = [];
   bool _awaitingPermission = false;
+
+  /// A tap on a bank to teach is being followed up: ignore more taps.
+  bool _openingTeach = false;
 
   @override
   void initState() {
@@ -15172,9 +15192,73 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
           .toLowerCase()
           .compareTo(b.bank.shortName.toLowerCase()));
       if (mounted) setState(() => _detectedBanks = banks);
+
+      final detectedIds = {for (final detected in banks) detected.bank.id};
+      final teachable = await CustomPatternService.instance
+          .detectTeachableBanks(force: forceRefresh);
+      if (mounted) {
+        setState(() {
+          _teachableBanks = [
+            for (final bank in teachable)
+              if (!detectedIds.contains(bank.bank.id)) bank,
+          ];
+        });
+      }
     } catch (_) {
       // Silently fail — detected banks are a nice-to-have
     }
+  }
+
+  /// Teaches Totals a bank it can't read yet, then opens Add Account for it.
+  Future<void> _teach(TeachableBank teachable) async {
+    if (_openingTeach) return;
+    _openingTeach = true;
+    if (teachable.source == null) {
+      // Reading the inbox takes a moment.
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+            content: Text(context.l10nTextRead('Reading its messages…')),
+          ),
+        );
+    }
+    final TeachSource? source;
+    try {
+      // The list of banks is remembered without their messages: read them
+      // now that they're wanted.
+      source = await CustomPatternService.instance.sourceFor(teachable);
+    } catch (_) {
+      return;
+    } finally {
+      _openingTeach = false;
+    }
+    if (!mounted) return;
+    if (source == null) {
+      // Its messages are gone from the inbox: look again.
+      unawaited(_loadDetectedBanks(forceRefresh: true));
+      return;
+    }
+
+    final bankId = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => TeachKindsPage(
+          source: source!,
+          bank: teachable.bank,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_loadDetectedBanks());
+    if (bankId == null) return;
+    widget.onAddAccount(
+      bankId: bankId,
+      initialBank: teachable.bank,
+      accountHolderNameSuggestion:
+          CustomPatternService.suggestHolderName(source),
+    );
   }
 
   @override
@@ -15203,6 +15287,10 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
               accountHolderNameSuggestion:
                   detected.accountHolderSuggestions.join(' / '),
             ),
+          )),
+      ..._teachableBanks.map((teachable) => _TeachBankCard(
+            teachable: teachable,
+            onTap: () => _teach(teachable),
           )),
       _AddAccountCard(onTap: () => widget.onAddAccount()),
     ];
@@ -15496,6 +15584,95 @@ class _DetectedBankCard extends StatelessWidget {
                   const SizedBox(width: 3),
                   Text(
                     context.l10nText('Tap to add'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.accent(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A bank found in the inbox that Totals can't read yet.
+class _TeachBankCard extends StatelessWidget {
+  final TeachableBank teachable;
+  final VoidCallback onTap;
+
+  const _TeachBankCard({
+    required this.teachable,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bank = teachable.bank;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.cardColor(context),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.borderColor(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    context.l10nText(bank.shortName),
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                _BankLogoCircle(imagePath: bank.image, size: 40),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _formatLocalizedCount(
+                context,
+                teachable.transactionCount,
+                'transaction',
+                'transactions',
+              ),
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.accent(context).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    AppIcons.lightbulb_outline,
+                    size: 12,
+                    color: AppColors.accent(context),
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    context.l10nText('Teach Totals'),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -16977,6 +17154,30 @@ class _SetCashAmountSheetState extends State<_SetCashAmountSheet> {
 
 // ─── Add Account Sheet ───────────────────────────────────────────
 
+/// Opens the Add Account sheet from outside the Money page, e.g. after
+/// teaching Totals a new bank.
+Future<void> showRedesignAddAccountSheet(
+  BuildContext context, {
+  int? initialBankId,
+  bank_model.Bank? initialBank,
+  String? accountHolderNameSuggestion,
+}) {
+  final provider = Provider.of<TransactionProvider>(context, listen: false);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _AddAccountSheet(
+      initialBankId: initialBankId,
+      initialBank: initialBank,
+      accountHolderNameSuggestion: accountHolderNameSuggestion,
+      onAccountAdded: () {
+        provider.loadData();
+      },
+    ),
+  );
+}
+
 class _AddAccountSheet extends StatefulWidget {
   final int? initialBankId;
   final bank_model.Bank? initialBank;
@@ -17062,9 +17263,21 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
     }
   }
 
-  Future<void> _loadBanks() async {
+  Future<void> _loadBanks({int? preferredBankId}) async {
     final supportedBankIds = await _loadSupportedBankIds();
     final banks = List<bank_model.Bank>.from(_assetBanks);
+    // Banks the app doesn't bundle: ones only in banks.json, and ones users
+    // added while teaching Totals a sender it didn't know.
+    try {
+      final configured =
+          await BankConfigService().getBanks(allowRemoteFetch: false);
+      for (final bank in configured) {
+        if (bank.id == CashConstants.bankId) continue;
+        if (!banks.any((item) => item.id == bank.id)) banks.add(bank);
+      }
+    } catch (e) {
+      debugPrint("debug: Error loading banks: $e");
+    }
     final initialBank = widget.initialBank;
     if (initialBank != null) {
       final existingIndex =
@@ -17088,7 +17301,8 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
         _selectedBankId = resolveSupportedBankId(
           banks: dedupedBanks,
           supportedBankIds: supportedBankIds,
-          preferredBankId: widget.initialBankId ?? initialBank?.id,
+          preferredBankId:
+              preferredBankId ?? widget.initialBankId ?? initialBank?.id,
         );
       });
     }
@@ -17099,6 +17313,56 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
       _isFormValid = _accountNumberController.text.trim().isNotEmpty &&
           _holderNameController.text.trim().isNotEmpty;
     });
+  }
+
+  Future<void> _openTeachFlow() async {
+    final bankId = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => const TeachSenderPickerPage(returnBankOnFinish: true),
+      ),
+    );
+    if (!mounted || bankId == null) return;
+    await _loadBanks(preferredBankId: bankId);
+  }
+
+  Widget _buildTeachLink() {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _openTeachFlow,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                AppIcons.lightbulb_outline,
+                size: 18,
+                color: AppColors.accent(context),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  context.l10nText(
+                    'Bank not supported? Teach Totals to read its SMS',
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.accent(context),
+                  ),
+                ),
+              ),
+              Icon(
+                AppIcons.chevron_right_rounded,
+                size: 16,
+                color: AppColors.accent(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildUnsupportedBankNotice() {
@@ -17299,7 +17563,9 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
                       const SizedBox(height: 12),
                       _buildUnsupportedBankNotice(),
                     ],
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 4),
+                    _buildTeachLink(),
+                    const SizedBox(height: 12),
 
                     TextFormField(
                       controller: _accountNumberController,

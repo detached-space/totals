@@ -304,7 +304,7 @@ void main() {
       }),
     );
 
-    expect(DataExportImportService.currentSchemaVersion, 14);
+    expect(DataExportImportService.currentSchemaVersion, 15);
     expect(normalized['schemaVersion'], 9);
 
     final account = Map<String, dynamic>.from(
@@ -339,12 +339,98 @@ void main() {
       }),
     );
 
-    expect(normalized['schemaVersion'], 14);
+    expect(
+      normalized['schemaVersion'],
+      DataExportImportService.currentSchemaVersion,
+    );
     expect(
       ((normalized['transactions'] as List).single
           as Map)['ownerAccountNumber'],
       '0911000001',
     );
+  });
+
+  test('what the user taught is carried, counted and filtered with its bank',
+      () {
+    final backup = jsonEncode({
+      'banks': [
+        {'id': 14, 'name': 'Cooperative Bank of Oromia', 'shortName': 'CBO'},
+      ],
+      'accounts': [
+        {'accountNumber': '1000', 'bank': 14},
+        {'accountNumber': '2000', 'bank': 10000},
+      ],
+      'custom_banks': [
+        {
+          'id': 10000,
+          'name': 'Qx Pay',
+          'shortName': 'Qx Pay',
+          'codes': ['QXPAY'],
+        },
+        {
+          'id': 14,
+          'name': 'Cooperative Bank of Oromia',
+          'shortName': 'CBO',
+          'codes': ['COOPayEBIRR'],
+        },
+      ],
+      'customSmsPatterns': [
+        {'bankId': 10000, 'regex': r'paid\s+ETB\s*(?<amount>\d+)'},
+        {'bankId': 14, 'regex': r'sent\s+ETB\s*(?<amount>\d+)'},
+      ],
+      'ignoredSmsKinds': [
+        {'scope': 'bank:14', 'sender': 'coop', 'exampleBody': 'Loan due'},
+        {'scope': 'sender:promo', 'sender': 'promo', 'exampleBody': 'Win'},
+      ],
+    });
+
+    final normalized = DataExportImportService.normalizeImportPayload(backup);
+    // Taught data makes it the schema that has it.
+    expect(normalized['schemaVersion'], 15);
+    expect(normalized['customBanks'], hasLength(2));
+    expect(normalized['customSmsPatterns'], hasLength(2));
+    expect(normalized['ignoredSmsKinds'], hasLength(2));
+
+    final summary = DataExportImportService.inspectImportPayload(backup);
+    expect(summary.smsPatternCount, 2);
+    // A bank the user added has its name, not "Bank 10000".
+    expect(
+      summary.banks.firstWhere((bank) => bank.id == 10000).name,
+      'Qx Pay',
+    );
+
+    final onlyCoop = DataExportImportService.prepareImportPayload(
+      backup,
+      options: const DataImportOptions(bankIds: {14}),
+    );
+    expect(
+      [for (final row in onlyCoop['customBanks'] as List) (row as Map)['id']],
+      [14],
+    );
+    expect(
+      [
+        for (final row in onlyCoop['customSmsPatterns'] as List)
+          (row as Map)['bankId'],
+      ],
+      [14],
+    );
+    expect(
+      [
+        for (final row in onlyCoop['ignoredSmsKinds'] as List)
+          (row as Map)['scope'],
+      ],
+      ['bank:14'],
+    );
+
+    // Without "SMS parsing configuration": the banks still, for the
+    // accounts, but not what reads their messages.
+    final noPatterns = DataExportImportService.prepareImportPayload(
+      backup,
+      options: const DataImportOptions(includeSmsPatterns: false),
+    );
+    expect(noPatterns['customBanks'], hasLength(2));
+    expect(noPatterns['customSmsPatterns'], isEmpty);
+    expect(noPatterns['ignoredSmsKinds'], isEmpty);
   });
 
   test('schema-less category splits are recognized as schema v12', () {

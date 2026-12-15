@@ -127,6 +127,21 @@ class PatternParser {
             match,
             const ['vat', 'VAT'],
           );
+          // Other charges taught in the app (e.g. a disaster recovery levy)
+          // have no column of their own, so they count as service charge.
+          final extraFees = <String, dynamic>{};
+          _assignOptionalAmount(
+            extraFees,
+            'extraFee',
+            match,
+            const ['extraFee'],
+          );
+          final extraFee = extraFees['extraFee'] as double?;
+          if (extraFee != null) {
+            final serviceCharge =
+                (extracted['serviceCharge'] as num?)?.toDouble() ?? 0.0;
+            extracted['serviceCharge'] = serviceCharge + extraFee;
+          }
           String? counterparty = _firstNamedGroup(match, const [
             'sender',
             'source',

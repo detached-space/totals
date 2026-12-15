@@ -314,6 +314,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(SmsConfigService().syncRemoteConfig());
+      unawaited(BankConfigService().syncRemoteConfig());
       Provider.of<TransactionProvider>(context, listen: false).loadData();
       if (_isAuthenticated && !_hasInitializedSmsPermissions) {
         unawaited(_initSmsPermissions());

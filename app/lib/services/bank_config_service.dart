@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 
 class BankConfigService {
   static const String _banksAssetPath = 'assets/banks.json';
@@ -17,6 +18,7 @@ class BankConfigService {
     _apolloBankId: 'assets/images/apollo.png',
     _cbeBirrBankId: 'assets/images/cbe_birr.png',
   };
+  static Future<void>? _remoteConfigSyncInFlight;
   List<Bank>? _assetBanksCache;
 
   List<Bank> _filterCashBanks(List<Bank> banks) {
@@ -206,7 +208,77 @@ class BankConfigService {
     }
   }
 
+  /// Official banks plus the ones users added while teaching the app a new
+  /// sender. For a bank that's already in the list, a taught sender only adds
+  /// its sender code.
   Future<List<Bank>> getBanks({bool allowRemoteFetch = true}) async {
+    final banks = await _getOfficialBanks(allowRemoteFetch: allowRemoteFetch);
+    List<Bank> merged;
+    try {
+      merged = mergeCustomBanks(
+        banks,
+        await CustomSmsPatternRepository().getBanks(),
+      );
+    } catch (e) {
+      print("debug: Error loading custom banks: $e");
+      merged = banks;
+    }
+    _knownBanks = {for (final bank in merged) bank.id: bank};
+    return merged;
+  }
+
+  static Map<int, Bank> _knownBanks = const <int, Bank>{};
+
+  /// A bank from the last [getBanks], for code that can't wait for it: the
+  /// name and logo of a bank that's in banks.json, or added by the user, but
+  /// not in the app's built-in list.
+  static Bank? cachedBank(int id) => _knownBanks[id];
+
+  /// [cachedBank], or a plain stand-in named after the id when the bank isn't
+  /// known any more, e.g. after it was dropped from banks.json.
+  static Bank bankOrPlaceholder(int id) {
+    return cachedBank(id) ??
+        Bank(
+          id: id,
+          name: 'Bank $id',
+          shortName: 'Bank $id',
+          codes: const [],
+          image: '',
+        );
+  }
+
+  static List<Bank> mergeCustomBanks(List<Bank> official, List<Bank> custom) {
+    if (custom.isEmpty) return official;
+    final merged = List<Bank>.from(official);
+    for (final bank in custom) {
+      final index = merged.indexWhere((item) => item.id == bank.id);
+      if (index < 0) {
+        merged.add(bank);
+        continue;
+      }
+      final existing = merged[index];
+      final codes = List<String>.from(existing.codes);
+      for (final code in bank.codes) {
+        if (!codes.any((item) => item.toLowerCase() == code.toLowerCase())) {
+          codes.add(code);
+        }
+      }
+      merged[index] = Bank(
+        id: existing.id,
+        name: existing.name,
+        shortName: existing.shortName,
+        codes: codes,
+        image: existing.image,
+        maskPattern: existing.maskPattern ?? bank.maskPattern,
+        uniformMasking: existing.uniformMasking ?? bank.uniformMasking,
+        simBased: existing.simBased ?? bank.simBased,
+        colors: existing.colors ?? bank.colors,
+      );
+    }
+    return merged;
+  }
+
+  Future<List<Bank>> _getOfficialBanks({bool allowRemoteFetch = true}) async {
     final db = await DatabaseHelper.instance.database;
 
     // First, try to load from database
@@ -379,7 +451,20 @@ class BankConfigService {
   }
 
   // Method to force fetch remote config (background sync)
-  Future<void> syncRemoteConfig({bool showError = false}) async {
+  Future<void> syncRemoteConfig({bool showError = false}) {
+    final inFlight = _remoteConfigSyncInFlight;
+    if (inFlight != null) return inFlight;
+
+    final sync = _syncRemoteConfig(showError: showError);
+    _remoteConfigSyncInFlight = sync;
+    return sync.whenComplete(() {
+      if (identical(_remoteConfigSyncInFlight, sync)) {
+        _remoteConfigSyncInFlight = null;
+      }
+    });
+  }
+
+  Future<void> _syncRemoteConfig({bool showError = false}) async {
     final hasInternet = await _hasInternetConnection();
     if (!hasInternet) {
       print("debug: No internet connection, skipping remote sync");

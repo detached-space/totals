@@ -12,6 +12,7 @@ import 'package:totals/models/transaction.dart';
 import 'package:totals/providers/transaction_provider.dart';
 import 'package:totals/providers/theme_provider.dart';
 import 'package:totals/theme/app_calendar_option.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
 import 'package:totals/_redesign/screens/data_sync/data_sync_home_page.dart';
 import 'package:totals/_redesign/screens/redesign_shell.dart';
 import 'package:totals/_redesign/screens/loans_page.dart';
@@ -531,6 +532,7 @@ class _RedesignHomePageState extends State<RedesignHomePage>
                     onQuickAccountsTap: _openQuickAccountsPage,
                     onVerifyPaymentsTap: _openVerifyPayments,
                     onFailedParsingsTap: _openFailedParsings,
+                    onTeachBankTap: _openTeachBank,
                     onDataSyncTap: _openDataSync,
                     onLoansTap: _openLoansPlaceholder,
                     onSpendingMapTap: _openSpendingMap,
@@ -590,6 +592,15 @@ class _RedesignHomePageState extends State<RedesignHomePage>
       context,
       MaterialPageRoute<void>(
         builder: (_) => const FailedParsesPage(),
+      ),
+    );
+  }
+
+  void _openTeachBank() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => const TeachSenderPickerPage(),
       ),
     );
   }
@@ -1198,6 +1209,7 @@ class _HomeToolsFabMenu extends StatefulWidget {
   final VoidCallback onQuickAccountsTap;
   final VoidCallback onVerifyPaymentsTap;
   final VoidCallback onFailedParsingsTap;
+  final VoidCallback onTeachBankTap;
   final VoidCallback onDataSyncTap;
   final VoidCallback onLoansTap;
   final VoidCallback onSpendingMapTap;
@@ -1210,6 +1222,7 @@ class _HomeToolsFabMenu extends StatefulWidget {
     required this.onQuickAccountsTap,
     required this.onVerifyPaymentsTap,
     required this.onFailedParsingsTap,
+    required this.onTeachBankTap,
     required this.onDataSyncTap,
     required this.onLoansTap,
     required this.onSpendingMapTap,
@@ -1276,6 +1289,13 @@ class _HomeToolsFabMenuState extends State<_HomeToolsFabMenu> {
         color: actionColor,
         label: context.l10nText('Failed Parsings'),
         onTap: widget.onFailedParsingsTap,
+      ),
+      _HomeToolsFabAction(
+        item: ToolsFabItem.teachBank,
+        icon: AppIcons.school_rounded,
+        color: actionColor,
+        label: context.l10nText('Teach a bank'),
+        onTap: widget.onTeachBankTap,
       ),
       _HomeToolsFabAction(
         item: ToolsFabItem.dataSync,

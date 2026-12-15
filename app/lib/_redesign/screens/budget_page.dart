@@ -15,6 +15,7 @@ import 'package:totals/models/transaction.dart';
 import 'package:totals/providers/budget_provider.dart';
 import 'package:totals/providers/theme_provider.dart';
 import 'package:totals/providers/transaction_provider.dart';
+import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/widget_service.dart';
 import 'package:totals/theme/app_calendar_option.dart';
 import 'package:totals/utils/app_calendar_date_utils.dart';
@@ -235,7 +236,8 @@ String _bankLabel(int? bankId) {
     try {
       return AppConstants.banks.firstWhere((b) => b.id == bankId).shortName;
     } catch (_) {
-      return 'Bank $bankId';
+      // Banks only in banks.json, or added by the user.
+      return BankConfigService.cachedBank(bankId)?.shortName ?? 'Bank $bankId';
     }
   }
 }

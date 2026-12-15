@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:another_telephony/telephony.dart';
 import 'package:flutter/foundation.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/utils/pattern_parser.dart';
@@ -27,9 +28,11 @@ import 'package:totals/services/background_refresh_signal_service.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/services/widget_service.dart';
 import 'package:totals/repositories/profile_repository.dart';
+import 'package:totals/repositories/ignored_sms_kind_repository.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/utils/transaction_duplicate_detector.dart';
@@ -136,6 +139,13 @@ class SmsService {
   static Future<void> _transactionNotificationTurn = Future<void>.value();
   static List<Bank>? _cachedBanks;
   static bool _cachedBanksLoadedWithRemoteFetch = false;
+  static DateTime? _cachedBanksLoadedAt;
+
+  /// Goes up each time the cached banks are dropped.
+  static int _bankCacheGeneration = 0;
+  static IgnoredSmsKinds? _ignoredKinds;
+  static DateTime? _ignoredKindsLoadedAt;
+  static const Duration _bankCacheMissRefresh = Duration(minutes: 1);
   static const String _atmCashCutoffPrefPrefix =
       'atm_cash_transfer_cutoff_iso_profile_';
   static const String _lastSmsCatchupPrefPrefix =
@@ -374,17 +384,60 @@ class SmsService {
     String? address, {
     bool allowRemoteFetch = true,
   }) async {
-    if (address == null) return null;
+    final (bank, _) = await _relevantBankAmong(
+      address,
+      allowRemoteFetch: allowRemoteFetch,
+    );
+    return bank;
+  }
+
+  /// The bank [address] belongs to, with the list of banks it was looked up
+  /// in. A caller that goes on working with the banks uses this list: the
+  /// cached one is dropped whenever a bank or sender is taught, which can
+  /// happen while a message is on its way through.
+  static Future<(Bank?, List<Bank>)> _relevantBankAmong(
+    String? address, {
+    bool allowRemoteFetch = true,
+  }) async {
+    if (address == null) return (null, const <Bank>[]);
 
     // Fetch banks from database (with static caching)
-    if (_cachedBanks == null ||
+    var banks = _cachedBanks;
+    if (banks == null ||
         (allowRemoteFetch && !_cachedBanksLoadedWithRemoteFetch)) {
-      _cachedBanks =
-          await _bankConfigService.getBanks(allowRemoteFetch: allowRemoteFetch);
-      _cachedBanksLoadedWithRemoteFetch = allowRemoteFetch;
+      banks = await _loadBanksIntoCache(allowRemoteFetch: allowRemoteFetch);
     }
 
-    return findBestBankForSenderAddress(address, _cachedBanks!);
+    final bank = findBestBankForSenderAddress(address, banks);
+    if (bank != null) return (bank, banks);
+
+    // The background SMS isolate keeps its cache, so a sender taught in the
+    // app after it loaded would stay unknown. Re-read the banks on a miss, at
+    // most once a minute.
+    final loadedAt = _cachedBanksLoadedAt;
+    if (loadedAt != null &&
+        DateTime.now().difference(loadedAt) < _bankCacheMissRefresh) {
+      return (null, banks);
+    }
+    banks = await _loadBanksIntoCache(allowRemoteFetch: false);
+    return (findBestBankForSenderAddress(address, banks), banks);
+  }
+
+  /// Reads the banks, and keeps them at hand unless the cache was dropped
+  /// while they were being read: something was taught meanwhile, and this
+  /// list may be from before it.
+  static Future<List<Bank>> _loadBanksIntoCache({
+    required bool allowRemoteFetch,
+  }) async {
+    final generation = _bankCacheGeneration;
+    final banks =
+        await _bankConfigService.getBanks(allowRemoteFetch: allowRemoteFetch);
+    if (generation == _bankCacheGeneration) {
+      _cachedBanks = banks;
+      if (allowRemoteFetch) _cachedBanksLoadedWithRemoteFetch = true;
+      _cachedBanksLoadedAt = DateTime.now();
+    }
+    return banks;
   }
 
   static double sanitizeAmount(String? raw) {
@@ -434,71 +487,161 @@ class SmsService {
     );
   }
 
-  static bool _looksLikeTransactionMessage(String messageBody) {
+  /// Drops the cached bank list so a bank or sender added while teaching a
+  /// pattern is recognized without restarting the app.
+  static void invalidateBankCache() {
+    _cachedBanks = null;
+    _cachedBanksLoadedWithRemoteFetch = false;
+    _cachedBanksLoadedAt = null;
+    _bankCacheGeneration++;
+  }
+
+  /// Drops the cached kinds of messages the user said aren't payments.
+  static void invalidateIgnoredKinds() {
+    _ignoredKinds = null;
+    _ignoredKindsLoadedAt = null;
+  }
+
+  /// Whether the user said messages like this one aren't payments. Re-read
+  /// at most once a minute, for the background SMS isolate.
+  static Future<bool> _isIgnoredKind(
+    Bank bank,
+    String address,
+    String body,
+  ) async {
+    final loadedAt = _ignoredKindsLoadedAt;
+    if (_ignoredKinds == null ||
+        loadedAt == null ||
+        DateTime.now().difference(loadedAt) >= _bankCacheMissRefresh) {
+      try {
+        _ignoredKinds = IgnoredSmsKinds(await IgnoredSmsKindRepository().getAll());
+      } catch (e) {
+        debugPrint('debug: Error loading ignored message kinds: $e');
+        _ignoredKinds = IgnoredSmsKinds.none;
+      }
+      _ignoredKindsLoadedAt = DateTime.now();
+    }
+    return _ignoredKinds!.match(
+          scope: IgnoredSmsKinds.scopeFor(address, bank),
+          address: address,
+          body: body,
+        ) !=
+        null;
+  }
+
+  /// For teaching a bank: whether a message looks like money moving, by its
+  /// wording or, in any language, by its shape.
+  static bool looksLikeTransactionMessage(String messageBody) {
+    return _hasPaymentWording(messageBody) ||
+        _looksLikePaymentByShape(messageBody);
+  }
+
+  /// Whether a message no pattern read is worth reporting as a payment
+  /// Totals couldn't read.
+  ///
+  /// A bank with built-in patterns needs a payment word, as it always has:
+  /// its balance replies, rate updates and reminders have amounts and
+  /// account numbers too, and nobody asked to hear about those. A bank read
+  /// only by what the user taught may write in any language, so there the
+  /// shape counts as well; "It's not a payment" silences a kind for good.
+  @visibleForTesting
+  static bool looksLikeUnreadPayment(
+    String messageBody, {
+    required bool bankHasBuiltInPatterns,
+  }) {
+    if (_hasPaymentWording(messageBody)) return true;
+    return !bankHasBuiltInPatterns && _looksLikePaymentByShape(messageBody);
+  }
+
+  /// A payment word ("debited", "received") together with an amount.
+  static bool _hasPaymentWording(String messageBody) {
     final normalized =
         messageBody.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
     if (normalized.isEmpty) return false;
 
-    const transactionKeywords = <String>[
-      'debited',
-      'credited',
-      'deposit',
-      'withdraw',
-      'withdrawal',
-      'transfer',
-      'transferred',
-      'payment',
-      'paid',
-      'purchase',
-      'received',
-      'sent',
-      'spent',
-      'cash out',
-      'cashout',
-      'atm',
-      'trx',
-      'txn',
-      'transaction',
-    ];
-    const supportingKeywords = <String>[
-      'balance',
-      'amount',
-      'amt',
-      'available balance',
-      'ref',
-      'reference',
-      'account',
-      'ac',
-      'a/c',
-      'card',
-      'merchant',
-      'pos',
-      'wallet',
-      'etb',
-      'birr',
-      'br',
-    ];
-
-    final hasTransactionKeyword = _containsAny(normalized, transactionKeywords);
-    final hasSupportingKeyword = _containsAny(normalized, supportingKeywords);
+    final hasTransactionKeyword = _transactionKeyword.hasMatch(normalized);
+    final hasSupportingKeyword = _supportingKeyword.hasMatch(normalized);
     final hasMonetaryAmount = RegExp(
       r'(?:etb|birr|br)\s*\d|\d[\d,]*(?:\.\d{1,2})?\s*(?:etb|birr|br)',
       caseSensitive: false,
     ).hasMatch(messageBody);
+    // "credited with 5000": no currency word, but the number sits where the
+    // amount goes.
+    final saysAmount = _amountAfterPaymentWord.hasMatch(normalized);
 
-    return hasTransactionKeyword && (hasSupportingKeyword || hasMonetaryAmount);
+    // Failures ("insufficient balance for the requested transaction") and
+    // codes have the words but no amount.
+    return hasTransactionKeyword &&
+        (hasSupportingKeyword || hasMonetaryAmount || saysAmount) &&
+        (saysAmount || _moneyAmount.hasMatch(messageBody));
+  }
+
+  static final RegExp _transactionKeyword = _wordStartPattern(const [
+    'debited', 'credited', 'deposit', 'withdraw', 'withdrawal', 'transfer', //
+    'transferred', 'payment', 'paid', 'purchase', 'received', 'sent', 'spent',
+    'cash out', 'cashout', 'atm', 'trx', 'txn', 'transaction',
+  ]);
+  static final RegExp _supportingKeyword = _wordStartPattern(const [
+    'balance', 'amount', 'amt', 'available balance', 'ref', 'reference', //
+    'account', 'ac', 'a/c', 'card', 'merchant', 'pos', 'wallet', 'etb',
+    'birr', 'br',
+  ]);
+
+  /// Any of [words] where a word starts, so "sent" counts in "you sent" but
+  /// not in "consent", and "br" in "Br 500" but not in "telebirr".
+  static RegExp _wordStartPattern(List<String> words) =>
+      RegExp('(?<![a-z])(?:${words.map(RegExp.escape).join('|')})');
+
+  // An amount with cents, but not a date like 27.10.2026; a period that ends
+  // the sentence is fine.
+  static const String _centsAmount = r'(?<![\d.,])\d[\d,]*\.\d{2}(?!\d|\.\d)';
+  static final RegExp _decimalAmount = RegExp(_centsAmount);
+  // "Br" after a number only as a whole word: "500 Br", not "5 branches".
+  static final RegExp _moneyAmount = RegExp(
+    '$_centsAmount'
+    r'|(?:etb|birr|br|ብር)\s*\d[\d,]*(?:\.\d+)?'
+    r'|\d[\d,]*(?:\.\d+)?\s*(?:etb|birr|br\b|ብር)',
+    caseSensitive: false,
+  );
+  // A plain number where the amount goes, for messages with no currency
+  // word: right after a payment word ("credited with 5000", "payment of
+  // 2,500", "Amount: 5000"), and followed by the end of the sentence or a
+  // word like "to" or "from". So not a count of something else ("received
+  // 150 Min", "sent 2 messages"), a time or a date, and not a phone or
+  // account number (more than seven digits in a row). Read on lowercase
+  // text with single spaces.
+  static final RegExp _amountAfterPaymentWord = RegExp(
+    r'(?<![a-z])(?:'
+    r'(?:debited|credited|received|sent|paid|withdrawn|withdrew|deposited'
+    r'|transferred|transfered|spent)'
+    r'(?: (?:with|by|of|an|a|the|amount|sum|total)){0,4} '
+    r'|(?:payment|deposit|withdrawal|transfer|purchase|transaction) of '
+    r'|(?:amount|amt)(?: of| ?[:=-])? ?'
+    r')'
+    r'(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d+)?(?![\d.,]?\d)'
+    r'(?: ?$| ?[.,;!)\]]| (?:to|from|on|at|by|for|in|into|via|and|with|using'
+    r'|through|as|has|have|is|was|ref|reference|txn|trx|transaction|your'
+    r'|available|current|balance|bal|successfully|dated|date)(?![a-z]))',
+  );
+  static final RegExp _maskedAccountNumber =
+      RegExp(r'\d+[*xX]{2,}\d+|[*xX]{3,}\d{3,}');
+  static final RegExp _transactionCode =
+      RegExp(r'\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{8,}\b');
+
+  /// Payment messages in any language, by their shape: two amounts with
+  /// cents (the amount and a balance or fee), or an amount with a hidden
+  /// account number or a transaction code. Round amounts alone don't count:
+  /// promotions are full of them ("ከ100 ብር ጀምሮ ... እስከ 10,000 ብር").
+  static bool _looksLikePaymentByShape(String messageBody) {
+    if (_decimalAmount.allMatches(messageBody).length >= 2) return true;
+    if (!_moneyAmount.hasMatch(messageBody)) return false;
+    return _maskedAccountNumber.hasMatch(messageBody) ||
+        _transactionCode.hasMatch(messageBody);
   }
 
   static Future<bool> _hasRegisteredAccountForBank(int bankId) async {
     final accounts = await AccountRepository().getAccounts();
     return accounts.any((account) => account.bank == bankId);
-  }
-
-  static bool _containsAny(String text, List<String> values) {
-    for (final value in values) {
-      if (text.contains(value)) return true;
-    }
-    return false;
   }
 
   static String _normalizeSmsComparisonText(String value) {
@@ -567,7 +710,7 @@ class SmsService {
 
     var score = 0;
     if (sameSender) score += 40;
-    if (_looksLikeTransactionMessage(body)) score += 20;
+    if (looksLikeTransactionMessage(body)) score += 20;
     if (body.length > originalBody.length) score += 10;
     score += 20 -
         ((distanceMs / _canonicalInboxLookupWindow.inMilliseconds) * 20)
@@ -1148,7 +1291,9 @@ class SmsService {
   }) async {
     print("debug: Processing message: $messageBody");
 
-    Bank? bank = await getRelevantBank(
+    // This message keeps the list of banks it was matched against: the
+    // cached one can be dropped before the parser gets to it.
+    final (bank, banks) = await _relevantBankAmong(
       senderAddress,
       allowRemoteFetch: allowRemoteBankFetch,
     );
@@ -1205,7 +1350,7 @@ class SmsService {
       senderAddress,
       messageDate,
       relevantPatterns,
-      banks: _cachedBanks!,
+      banks: banks,
     );
 
     if (details == null && FallbackSmsParser.isEnabled) {
@@ -1245,7 +1390,17 @@ class SmsService {
           debugPrint("debug: Canonical inbox retry failed: $e");
         }
       }
-      if (recordFailure && _looksLikeTransactionMessage(messageBody)) {
+      final bankHasBuiltInPatterns = relevantPatterns.any(
+        (pattern) => !pattern.description
+            .startsWith(CustomSmsPattern.descriptionPrefix),
+      );
+      // Not for kinds the user said aren't payments.
+      if (recordFailure &&
+          looksLikeUnreadPayment(
+            messageBody,
+            bankHasBuiltInPatterns: bankHasBuiltInPatterns,
+          ) &&
+          !await _isIgnoredKind(bank, senderAddress, messageBody)) {
         if (notifyUser) {
           final reviewEnabled = await NotificationSettingsService.instance
               .isFailedParseReviewNotificationsEnabled();

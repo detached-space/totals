@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
@@ -12,9 +14,11 @@ import 'package:totals/models/failed_parse.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/sms_service.dart';
+import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const String _telegramBotUsername = 'detached_totals_bot';
@@ -60,12 +64,25 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         _repo.getAll(),
         _bankConfigService.getBanks(),
         AccountRepository().getAccounts(),
+        CustomPatternService.instance.ignoredKinds(force: true),
       ]);
       if (!mounted) return;
       final accounts = results[2] as List;
+      final banks = results[1] as List<Bank>;
+      final ignored = results[3] as IgnoredSmsKinds;
       setState(() {
-        _items = results[0] as List<FailedParse>;
-        _banks = results[1] as List<Bank>;
+        // Not the kinds the user said aren't payments while teaching.
+        _items = [
+          for (final item in results[0] as List<FailedParse>)
+            if (ignored.matchMessage(
+                  address: item.address,
+                  body: item.body,
+                  banks: banks,
+                ) ==
+                null)
+              item,
+        ];
+        _banks = banks;
         _registeredBankIds =
             accounts.map((account) => account.bank as int).toSet();
         _loading = false;
@@ -755,6 +772,52 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     await _retryBulk(items);
   }
 
+  /// Teaches a pattern from [item], then retries the failed messages from the
+  /// same sender with it.
+  Future<void> _teach(FailedParse item) async {
+    final source = await CustomPatternService.instance.sourceForMessage(
+      address: item.address,
+      body: item.body,
+      date: DateTime.tryParse(item.timestamp),
+    );
+    if (!mounted) return;
+
+    var bank = source.bank;
+    if (bank == null) {
+      bank = await showModalBottomSheet<Bank>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => IdentifyBankSheet(address: source.address),
+      );
+      if (bank == null || !mounted) return;
+    }
+    final chosen = bank;
+
+    final bankId = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => TeachKindsPage(
+          source: source,
+          bank: chosen,
+          initialExampleBody: item.body,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (bankId == null) {
+      // Nothing was taught, but the user may have said it isn't a payment:
+      // those messages come off the list.
+      await _load();
+      return;
+    }
+
+    final sender = _normalizeToken(item.address);
+    await _retryBulk([
+      for (final other in _items)
+        if (_normalizeToken(other.address) == sender) other,
+    ]);
+  }
+
   Widget _buildParseCard(FailedParse item) {
     final selected = item.id != null && _selectedCardIds.contains(item.id);
     return _FailedParseCard(
@@ -764,6 +827,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
       retrying: _retrying,
       formattedTimestamp: _formatTimestamp(item.timestamp),
       onRetry: () => _retrySingle(item),
+      onTeach: () => _teach(item),
       onCopy: _copy,
       selected: selected,
       selecting: _isSelecting,
@@ -925,6 +989,7 @@ class _FailedParseCard extends StatefulWidget {
   final bool retrying;
   final String formattedTimestamp;
   final VoidCallback onRetry;
+  final VoidCallback onTeach;
   final Future<void> Function(FailedParse item) onCopy;
   final bool selected;
   final bool selecting;
@@ -936,6 +1001,7 @@ class _FailedParseCard extends StatefulWidget {
     required this.retrying,
     required this.formattedTimestamp,
     required this.onRetry,
+    required this.onTeach,
     required this.onCopy,
     required this.selected,
     required this.selecting,
@@ -1319,6 +1385,12 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
+                  _QuickAction(
+                    label: context.l10nText('Teach Totals'),
+                    icon: AppIcons.lightbulb_outline,
+                    color: AppColors.accent(context),
+                    onTap: widget.onTeach,
+                  ),
                   _QuickAction(
                     label: context.l10nText('Share to Telegram'),
                     icon: Icons.share_outlined,

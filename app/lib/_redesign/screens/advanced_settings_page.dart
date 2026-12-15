@@ -393,6 +393,8 @@ class _RedesignAdvancedSettingsPageState
         return context.l10nText('Spending Map');
       case ToolsFabItem.failedParsings:
         return context.l10nText('Failed Parsings');
+      case ToolsFabItem.teachBank:
+        return context.l10nText('Teach a bank');
       case ToolsFabItem.dataSync:
         return context.l10nText('Data Sync');
       case ToolsFabItem.webDashboard:
@@ -412,6 +414,8 @@ class _RedesignAdvancedSettingsPageState
         return AppIcons.map_rounded;
       case ToolsFabItem.failedParsings:
         return AppIcons.sms_outlined;
+      case ToolsFabItem.teachBank:
+        return AppIcons.school_rounded;
       case ToolsFabItem.dataSync:
         return AppIcons.cloud_download;
       case ToolsFabItem.webDashboard:

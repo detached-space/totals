@@ -12,6 +12,7 @@ enum ToolsFabItem {
   loans,
   spendingMap,
   failedParsings,
+  teachBank,
   dataSync,
   webDashboard,
 }
@@ -24,6 +25,7 @@ class AdvancedSettingsService {
   static const String _profileDoubleTapActionKey =
       'redesign_profile_double_tap_action';
   static const String _toolsFabItemsKey = 'redesign_tools_fab_items';
+  static const String _toolsFabKnownItemsKey = 'redesign_tools_fab_known_items';
   static const String _telegramBackupEnabledKey =
       'advanced_telegram_backup_enabled';
   static const String _telegramBackupConsentVersionKey =
@@ -35,6 +37,20 @@ class AdvancedSettingsService {
     ToolsFabItem.verifyPayments,
     ToolsFabItem.loans,
     ToolsFabItem.failedParsings,
+    ToolsFabItem.teachBank,
+    ToolsFabItem.webDashboard,
+  };
+
+  /// The tools from before any were added to the menu. A selection saved back
+  /// then gets each newer default tool once; after that, the user's choice
+  /// stands.
+  static const Set<ToolsFabItem> _originalToolsFabItems = {
+    ToolsFabItem.quickAccounts,
+    ToolsFabItem.verifyPayments,
+    ToolsFabItem.loans,
+    ToolsFabItem.spendingMap,
+    ToolsFabItem.failedParsings,
+    ToolsFabItem.dataSync,
     ToolsFabItem.webDashboard,
   };
 
@@ -59,10 +75,34 @@ class AdvancedSettingsService {
     final raw = prefs.getString(_profileDoubleTapActionKey);
     profileDoubleTapAction.value = _fromStorage(raw);
     spendingMapEnabled.value = prefs.getBool(_spendingMapEnabledKey) ?? false;
-    toolsFabItems.value = _toolsFabItemsFromStorage(
-      prefs.getStringList(_toolsFabItemsKey),
+    final storedTools = prefs.getStringList(_toolsFabItemsKey);
+    var tools = _toolsFabItemsFromStorage(
+      storedTools,
       spendingMapEnabled: spendingMapEnabled.value,
     );
+    final knownTools = prefs.getStringList(_toolsFabKnownItemsKey);
+    final newTools = defaultToolsFabItems.difference(
+      knownTools == null
+          ? _originalToolsFabItems
+          : knownTools
+              .map(_toolsFabItemFromStorage)
+              .whereType<ToolsFabItem>()
+              .toSet(),
+    );
+    if (newTools.isNotEmpty && storedTools != null && storedTools.isNotEmpty) {
+      tools = _normalizeToolsFabItems(
+        {...tools, ...newTools},
+        spendingMapEnabled: spendingMapEnabled.value,
+      );
+      await prefs.setStringList(
+        _toolsFabItemsKey,
+        tools.map(_toolsFabItemToStorage).toList(growable: false),
+      );
+    }
+    if (knownTools == null || newTools.isNotEmpty) {
+      await _rememberKnownToolsFabItems(prefs);
+    }
+    toolsFabItems.value = tools;
     telegramBackupConsentVersion.value =
         prefs.getInt(_telegramBackupConsentVersionKey) ?? 0;
     final storedTelegramBackupEnabled =
@@ -97,6 +137,14 @@ class AdvancedSettingsService {
     await prefs.setStringList(
       _toolsFabItemsKey,
       normalized.map(_toolsFabItemToStorage).toList(growable: false),
+    );
+    await _rememberKnownToolsFabItems(prefs);
+  }
+
+  Future<void> _rememberKnownToolsFabItems(SharedPreferences prefs) {
+    return prefs.setStringList(
+      _toolsFabKnownItemsKey,
+      ToolsFabItem.values.map(_toolsFabItemToStorage).toList(growable: false),
     );
   }
 
@@ -223,6 +271,8 @@ class AdvancedSettingsService {
         return ToolsFabItem.spendingMap;
       case 'failed_parsings':
         return ToolsFabItem.failedParsings;
+      case 'teach_bank':
+        return ToolsFabItem.teachBank;
       case 'data_sync':
         return ToolsFabItem.dataSync;
       case 'web_dashboard':
@@ -243,6 +293,8 @@ class AdvancedSettingsService {
         return 'spending_map';
       case ToolsFabItem.failedParsings:
         return 'failed_parsings';
+      case ToolsFabItem.teachBank:
+        return 'teach_bank';
       case ToolsFabItem.dataSync:
         return 'data_sync';
       case ToolsFabItem.webDashboard:

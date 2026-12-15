@@ -1,0 +1,77 @@
+/// A kind of message the user said isn't a payment ("It's not a payment or
+/// transfer" while teaching). Messages like [exampleBody] from the same bank
+/// or sender aren't offered for teaching again, and failing to read them
+/// isn't reported.
+class IgnoredSmsKind {
+  const IgnoredSmsKind({
+    this.id,
+    required this.scope,
+    required this.sender,
+    required this.exampleBody,
+    required this.createdAt,
+  });
+
+  final int? id;
+
+  /// Where it applies: `bank:<id>` or `sender:<name>`, like a teach source.
+  final String scope;
+
+  /// The sender of the example, normalized, so it still applies after the
+  /// sender is taught as part of a bank.
+  final String sender;
+
+  final String exampleBody;
+  final DateTime createdAt;
+
+  IgnoredSmsKind withId(int id) => IgnoredSmsKind(
+        id: id,
+        scope: scope,
+        sender: sender,
+        exampleBody: exampleBody,
+        createdAt: createdAt,
+      );
+
+  Map<String, Object?> toRow() => <String, Object?>{
+        if (id != null) 'id': id,
+        'scope': scope,
+        'sender': sender,
+        'exampleBody': exampleBody,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  /// For backups. The id stays out: the phone it's restored on gives its
+  /// own.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'scope': scope,
+        'sender': sender,
+        'exampleBody': exampleBody,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  /// From a backup, or null when the entry doesn't say where it applies or
+  /// to what.
+  static IgnoredSmsKind? tryFromJson(Map<String, dynamic> json) {
+    final scope = json['scope']?.toString().trim() ?? '';
+    final body = json['exampleBody']?.toString() ?? '';
+    final known = scope.startsWith('bank:') || scope.startsWith('sender:');
+    if (!known || body.trim().isEmpty) return null;
+    return IgnoredSmsKind(
+      scope: scope,
+      sender: json['sender']?.toString() ?? '',
+      exampleBody: body,
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  factory IgnoredSmsKind.fromRow(Map<String, Object?> row) {
+    return IgnoredSmsKind(
+      id: row['id'] as int?,
+      scope: row['scope'] as String,
+      sender: row['sender'] as String,
+      exampleBody: row['exampleBody'] as String,
+      createdAt: DateTime.tryParse(row['createdAt'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+}

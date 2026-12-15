@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/auto_categorization.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/budget.dart';
 import 'package:totals/models/category.dart';
+import 'package:totals/models/custom_sms_pattern.dart';
+import 'package:totals/models/ignored_sms_kind.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/models/transaction_category_split.dart';
 import 'package:totals/models/transaction_location.dart';
@@ -19,6 +22,8 @@ import 'package:totals/models/user_account.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/budget_repository.dart';
 import 'package:totals/repositories/category_repository.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
+import 'package:totals/repositories/ignored_sms_kind_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/repositories/transaction_location_repository.dart';
 import 'package:totals/repositories/transaction_source_sms_repository.dart';
@@ -29,8 +34,10 @@ import 'package:totals/repositories/saved_location_repository.dart';
 import 'package:totals/repositories/user_account_repository.dart';
 import 'package:totals/services/auto_categorization_service.dart';
 import 'package:totals/services/account_ownership_service.dart';
+import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/transaction_sms_source_service.dart';
+import 'package:totals/utils/bank_sender_matcher.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
 import 'package:totals/utils/transaction_duplicate_detector.dart';
@@ -193,7 +200,7 @@ class BackupImportSummary {
 }
 
 class DataExportImportService {
-  static const int currentSchemaVersion = 14;
+  static const int currentSchemaVersion = 15;
   static const int minimumSchemaVersion = 1;
 
   final AccountRepository _accountRepo = AccountRepository();
@@ -311,6 +318,10 @@ class DataExportImportService {
       final reimbursementAllocations =
           await _reimbursementRepo.getAllocations();
       final savedLocations = await _savedLocationRepo.getSavedLocations();
+      final customPatternRepo = CustomSmsPatternRepository();
+      final customBanks = await customPatternRepo.getBanks();
+      final customPatterns = await customPatternRepo.getPatterns();
+      final ignoredKinds = await IgnoredSmsKindRepository().getAll();
 
       final scopedAccounts =
           accounts.where((account) => options.includesBank(account.bank));
@@ -429,6 +440,26 @@ class DataExportImportService {
             scopedLoanDebtRepayments.map((e) => e.toJson()).toList(),
         'reimbursementAllocations':
             scopedReimbursementAllocations.map((e) => e.toJson()).toList(),
+        // What the user taught Totals: banks they added or gave a new
+        // sender, the patterns for them, and the kinds of messages they said
+        // aren't payments. Without these, a restored phone can't read those
+        // banks, and one the user added shows up as "Bank 10000".
+        'customBanks': customBanks
+            .where((bank) => options.includesBank(bank.id))
+            .map((bank) => bank.toJson())
+            .toList(),
+        'customSmsPatterns': customPatterns
+            .where((pattern) => options.includesBank(pattern.bankId))
+            .map((pattern) => pattern.toJson())
+            .toList(),
+        'ignoredSmsKinds': ignoredKinds
+            .where(
+              (kind) =>
+                  options.bankIds == null ||
+                  options.includesBank(_scopeBankId(kind.scope)),
+            )
+            .map((kind) => kind.toJson())
+            .toList(),
       };
 
       return jsonEncode(exportData);
@@ -447,6 +478,7 @@ class DataExportImportService {
     try {
       final data = prepareImportPayload(jsonData, options: options);
       final db = await DatabaseHelper.instance.database;
+      await _moveClashingCustomBanks(data);
 
       final categoriesRaw = _asMapList(data['categories']);
       final categoryIdsCanBeMapped = categoriesRaw.isNotEmpty;
@@ -494,6 +526,9 @@ class DataExportImportService {
           await batch.commit(noResult: true);
         }
       }
+
+      // Import what the user taught (append, skip duplicates)
+      final taughtImported = await _importTaughtData(data);
 
       // Import categories (append, skip duplicates)
       if (categoriesRaw.isNotEmpty) {
@@ -1172,6 +1207,11 @@ class DataExportImportService {
         await _smsConfigService.savePatterns(patternsList);
       }
 
+      if (taughtImported) {
+        // Banks and senders changed under the services that cache them.
+        await CustomPatternService.instance.refreshAfterRestore();
+      }
+
       // Older Totals backups predate durable account ownership. Reconnect
       // imported SMS rows to the original inbox before the UI builds account
       // totals; ambiguous rows remain in Other transactions.
@@ -1287,16 +1327,36 @@ class DataExportImportService {
         'smsPatterns',
         aliases: const ['sms_patterns'],
       ),
+      'customBanks': _readList(
+        raw,
+        'customBanks',
+        aliases: const ['custom_banks'],
+      ),
+      'customSmsPatterns': _readList(
+        raw,
+        'customSmsPatterns',
+        aliases: const ['custom_sms_patterns'],
+      ),
+      'ignoredSmsKinds': _readList(
+        raw,
+        'ignoredSmsKinds',
+        aliases: const ['ignored_sms_kinds'],
+      ),
     };
   }
 
   static BackupImportSummary inspectImportPayload(String jsonData) {
     final data = normalizeImportPayload(jsonData);
-    final bankDefinitions = _asMapList(data['banks']);
+    // Banks the user added come after, and only name what the bank list
+    // doesn't.
+    final bankDefinitions = [
+      ..._asMapList(data['banks']),
+      ..._asMapList(data['customBanks']),
+    ];
     final bankNames = <int, ({String name, String shortName})>{};
     for (final bank in bankDefinitions) {
       final id = _asInt(bank['id']);
-      if (id == null) continue;
+      if (id == null || bankNames.containsKey(id)) continue;
       final name = bank['name']?.toString().trim();
       final shortName = bank['shortName']?.toString().trim();
       bankNames[id] = (
@@ -1376,7 +1436,8 @@ class DataExportImportService {
       budgetCount: _asMapList(data['budgets']).length,
       autoCategorizationRuleCount: _asMapList(data['autoCategoryRules']).length,
       failedParseCount: _asMapList(data['failedParses']).length,
-      smsPatternCount: _asMapList(data['smsPatterns']).length,
+      smsPatternCount: _asMapList(data['smsPatterns']).length +
+          _asMapList(data['customSmsPatterns']).length,
       loanDebtEntryCount: _asMapList(data['loanDebtEntries']).length,
     );
   }
@@ -1411,6 +1472,27 @@ class DataExportImportService {
         .where((row) => options.includesBank(_asInt(row['bankId'])))
         .toList(growable: false);
     filtered['transactions'] = transactions;
+    // What the user taught goes with the banks it's for. A bank they added
+    // is kept even without its patterns: its accounts need the name.
+    filtered['customBanks'] = _asMapList(data['customBanks'])
+        .where((row) => options.includesBank(_asInt(row['id'])))
+        .toList(growable: false);
+    filtered['customSmsPatterns'] = !options.includeSmsPatterns
+        ? const <dynamic>[]
+        : _asMapList(data['customSmsPatterns'])
+            .where((row) => options.includesBank(_asInt(row['bankId'])))
+            .toList(growable: false);
+    filtered['ignoredSmsKinds'] = !options.includeSmsPatterns
+        ? const <dynamic>[]
+        : _asMapList(data['ignoredSmsKinds'])
+            .where(
+              (row) =>
+                  options.bankIds == null ||
+                  options.includesBank(
+                    _scopeBankId(row['scope']?.toString() ?? ''),
+                  ),
+            )
+            .toList(growable: false);
     final transactionLocations = _asMapList(data['transactionLocations'])
         .where(
           (row) => transactionReferences.contains(
@@ -1492,6 +1574,17 @@ class DataExportImportService {
     final explicit =
         _asInt(data['schemaVersion']) ?? _asInt(data['schema_version']);
     if (explicit != null) return explicit;
+
+    if (_hasAnySection(data, const [
+      'customBanks',
+      'custom_banks',
+      'customSmsPatterns',
+      'custom_sms_patterns',
+      'ignoredSmsKinds',
+      'ignored_sms_kinds',
+    ])) {
+      return 15;
+    }
 
     if (_hasAnySection(data, const [
       'savedLocations',
@@ -1867,6 +1960,145 @@ class DataExportImportService {
     await _transactionRepo.deleteTransactionsByReferences(
       plans.expand((plan) => plan.duplicateReferences),
     );
+  }
+
+  /// The bank id in a scope like `bank:14`, or null for `sender:...`.
+  static int? _scopeBankId(String scope) =>
+      scope.startsWith('bank:') ? int.tryParse(scope.substring(5)) : null;
+
+  /// A bank the user added gets the first free id from 10000 up on each
+  /// phone, so a backup's bank 10000 can be a different bank from this
+  /// phone's, and the same bank can have another id here. The backup's bank
+  /// moves to the id of the same bank on this phone, or to a free one when
+  /// its own is taken by another bank, along with its accounts,
+  /// transactions and patterns.
+  Future<void> _moveClashingCustomBanks(Map<String, dynamic> data) async {
+    final incoming = _asMapList(data['customBanks']);
+    if (incoming.isEmpty) return;
+    final mine = {
+      for (final bank in await CustomSmsPatternRepository().getBanks())
+        bank.id: bank,
+    };
+    if (mine.isEmpty) return;
+
+    final taken = <int>{
+      ...mine.keys,
+      for (final row in incoming)
+        if (_asInt(row['id']) case final id?) id,
+    };
+    var nextId = CustomPatternConstants.firstCustomBankId;
+    final moved = <int, int>{};
+    for (final row in incoming) {
+      final id = _asInt(row['id']);
+      if (id == null || !CustomPatternConstants.isCustomBankId(id)) continue;
+      Bank? same;
+      for (final bank in mine.values) {
+        if (CustomPatternConstants.isCustomBankId(bank.id) &&
+            _isSameBank(bank, row)) {
+          same = bank;
+          break;
+        }
+      }
+      if (same != null) {
+        // Restoring the same backup twice lands here, not on a new copy.
+        if (same.id != id) moved[id] = same.id;
+        continue;
+      }
+      if (!mine.containsKey(id)) continue;
+      while (taken.contains(nextId)) {
+        nextId++;
+      }
+      taken.add(nextId);
+      moved[id] = nextId;
+    }
+    if (moved.isEmpty) return;
+
+    List<Map<String, dynamic>> move(String section, String key) => [
+          for (final row in _asMapList(data[section]))
+            {
+              ...row,
+              if (moved[_asInt(row[key])] case final to?) key: to,
+            },
+        ];
+    data['customBanks'] = move('customBanks', 'id');
+    data['customSmsPatterns'] = move('customSmsPatterns', 'bankId');
+    data['accounts'] = move('accounts', 'bank');
+    data['userAccounts'] = move('userAccounts', 'bankId');
+    data['transactions'] = move('transactions', 'bankId');
+    data['ignoredSmsKinds'] = [
+      for (final row in _asMapList(data['ignoredSmsKinds']))
+        {
+          ...row,
+          if (moved[_scopeBankId(row['scope']?.toString() ?? '')]
+              case final to?)
+            'scope': 'bank:$to',
+        },
+    ];
+  }
+
+  /// Whether a backup's bank is the one already saved under its id: the
+  /// same name, or a sender in common.
+  static bool _isSameBank(Bank existing, Map<String, dynamic> row) {
+    final name = row['name']?.toString().trim().toLowerCase() ?? '';
+    if (name.isNotEmpty && name == existing.name.trim().toLowerCase()) {
+      return true;
+    }
+    final senders = {
+      for (final code in existing.codes) normalizeBankSenderToken(code),
+    };
+    final codes = row['codes'];
+    if (codes is! List) return false;
+    return codes.any(
+      (code) => senders.contains(normalizeBankSenderToken(code.toString())),
+    );
+  }
+
+  /// Adds what the backup's user taught to what's on this phone: banks they
+  /// added (or new senders for banks Totals knows), the patterns, and the
+  /// kinds of messages they said aren't payments. Returns whether the
+  /// backup had any.
+  Future<bool> _importTaughtData(Map<String, dynamic> data) async {
+    final banks = _asMapList(data['customBanks']);
+    final patterns = _asMapList(data['customSmsPatterns']);
+    final ignored = _asMapList(data['ignoredSmsKinds']);
+    if (banks.isEmpty && patterns.isEmpty && ignored.isEmpty) return false;
+
+    final repository = CustomSmsPatternRepository();
+    for (final row in banks) {
+      final Bank bank;
+      try {
+        bank = Bank.fromJson(row);
+      } catch (_) {
+        continue;
+      }
+      if (bank.name.trim().isEmpty) continue;
+      // Adds the senders to a bank that's already here.
+      await repository.upsertBank(bank);
+    }
+
+    final knownPatterns = {
+      for (final pattern in await repository.getPatterns())
+        '${pattern.bankId}|${pattern.regex}',
+    };
+    for (final row in patterns) {
+      final pattern = CustomSmsPattern.tryFromJson(row);
+      if (pattern == null) continue;
+      if (!knownPatterns.add('${pattern.bankId}|${pattern.regex}')) continue;
+      await repository.insertPattern(pattern);
+    }
+
+    final ignoredRepository = IgnoredSmsKindRepository();
+    final knownIgnored = {
+      for (final kind in await ignoredRepository.getAll())
+        '${kind.scope}|${kind.exampleBody}',
+    };
+    for (final row in ignored) {
+      final kind = IgnoredSmsKind.tryFromJson(row);
+      if (kind == null) continue;
+      if (!knownIgnored.add('${kind.scope}|${kind.exampleBody}')) continue;
+      await ignoredRepository.insert(kind);
+    }
+    return true;
   }
 
   Bank _normalizeImportedBank(Bank bank) {

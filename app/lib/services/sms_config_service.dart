@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/sms_pattern.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 
 class SmsConfigService {
   static const String _patternsAssetPath = 'assets/sms_patterns.json';
@@ -52,7 +53,31 @@ class SmsConfigService {
     }
   }
 
+  /// Built-in patterns followed by the ones users taught the app, so a
+  /// built-in pattern still wins when both read a message.
   Future<List<SmsPattern>> getPatterns({bool allowRemoteFetch = true}) async {
+    final custom = await _loadCustomPatterns();
+    final builtIn = await _getBuiltInPatterns(
+      allowRemoteFetch: allowRemoteFetch,
+    );
+    return [...builtIn, ...custom];
+  }
+
+  Future<List<SmsPattern>> _loadCustomPatterns() async {
+    try {
+      final patterns = await CustomSmsPatternRepository().getPatterns();
+      return patterns
+          .map((pattern) => pattern.toSmsPattern())
+          .toList(growable: false);
+    } catch (e) {
+      print("debug: Error loading custom patterns: $e");
+      return const <SmsPattern>[];
+    }
+  }
+
+  Future<List<SmsPattern>> _getBuiltInPatterns({
+    bool allowRemoteFetch = true,
+  }) async {
     final db = await DatabaseHelper.instance.database;
 
     // First, try to load from database

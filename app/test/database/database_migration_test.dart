@@ -8,7 +8,7 @@ import 'package:totals/database/database_helper.dart';
 
 import 'database_fixture.dart';
 
-const _schemaVersion = 38;
+const _schemaVersion = 40;
 
 void main() {
   late Directory tempDirectory;
@@ -32,13 +32,13 @@ void main() {
     }
   });
 
-  test('fresh database creates a healthy v38 schema and reopens cleanly',
+  test('fresh database creates a healthy v40 schema and reopens cleanly',
       () async {
     int? categoryCount;
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
         final count = (await db.rawQuery(
           'SELECT COUNT(*) AS count FROM categories',
         ))
@@ -92,13 +92,13 @@ void main() {
     });
   });
 
-  test('exact v4 schema upgrades to v38 without losing sentinel data',
+  test('exact v4 schema upgrades to v40 without losing sentinel data',
       () async {
     await DatabaseFixture.createV4(databaseFactoryFfi, databasePath);
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final transaction = (await db.query(
           'transactions',
@@ -155,7 +155,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final renamed = (await db.query(
           'categories',
@@ -197,7 +197,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final renamed = (await db.query(
           'categories',
@@ -229,7 +229,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final legacyRule = (await db.query(
           'auto_category_rules',
@@ -259,7 +259,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final entry = (await db.query(
           'loan_debt_entries',
@@ -313,7 +313,7 @@ void main() {
 
       for (var pass = 0; pass < 2; pass++) {
         await _withDatabase(databasePath, (db) async {
-          await _expectHealthyV38(db);
+          await _expectHealthyV40(db);
 
           final transaction = (await db.query(
             'transactions',
@@ -348,14 +348,14 @@ void main() {
     });
   }
 
-  test('exact v28 schema upgrades through v38 idempotently', () async {
+  test('exact v28 schema upgrades through v40 idempotently', () async {
     await _withDatabase(databasePath, (db) async {
       await DatabaseFixture.replaceV29OwnershipShapeWithV28(db);
     });
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final transaction = (await db.query(
           'transactions',
@@ -415,7 +415,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV38(db);
+        await _expectHealthyV40(db);
 
         final custom = (await db.query(
           'categories',
@@ -449,7 +449,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV38(db);
+      await _expectHealthyV40(db);
       await db.insert('transactions', {
         'amount': 25,
         'reference': 'source-sms-migration',
@@ -484,7 +484,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV38(db);
+      await _expectHealthyV40(db);
       await db.insert('transactions', {
         'amount': 42,
         'reference': 'location-migration',
@@ -528,7 +528,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV38(db);
+      await _expectHealthyV40(db);
       final locations = await db.query(
         'transaction_locations',
         where: 'transactionReference = ?',
@@ -556,7 +556,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV38(db);
+      await _expectHealthyV40(db);
       await db.insert('saved_locations', <String, Object?>{
         'id': 'migration-home',
         'name': 'Home',
@@ -566,6 +566,59 @@ void main() {
         'updatedAt': '2026-08-30T12:00:00.000Z',
       });
       expect(await db.query('saved_locations'), hasLength(1));
+    });
+  });
+
+  test('v38 adds tables for patterns users teach the app', () async {
+    await _withDatabase(databasePath, (db) async {
+      await db.execute('DROP INDEX IF EXISTS idx_custom_sms_patterns_bankId');
+      await db.execute('DROP TABLE custom_sms_patterns');
+      await db.execute('DROP TABLE custom_banks');
+      await db.setVersion(38);
+    });
+
+    await _withDatabase(databasePath, (db) async {
+      await _expectHealthyV40(db);
+      await db.insert('custom_sms_patterns', <String, Object?>{
+        'bankId': 28,
+        'senderId': 'Siinqee',
+        'regex': r'debited\s+ETB\s*(?<amount>\d[\d,]*(?:\.\d+)?)',
+        'type': 'DEBIT',
+        'description': 'Custom: debited ETB {amount}',
+        'hasAccount': 0,
+        'createdAt': '2026-10-28T12:00:00.000Z',
+      });
+      expect(await db.query('custom_sms_patterns'), hasLength(1));
+    });
+  });
+
+  test('v39 adds the kinds of messages users say are not payments', () async {
+    await _withDatabase(databasePath, (db) async {
+      await db.insert('custom_sms_patterns', <String, Object?>{
+        'bankId': 28,
+        'senderId': 'Siinqee',
+        'regex': r'debited\s+ETB\s*(?<amount>\d[\d,]*(?:\.\d+)?)',
+        'type': 'DEBIT',
+        'description': 'Custom: debited ETB {amount}',
+        'hasAccount': 0,
+        'createdAt': '2026-10-28T12:00:00.000Z',
+      });
+      await db.execute('DROP INDEX IF EXISTS idx_ignored_sms_kinds_scope');
+      await db.execute('DROP TABLE ignored_sms_kinds');
+      await db.setVersion(39);
+    });
+
+    await _withDatabase(databasePath, (db) async {
+      await _expectHealthyV40(db);
+      // What was taught before stays.
+      expect(await db.query('custom_sms_patterns'), hasLength(1));
+      await db.insert('ignored_sms_kinds', <String, Object?>{
+        'scope': 'bank:6',
+        'sender': '127',
+        'exampleBody': 'Your credit balance of ETB 1250.40 is due TODAY.',
+        'createdAt': '2026-12-01T12:00:00.000Z',
+      });
+      expect(await db.query('ignored_sms_kinds'), hasLength(1));
     });
   });
 }
@@ -588,7 +641,7 @@ Future<T> _withDatabase<T>(
   }
 }
 
-Future<void> _expectHealthyV38(Database db) async {
+Future<void> _expectHealthyV40(Database db) async {
   expect(await db.getVersion(), _schemaVersion);
 
   final integrity = await db.rawQuery('PRAGMA integrity_check');
@@ -620,6 +673,9 @@ Future<void> _expectHealthyV38(Database db) async {
       'transaction_source_sms',
       'transaction_locations',
       'saved_locations',
+      'custom_sms_patterns',
+      'custom_banks',
+      'ignored_sms_kinds',
       'sync_destinations',
       'sync_rules',
       'sync_outbox',
@@ -751,6 +807,47 @@ Future<void> _expectHealthyV38(Database db) async {
   expect(
     await _indexNames(db, 'saved_locations'),
     contains('idx_saved_locations_profile_name'),
+  );
+  expect(
+    await _columnNames(db, 'custom_sms_patterns'),
+    containsAll(<String>{
+      'id',
+      'bankId',
+      'senderId',
+      'regex',
+      'type',
+      'description',
+      'hasAccount',
+      'exampleBody',
+      'createdAt',
+    }),
+  );
+  expect(
+    await _indexNames(db, 'custom_sms_patterns'),
+    contains('idx_custom_sms_patterns_bankId'),
+  );
+  expect(
+    await _columnNames(db, 'ignored_sms_kinds'),
+    containsAll(<String>{'id', 'scope', 'sender', 'exampleBody', 'createdAt'}),
+  );
+  expect(
+    await _indexNames(db, 'ignored_sms_kinds'),
+    contains('idx_ignored_sms_kinds_scope'),
+  );
+  expect(
+    await _columnNames(db, 'custom_banks'),
+    containsAll(<String>{
+      'id',
+      'name',
+      'shortName',
+      'codes',
+      'image',
+      'maskPattern',
+      'uniformMasking',
+      'simBased',
+      'colors',
+      'createdAt',
+    }),
   );
 
   final reimbursementCategories = await db.query(

@@ -13,6 +13,7 @@ import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/utils/text_utils.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
+import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/utils/account_sort.dart';
 
@@ -827,7 +828,8 @@ class _VerifyPaymentsPageState extends State<VerifyPaymentsPage> {
                   final banks = AllBanksFromAssets.getAllBanks();
                   final bank = banks.firstWhere(
                     (b) => b.id == account.bank,
-                    orElse: () => banks.first,
+                    orElse: () =>
+                        BankConfigService.bankOrPlaceholder(account.bank),
                   );
                   return DropdownMenuItem<Account?>(
                     value: account,
@@ -1267,7 +1269,8 @@ class _TransactionCard extends StatelessWidget {
     final banks = AllBanksFromAssets.getAllBanks();
     final bank = banks.firstWhere(
       (b) => b.id == transaction.bankId,
-      orElse: () => banks.first,
+      orElse: () =>
+          BankConfigService.bankOrPlaceholder(transaction.bankId ?? 0),
     );
 
     final isCredit = transaction.type == 'CREDIT';

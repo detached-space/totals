@@ -786,7 +786,12 @@ class TransactionRepository {
     }
 
     final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
-    final currentBank = banks.firstWhere((b) => b.id == bank);
+    // A bank can drop out of the list, e.g. one the user added and a restored
+    // backup doesn't have. Deleting its account still has to work.
+    final currentBank = banks.firstWhere(
+      (b) => b.id == bank,
+      orElse: () => BankConfigService.bankOrPlaceholder(bank),
+    );
     final accountWhere = <String>['bank = ?'];
     final accountArgs = <Object?>[bank];
     if (activeProfileId != null) {

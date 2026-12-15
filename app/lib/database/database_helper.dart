@@ -50,7 +50,7 @@ class DatabaseHelper {
     final db = await _databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 38,
+        version: 40,
         onCreate: _createDB,
         onUpgrade: _upgradeDB,
       ),
@@ -60,7 +60,7 @@ class DatabaseHelper {
     // the post-open path read-only and fail with a useful invariant name if a
     // database was produced by an unknown or interrupted build.
     try {
-      await _validateV38Schema(db);
+      await _validateV40Schema(db);
     } catch (_) {
       await db.close();
       rethrow;
@@ -343,6 +343,8 @@ class DatabaseHelper {
     await _ensureTransactionSourceSmsSchema(db);
     await _ensureTransactionLocationSchema(db);
     await _ensureSavedLocationSchema(db);
+    await _ensureCustomSmsPatternSchema(db);
+    await _ensureIgnoredSmsKindSchema(db);
 
     await _seedBuiltInCategories(db);
     await _ensureSyncSchema(db);
@@ -385,6 +387,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -417,6 +425,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -446,6 +460,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -472,6 +492,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -495,6 +521,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -515,6 +547,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -532,6 +570,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -546,6 +590,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -557,6 +607,12 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
@@ -565,11 +621,36 @@ class DatabaseHelper {
       if (newVersion >= 38) {
         await _migrateV37ToV38(db);
       }
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
       return;
     }
 
     if (oldVersion < 38) {
       await _migrateV37ToV38(db);
+      if (newVersion >= 39) {
+        await _migrateV38ToV39(db);
+      }
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
+      return;
+    }
+
+    if (oldVersion < 39) {
+      await _migrateV38ToV39(db);
+      if (newVersion >= 40) {
+        await _migrateV39ToV40(db);
+      }
+      return;
+    }
+
+    if (oldVersion < 40) {
+      await _migrateV39ToV40(db);
       return;
     }
 
@@ -1241,6 +1322,22 @@ class DatabaseHelper {
       () => _ensureSavedLocationSchema(db),
     );
     await _runV28Stage('v38 final validation', () => _validateV38Schema(db));
+  }
+
+  Future<void> _migrateV38ToV39(Database db) async {
+    await _runV28Stage(
+      'v39 custom sms patterns',
+      () => _ensureCustomSmsPatternSchema(db),
+    );
+    await _runV28Stage('v39 final validation', () => _validateV39Schema(db));
+  }
+
+  Future<void> _migrateV39ToV40(Database db) async {
+    await _runV28Stage(
+      'v40 ignored sms kinds',
+      () => _ensureIgnoredSmsKindSchema(db),
+    );
+    await _runV28Stage('v40 final validation', () => _validateV40Schema(db));
   }
 
   Future<void> _runV28Stage(
@@ -2355,6 +2452,120 @@ class DatabaseHelper {
     if (triggers.isEmpty) {
       throw StateError('v38 saved location delete trigger is missing');
     }
+  }
+
+  Future<void> _validateV39Schema(Database db) async {
+    await _validateV38Schema(db);
+    const requiredColumns = <String, Set<String>>{
+      'custom_sms_patterns': <String>{
+        'id',
+        'bankId',
+        'senderId',
+        'regex',
+        'type',
+        'description',
+        'hasAccount',
+        'exampleBody',
+        'createdAt',
+      },
+      'custom_banks': <String>{
+        'id',
+        'name',
+        'shortName',
+        'codes',
+        'image',
+        'maskPattern',
+        'uniformMasking',
+        'simBased',
+        'colors',
+        'createdAt',
+      },
+    };
+    for (final entry in requiredColumns.entries) {
+      if (!await _v28TableExists(db, entry.key)) {
+        throw StateError('v39 invariant missing table ${entry.key}');
+      }
+      final missing = entry.value.difference(await _v28Columns(db, entry.key));
+      if (missing.isNotEmpty) {
+        throw StateError(
+          'v39 invariant ${entry.key} missing ${missing.join(', ')}',
+        );
+      }
+    }
+  }
+
+  Future<void> _validateV40Schema(Database db) async {
+    await _validateV39Schema(db);
+    const table = 'ignored_sms_kinds';
+    const required = <String>{
+      'id',
+      'scope',
+      'sender',
+      'exampleBody',
+      'createdAt',
+    };
+    if (!await _v28TableExists(db, table)) {
+      throw StateError('v40 invariant missing table $table');
+    }
+    final missing = required.difference(await _v28Columns(db, table));
+    if (missing.isNotEmpty) {
+      throw StateError('v40 invariant $table missing ${missing.join(', ')}');
+    }
+  }
+
+  /// Patterns and banks users teach the app. Kept out of `sms_patterns` and
+  /// `banks`, which remote refreshes replace wholesale.
+  Future<void> _ensureCustomSmsPatternSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS custom_sms_patterns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        bankId INTEGER NOT NULL,
+        senderId TEXT NOT NULL,
+        regex TEXT NOT NULL,
+        type TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        hasAccount INTEGER NOT NULL DEFAULT 0,
+        exampleBody TEXT,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_custom_sms_patterns_bankId
+      ON custom_sms_patterns(bankId)
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS custom_banks (
+        id INTEGER PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        shortName TEXT NOT NULL,
+        codes TEXT NOT NULL,
+        image TEXT NOT NULL,
+        maskPattern INTEGER,
+        uniformMasking INTEGER,
+        simBased INTEGER,
+        colors TEXT,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+  }
+
+  /// Kinds of messages the user said aren't payments while teaching, so
+  /// they aren't offered again or reported as failed parses. `scope` is
+  /// `bank:<id>` or `sender:<name>`.
+  Future<void> _ensureIgnoredSmsKindSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ignored_sms_kinds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scope TEXT NOT NULL,
+        sender TEXT NOT NULL,
+        exampleBody TEXT NOT NULL,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_ignored_sms_kinds_scope
+      ON ignored_sms_kinds(scope)
+    ''');
   }
 
   Future<void> _ensureTransactionLocationSchema(Database db) async {
