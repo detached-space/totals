@@ -344,8 +344,27 @@ class NotificationService {
       if (decision == 'yes') {
         await FailedParseReviewService.instance.confirmCandidate(candidateId);
         BackgroundRefreshSignalService.notifyDataChanged();
+      } else if (decision == 'undo') {
+        // "No" was a slip: ask again, in the same place.
+        final question =
+            await FailedParseReviewService.instance.undoReject(candidateId);
+        if (question != null &&
+            await showFailedParseReviewNotification(
+              reviewId: question.id,
+              bankName: question.bankName,
+              messageBody: question.body,
+              quiet: true,
+            )) {
+          return;
+        }
       } else {
-        await FailedParseReviewService.instance.discardCandidate(candidateId);
+        // "No" is remembered, so messages like this one aren't asked about
+        // again. Say so where it was tapped, with a way to take it back.
+        final question =
+            await FailedParseReviewService.instance.rejectCandidate(candidateId);
+        if (question != null && await _showNotAskedAgainNote(question)) {
+          return;
+        }
       }
 
       if (notificationId != null) {
@@ -601,10 +620,13 @@ class NotificationService {
     }
   }
 
+  /// Asks whether a message Totals couldn't read was a transaction. [quiet]
+  /// puts the question back without a sound or a pop-up, after "Undo".
   Future<bool> showFailedParseReviewNotification({
     required String reviewId,
     required String bankName,
     required String messageBody,
+    bool quiet = false,
   }) async {
     try {
       await ensureInitialized();
@@ -621,6 +643,8 @@ class NotificationService {
             channelDescription: 'Prompts to confirm unparsed bank transactions',
             importance: Importance.high,
             priority: Priority.high,
+            onlyAlertOnce: quiet,
+            silent: quiet,
             styleInformation: BigTextStyleInformation(
               'Was this a transaction?\n$preview',
             ),
@@ -630,10 +654,13 @@ class NotificationService {
                 'Yes',
                 showsUserInterface: false,
               ),
+              // Stays up: the note that it's remembered, with Undo, takes
+              // its place.
               AndroidNotificationAction(
                 'fp|no|$reviewId',
                 'No',
                 showsUserInterface: false,
+                cancelNotification: false,
               ),
             ],
           ),
@@ -644,6 +671,51 @@ class NotificationService {
     } catch (e) {
       if (kDebugMode) {
         print('debug: Failed to show failed parse review notification: $e');
+      }
+      return false;
+    }
+  }
+
+  /// How long the note after "No" stays up with its Undo.
+  static const Duration _notAskedAgainNoteLifetime = Duration(minutes: 1);
+
+  /// Takes the place of a question answered "No": says that messages like it
+  /// won't be asked about again, and offers to undo that. Quiet, and gone by
+  /// itself after a minute, like a snackbar.
+  Future<bool> _showNotAskedAgainNote(FailedParseReviewQuestion question) async {
+    try {
+      const text = "Got it. Totals won't ask about messages like this again.";
+      await _plugin.show(
+        _failedParseReviewNotificationId(question.id),
+        '${question.bankName} transaction review',
+        text,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _failedParseReviewChannelId,
+            'Failed parse review',
+            channelDescription: 'Prompts to confirm unparsed bank transactions',
+            importance: Importance.high,
+            priority: Priority.high,
+            onlyAlertOnce: true,
+            silent: true,
+            timeoutAfter: _notAskedAgainNoteLifetime.inMilliseconds,
+            styleInformation: const BigTextStyleInformation(text),
+            actions: [
+              AndroidNotificationAction(
+                'fp|undo|${question.id}',
+                'Undo',
+                showsUserInterface: false,
+                cancelNotification: false,
+              ),
+            ],
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+      );
+      return true;
+    } catch (e) {
+      if (kDebugMode) {
+        print('debug: Failed to show the not-asked-again note: $e');
       }
       return false;
     }

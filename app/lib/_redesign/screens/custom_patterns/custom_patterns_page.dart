@@ -7,9 +7,13 @@ import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
+import 'package:totals/models/ignored_sms_kind.dart';
 import 'package:totals/services/custom_pattern_service.dart';
+import 'package:totals/utils/ignored_sms_kinds.dart';
+import 'package:totals/utils/sms_message_grouper.dart';
 
-/// The message types the user taught, by bank, to look at or delete.
+/// The message types the user taught, by bank, to look at or delete, and the
+/// ones they said aren't payments, to ask about again.
 class CustomPatternsPage extends StatefulWidget {
   const CustomPatternsPage({super.key});
 
@@ -36,12 +40,42 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
     for (final pattern in patterns) {
       byBank.putIfAbsent(pattern.bankId, () => []).add(pattern);
     }
-    return _PatternsData(byBank: byBank, banks: banks);
+    return _PatternsData(
+      byBank: byBank,
+      banks: banks,
+      notPayments: (await _service.ignoredKinds()).kinds,
+    );
+  }
+
+  /// Takes back "it's not a payment": Totals asks about messages like
+  /// [kind] again.
+  Future<void> _askAgain(IgnoredSmsKind kind) async {
+    await _service.forgetIgnoredKind(kind);
+    if (!mounted) return;
+    await _reload();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+          content: Text(
+            context.l10nTextRead(
+              'Totals will ask about messages like this again.',
+            ),
+          ),
+        ),
+      );
   }
 
   Future<void> _reload() async {
     final future = _loadData();
-    setState(() => _future = future);
+    // A block, not an arrow: an arrow would hand setState the future, which
+    // it refuses in debug builds, and the list would stay as it was.
+    setState(() {
+      _future = future;
+    });
     await future;
   }
 
@@ -119,7 +153,8 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                       style: TextStyle(color: AppColors.textSecondary(context)),
                     ),
                   )
-                else if (data == null || data.byBank.isEmpty)
+                else if (data == null ||
+                    (data.byBank.isEmpty && data.notPayments.isEmpty))
                   Padding(
                     padding: const EdgeInsets.only(top: 40),
                     child: TeachMessageState(
@@ -130,13 +165,16 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                       ),
                     ),
                   )
-                else
+                else ...[
                   for (final entry in data.byBank.entries)
                     ..._buildBankSection(
                       data.banks[entry.key],
                       entry.key,
                       entry.value,
                     ),
+                  if (data.notPayments.isNotEmpty)
+                    ..._buildNotPaymentsSection(data),
+                ],
               ],
             ),
           );
@@ -191,6 +229,82 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
         ),
       ),
     ];
+  }
+
+  /// Every type of message the user said isn't a payment, from any bank and
+  /// however they said it: while teaching, or with "No" on a notification.
+  /// One place to find a "No" that was a slip.
+  List<Widget> _buildNotPaymentsSection(_PatternsData data) {
+    return [
+      TeachSectionLabel(context.l10nText('Not payments')),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Text(
+          context.l10nText(
+            "You said these aren't payments, so Totals doesn't ask about messages like them. If one is a payment after all, tap Ask me again.",
+          ),
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ),
+      for (final kind in data.notPayments) ...[
+        _buildNotPaymentTile(
+          kind,
+          data.banks[IgnoredSmsKinds.bankIdOf(kind.scope)],
+        ),
+        const SizedBox(height: 8),
+      ],
+    ];
+  }
+
+  Widget _buildNotPaymentTile(IgnoredSmsKind kind, Bank? bank) {
+    final name = bank == null ? kind.sender : context.l10nText(bank.name);
+    return TeachCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      child: Row(
+        children: [
+          TeachBankAvatar(bank: bank, label: bank?.shortName ?? name, size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textTertiary(context),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  SmsMessageGrouper.outline(kind.exampleBody),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.35,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          TeachPill(
+            label: context.l10nText('Ask me again'),
+            filled: false,
+            onTap: () => _askAgain(kind),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildPatternRow(CustomSmsPattern pattern) {
@@ -255,10 +369,15 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
 }
 
 class _PatternsData {
-  const _PatternsData({required this.byBank, required this.banks});
+  const _PatternsData({
+    required this.byBank,
+    required this.banks,
+    required this.notPayments,
+  });
 
   final Map<int, List<CustomSmsPattern>> byBank;
   final Map<int, Bank> banks;
+  final List<IgnoredSmsKind> notPayments;
 }
 
 class _PatternDetailsSheet extends StatelessWidget {

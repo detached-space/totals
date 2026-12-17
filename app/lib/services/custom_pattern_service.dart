@@ -222,7 +222,6 @@ class CustomPatternService {
   /// Goes up when what was taught or dismissed changes, so a read of the
   /// inbox that started before isn't kept.
   int _sourcesGeneration = 0;
-  IgnoredSmsKinds? _ignored;
 
   /// Every message in the inbox, newest first. Not kept: the sources hold
   /// what's needed of it.
@@ -775,12 +774,12 @@ class CustomPatternService {
     return counts;
   }
 
-  /// The kinds of messages the user said aren't payments.
-  Future<IgnoredSmsKinds> ignoredKinds({bool force = false}) async {
-    final cached = _ignored;
-    if (!force && cached != null) return cached;
+  /// The kinds of messages the user said aren't payments. Read each time:
+  /// a "No" on a notification is saved from another isolate when the app
+  /// isn't open, and nothing here would hear of it.
+  Future<IgnoredSmsKinds> ignoredKinds() async {
     try {
-      return _ignored = IgnoredSmsKinds(await _ignoredRepository.getAll());
+      return IgnoredSmsKinds(await _ignoredRepository.getAll());
     } catch (error) {
       debugPrint('debug: Error loading ignored message kinds: $error');
       return IgnoredSmsKinds.none;
@@ -805,10 +804,44 @@ class CustomPatternService {
     return kind.withId(id);
   }
 
+  /// [ignoreKind] for an answer given outside the teach flow: "No" on the
+  /// "Was this a transaction?" notification about a message from [address],
+  /// a sender of the bank [bankId].
+  ///
+  /// Returns the kind, and whether it's new. When one that's already
+  /// remembered covers the message, that one is returned and left as it is.
+  Future<(IgnoredSmsKind, bool)> ignoreMessage({
+    required int bankId,
+    required String address,
+    required String body,
+  }) async {
+    final scope = IgnoredSmsKinds.bankScope(bankId);
+    final known = (await ignoredKinds()).match(
+      scope: scope,
+      address: address,
+      body: body,
+    );
+    if (known != null) return (known, false);
+    final kind = IgnoredSmsKind(
+      scope: scope,
+      sender: normalizeBankSenderToken(address),
+      exampleBody: body.trim(),
+      createdAt: DateTime.now(),
+    );
+    final id = await _ignoredRepository.insert(kind);
+    await _afterIgnoredChange();
+    return (kind.withId(id), true);
+  }
+
   /// Asks about messages like [kind] again.
   Future<void> forgetIgnoredKind(IgnoredSmsKind kind) async {
     final id = kind.id;
     if (id == null) return;
+    await forgetIgnoredKindById(id);
+  }
+
+  /// [forgetIgnoredKind] for a kind known by its id only.
+  Future<void> forgetIgnoredKindById(int id) async {
     await _ignoredRepository.delete(id);
     await _afterIgnoredChange();
   }
@@ -816,7 +849,6 @@ class CustomPatternService {
   /// What's taught changed behind the service's back, by restoring a
   /// backup: forget everything worked out from how it was.
   Future<void> refreshAfterRestore() async {
-    _ignored = null;
     SmsService.invalidateIgnoredKinds();
     await _afterChange();
     // Screens look banks up by id from this list.
@@ -824,7 +856,6 @@ class CustomPatternService {
   }
 
   Future<void> _afterIgnoredChange() async {
-    _ignored = null;
     SmsService.invalidateIgnoredKinds();
     await _forgetSources();
   }

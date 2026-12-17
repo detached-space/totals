@@ -33,7 +33,14 @@ class IgnoredSmsKinds {
   /// else the sender, the way the teach flow keys its sources.
   static String scopeFor(String address, Bank? bank) => bank == null
       ? 'sender:${normalizeBankSenderToken(address)}'
-      : 'bank:${bank.id}';
+      : bankScope(bank.id);
+
+  /// The scope of every sender of the bank [bankId].
+  static String bankScope(int bankId) => 'bank:$bankId';
+
+  /// The bank a scope is for, or null for a sender Totals has no bank for.
+  static int? bankIdOf(String scope) =>
+      scope.startsWith('bank:') ? int.tryParse(scope.substring(5)) : null;
 
   /// The kind [body] is one of, for a message from [address] in [scope].
   IgnoredSmsKind? match({

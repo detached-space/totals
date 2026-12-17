@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:totals/_redesign/screens/custom_patterns/custom_patterns_page.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
@@ -41,6 +42,10 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   bool _retrying = false;
   List<FailedParse> _items = const [];
   List<Bank> _banks = const [];
+
+  /// How many types of messages the user said aren't payments. Messages like
+  /// them are kept out of this list.
+  int _notPaymentTypes = 0;
   Set<int> _registeredBankIds = <int>{};
   String? _selectedGroupKey;
   final Set<int> _selectedCardIds = {};
@@ -64,14 +69,15 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         _repo.getAll(),
         _bankConfigService.getBanks(),
         AccountRepository().getAccounts(),
-        CustomPatternService.instance.ignoredKinds(force: true),
+        CustomPatternService.instance.ignoredKinds(),
       ]);
       if (!mounted) return;
       final accounts = results[2] as List;
       final banks = results[1] as List<Bank>;
       final ignored = results[3] as IgnoredSmsKinds;
       setState(() {
-        // Not the kinds the user said aren't payments while teaching.
+        _notPaymentTypes = ignored.kinds.length;
+        // Not the kinds the user said aren't payments.
         _items = [
           for (final item in results[0] as List<FailedParse>)
             if (ignored.matchMessage(
@@ -591,20 +597,29 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
                 color: AppColors.textTertiary(context),
               ),
             ),
+            if (_notPaymentTypes > 0) ...[
+              const SizedBox(height: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _buildNotPaymentsRow(),
+              ),
+            ],
           ],
         ),
       );
     }
 
+    final showNotPayments = _notPaymentTypes > 0;
     return RefreshIndicator(
       onRefresh: _load,
       color: AppColors.accent(context),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
-        itemCount: groups.length,
+        itemCount: groups.length + (showNotPayments ? 1 : 0),
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
+          if (index == groups.length) return _buildNotPaymentsRow();
           final group = groups[index];
           return _FailedParseBankCard(
             group: group,
@@ -613,6 +628,60 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         },
       ),
     );
+  }
+
+  /// Says that some messages are kept out of this list on purpose, and leads
+  /// to where that's changed. Without it, a "No" tapped by mistake on a
+  /// "Was this a transaction?" notification would hide a type of payment and
+  /// leave no trace here, the place people look when something is missing.
+  Widget _buildNotPaymentsRow() {
+    final count = _notPaymentTypes;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _reviewNotPayments,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                AppIcons.remove_circle_outline,
+                size: 18,
+                color: AppColors.textTertiary(context),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '$count ${context.l10nText(count == 1 ? 'type of message is hidden as not a payment' : 'types of messages are hidden as not payments')}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.35,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                context.l10nText('Review'),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.accent(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reviewNotPayments() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const CustomPatternsPage()),
+    );
+    if (mounted) await _load();
   }
 
   // ── Detail ────────────────────────────────────────────────────────────────

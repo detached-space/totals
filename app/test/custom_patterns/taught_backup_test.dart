@@ -165,7 +165,7 @@ void main() {
       [for (final pattern in await service.customPatterns()) pattern.bankId],
       unorderedEquals([10000, 14]),
     );
-    expect((await service.ignoredKinds(force: true)).kinds.single.scope,
+    expect((await service.ignoredKinds()).kinds.single.scope,
         'bank:14');
 
     // The restored phone reads the next message from the bank.
@@ -182,7 +182,7 @@ void main() {
     // Restoring it again adds nothing twice.
     await DataExportImportService().importAllData(exported);
     expect(await service.customPatterns(), hasLength(2));
-    expect((await service.ignoredKinds(force: true)).kinds, hasLength(1));
+    expect((await service.ignoredKinds()).kinds, hasLength(1));
     expect(await CustomSmsPatternRepository().getBanks(), hasLength(1));
   });
 
@@ -275,7 +275,7 @@ void main() {
       },
       {'ZEDBANK': 10000, 'QXPAY': 10001},
     );
-    expect((await service.ignoredKinds(force: true)).kinds.single.scope,
+    expect((await service.ignoredKinds()).kinds.single.scope,
         'bank:10001');
     final accounts = {
       for (final account in await AccountRepository().getAccounts())

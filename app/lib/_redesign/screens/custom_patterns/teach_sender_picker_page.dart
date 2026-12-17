@@ -45,7 +45,11 @@ class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
 
   Future<void> _reload({bool force = true}) async {
     final future = _load(force: force);
-    setState(() => _future = future);
+    // A block, not an arrow: an arrow would hand setState the future, which
+    // it refuses in debug builds, and the list would stay as it was.
+    setState(() {
+      _future = future;
+    });
     await future;
   }
 

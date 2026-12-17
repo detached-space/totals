@@ -5,6 +5,7 @@ import 'package:totals/models/bank.dart';
 import 'package:totals/models/failed_parse.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/failed_parse_repository.dart';
+import 'package:totals/services/custom_pattern_service.dart';
 
 class FailedParseReviewService {
   FailedParseReviewService._();
@@ -72,8 +73,52 @@ class FailedParseReviewService {
     await _writeCandidates(candidates);
   }
 
+  /// "No": it wasn't a transaction, so messages like it from this bank
+  /// aren't asked about again. It's the same memory as "It's not a payment"
+  /// while teaching a bank, and it's listed there to change later.
+  ///
+  /// The question is kept, with what was remembered, so [undoReject] can take
+  /// the answer back: "No" is one tap in the notification shade, and a slip
+  /// would otherwise hide a type of payment. Returns the question, or null
+  /// when it's no longer known.
+  Future<FailedParseReviewQuestion?> rejectCandidate(String id) async {
+    final candidates = await _readCandidates();
+    final candidate = candidates[id];
+    if (candidate == null) return null;
+
+    final (kind, isNew) = await CustomPatternService.instance.ignoreMessage(
+      bankId: candidate.bankId,
+      address: candidate.address,
+      body: candidate.body,
+    );
+    // A kind that was there already isn't this answer's to take back.
+    candidates[id] = candidate.withIgnoredKind(isNew ? kind.id : null);
+    await _writeCandidates(candidates);
+    return candidate.question;
+  }
+
+  /// Takes a "No" back: forgets what [rejectCandidate] remembered, and
+  /// returns the question so it can be asked again.
+  Future<FailedParseReviewQuestion?> undoReject(String id) async {
+    final candidates = await _readCandidates();
+    final candidate = candidates[id];
+    if (candidate == null) return null;
+
+    final kindId = candidate.ignoredKindId;
+    if (kindId != null) {
+      await CustomPatternService.instance.forgetIgnoredKindById(kindId);
+    }
+    candidates[id] = candidate.withIgnoredKind(null);
+    await _writeCandidates(candidates);
+    return candidate.question;
+  }
+
   Future<Map<String, _PendingFailedParseReview>> _readCandidates() async {
     final prefs = await SharedPreferences.getInstance();
+    // A question is stored where the SMS was read and answered where the
+    // notification was tapped, which can be two isolates, each with its own
+    // copy of the preferences: read what's really saved.
+    await prefs.reload();
     final raw = prefs.getString(_prefsKey);
     if (raw == null || raw.trim().isEmpty) {
       return <String, _PendingFailedParseReview>{};
@@ -121,6 +166,20 @@ class FailedParseReviewService {
   }
 }
 
+/// What a "Was this a transaction?" notification asks about, to put the
+/// notification up again.
+class FailedParseReviewQuestion {
+  const FailedParseReviewQuestion({
+    required this.id,
+    required this.bankName,
+    required this.body,
+  });
+
+  final String id;
+  final String bankName;
+  final String body;
+}
+
 class _PendingFailedParseReview {
   final String id;
   final int bankId;
@@ -129,6 +188,10 @@ class _PendingFailedParseReview {
   final String body;
   final String timestamp;
 
+  /// Set once the answer was "No": the kind of message that was remembered
+  /// as not a payment because of it.
+  final int? ignoredKindId;
+
   const _PendingFailedParseReview({
     required this.id,
     required this.bankId,
@@ -136,6 +199,7 @@ class _PendingFailedParseReview {
     required this.address,
     required this.body,
     required this.timestamp,
+    this.ignoredKindId,
   });
 
   factory _PendingFailedParseReview.fromJson(Map<String, dynamic> json) {
@@ -146,8 +210,23 @@ class _PendingFailedParseReview {
       address: (json['address'] ?? '').toString(),
       body: (json['body'] ?? '').toString(),
       timestamp: (json['timestamp'] ?? '').toString(),
+      ignoredKindId: (json['ignoredKindId'] as num?)?.toInt(),
     );
   }
+
+  FailedParseReviewQuestion get question =>
+      FailedParseReviewQuestion(id: id, bankName: bankName, body: body);
+
+  _PendingFailedParseReview withIgnoredKind(int? kindId) =>
+      _PendingFailedParseReview(
+        id: id,
+        bankId: bankId,
+        bankName: bankName,
+        address: address,
+        body: body,
+        timestamp: timestamp,
+        ignoredKindId: kindId,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -156,5 +235,6 @@ class _PendingFailedParseReview {
         'address': address,
         'body': body,
         'timestamp': timestamp,
+        if (ignoredKindId != null) 'ignoredKindId': ignoredKindId,
       };
 }

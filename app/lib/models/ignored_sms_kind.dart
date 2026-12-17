@@ -1,7 +1,8 @@
-/// A kind of message the user said isn't a payment ("It's not a payment or
-/// transfer" while teaching). Messages like [exampleBody] from the same bank
-/// or sender aren't offered for teaching again, and failing to read them
-/// isn't reported.
+/// A kind of message the user said isn't a payment: "It's not a payment or
+/// transfer" while teaching, or "No" on a "Was this a transaction?"
+/// notification. Messages like [exampleBody] from the same bank or sender
+/// aren't offered for teaching again, and failing to read them isn't
+/// reported.
 class IgnoredSmsKind {
   const IgnoredSmsKind({
     this.id,

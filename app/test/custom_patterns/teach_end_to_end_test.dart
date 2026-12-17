@@ -12,6 +12,7 @@ import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/data_sync/data_sync_settings_service.dart';
+import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/sms_service.dart';
 import 'package:totals/utils/sms_template_builder.dart';
@@ -284,6 +285,81 @@ void main() {
     expect((await service.ignoredKinds()).isEmpty, isTrue);
     await receive(reminder('99.00', '1.00'), 3);
     expect(await failedBodies(), contains(reminder('99.00', '1.00')));
+  });
+
+  test(
+      '"No" on the "Was this a transaction?" notification is remembered, and '
+      'Undo takes it back', () async {
+    final service = CustomPatternService.instance;
+    final review = FailedParseReviewService.instance;
+    String reminder(String amount, String balance) =>
+        'Dear Customer, your loan payment of ETB $amount is due TODAY. Your '
+        'available balance is ETB $balance. Please deposit on time.';
+    const payment = 'Dear Customer your Account ****5157 has been Credited '
+        'with ETB 10.00 Ref: FT23345LPM5W. Your Current Balance is ETB 60.00.';
+    final coop = await seedListedBank();
+    await AccountRepository().saveAccount(
+      Account(
+        accountNumber: '1000123455157',
+        bank: listedBankId,
+        balance: 50,
+        accountHolderName: 'Abebe Kebede',
+      ),
+    );
+    Future<List<String>> failedBodies() async => [
+          for (final failed in await FailedParseRepository().getAll())
+            failed.body,
+        ];
+    Future<void> receive(String body, int minute) => SmsService.processMessage(
+          body,
+          'COOPayEBIRR',
+          messageDate: DateTime(2026, 12, 1, 9, minute),
+          allowRemoteBankFetch: false,
+          skipAutoCategorization: true,
+        );
+    // Recent messages: a question is dropped after two weeks.
+    final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
+    Future<String> ask(String body, int minute) => review.storeCandidate(
+          bank: coop,
+          address: 'COOPayEBIRR',
+          body: body,
+          messageDate: hourAgo.add(Duration(minutes: minute)),
+        );
+
+    // Totals asks about a reminder, and the user taps No.
+    final first = await ask(reminder('1,250.40', '20.00'), 0);
+    final answered = await review.rejectCandidate(first);
+    expect(answered?.bankName, coop.shortName);
+    expect((await service.ignoredKinds()).kinds.single.scope, 'bank:14');
+
+    // The next reminder goes by quietly. A payment is still reported.
+    await receive(reminder('310.00', '5.50'), 1);
+    await receive(payment, 2);
+    expect(await failedBodies(), [payment]);
+
+    // "No" to another one of the kind doesn't remember it twice, and taking
+    // that one back leaves the first answer standing.
+    final second = await ask(reminder('77.00', '3.00'), 3);
+    await review.rejectCandidate(second);
+    expect((await service.ignoredKinds()).kinds, hasLength(1));
+    await review.undoReject(second);
+    expect((await service.ignoredKinds()).kinds, hasLength(1));
+
+    // Undo on the first: the question is back, and so is the asking.
+    final back = await review.undoReject(first);
+    expect(back?.body, reminder('1,250.40', '20.00'));
+    expect((await service.ignoredKinds()).isEmpty, isTrue);
+    await receive(reminder('99.00', '1.00'), 4);
+    expect(await failedBodies(), contains(reminder('99.00', '1.00')));
+
+    // The question can still be answered "Yes" after that.
+    await review.confirmCandidate(first);
+    expect(await failedBodies(), contains(reminder('1,250.40', '20.00')));
+
+    // A question Totals no longer has can't be answered either way.
+    expect(await review.rejectCandidate('gone'), isNull);
+    expect(await review.undoReject('gone'), isNull);
+    expect((await service.ignoredKinds()).isEmpty, isTrue);
   });
 
   test(
