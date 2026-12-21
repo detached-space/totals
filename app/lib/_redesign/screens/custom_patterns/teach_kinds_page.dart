@@ -228,6 +228,9 @@ class _TeachKindsPageState extends State<TeachKindsPage> {
     final example = group.messages[exampleIndex];
 
     final before = _transactionsRead;
+    // The note from the last answer ("Saved", "Got it") would lie over the
+    // answers at the bottom of the next question.
+    ScaffoldMessenger.of(context).clearSnackBars();
     final outcome = await Navigator.of(context).push<TeachMessageOutcome>(
       MaterialPageRoute(
         builder: (_) => TeachMessagePage(

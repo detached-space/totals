@@ -1333,6 +1333,10 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
     );
   }
 
+  /// The question and the message it's about. This part scrolls. What the
+  /// question is answered with when it isn't a word of the message (the
+  /// hint, money in or out, the kind of fee) stays put under it, in
+  /// [_buildBottom], so it's in reach however long the message is.
   Widget _buildQuestion() {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -1340,16 +1344,6 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
         _buildHeading(),
         const SizedBox(height: 16),
         _buildBubble(),
-        const SizedBox(height: 4),
-        _buildHint(),
-        if (_step == _Step.fees && _pendingFee != null) ...[
-          const SizedBox(height: 8),
-          _buildFeeKinds(_pendingFee!),
-        ],
-        if (_step == _Step.type) ...[
-          const SizedBox(height: 14),
-          _buildTypeChoices(),
-        ],
       ],
     );
   }
@@ -1441,14 +1435,16 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
     var background = Colors.transparent;
     var foreground = AppColors.textPrimary(context);
     var weight = FontWeight.w400;
-    if (owner != null) {
-      background = current
-          ? AppColors.accentFill(context)
-          : AppColors.accent(context).withValues(alpha: 0.14);
-      foreground = current
-          ? AppColors.onAccent(context)
-          : AppColors.textPrimary(context);
+    if (current) {
+      background = AppColors.accentFill(context);
+      foreground = AppColors.onAccent(context);
       weight = FontWeight.w700;
+    } else if (owner != null) {
+      // Answered on another question: still labeled, but grey and with no
+      // chip behind it, so only what this question can be answered with
+      // stands out.
+      foreground = AppColors.textTertiary(context);
+      weight = FontWeight.w500;
     } else if (_pendingFee == index) {
       background = AppColors.accent(context).withValues(alpha: 0.3);
       weight = FontWeight.w700;
@@ -1477,7 +1473,7 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.5,
-                color: foreground.withValues(alpha: 0.75),
+                color: current ? foreground.withValues(alpha: 0.75) : foreground,
               ),
             ),
           Text(
@@ -1655,7 +1651,9 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
             onTap: () => _setType(credit),
             borderRadius: BorderRadius.circular(16),
             child: Container(
-              padding: const EdgeInsets.all(14),
+              // A little tighter than a card in a list: the two of them
+              // stay on screen under the message.
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
@@ -1666,8 +1664,8 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
               child: Row(
                 children: [
                   Container(
-                    width: 46,
-                    height: 46,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.14),
                       shape: BoxShape.circle,
@@ -1735,7 +1733,7 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
           title: context.l10nText('Money out'),
           subtitle: context.l10nText('I paid or sent this money'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 2),
         TextButton(
           onPressed: () =>
               Navigator.of(context).pop(TeachMessageOutcome.notTransaction),
@@ -2154,36 +2152,70 @@ class _TeachMessagePageState extends State<TeachMessagePage> {
         }
     }
 
-    if (feedback == null && action == null) return const SizedBox(height: 12);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.3),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
+    // What a question is answered with when it isn't a word of the message.
+    final Widget? options = switch (_step) {
+      _Step.type => _buildTypeChoices(),
+      _Step.fees when _pendingFee != null => _buildFeeKinds(_pendingFee!),
+      _ => null,
+    };
+    final isQuestion = _step != _Step.check;
+
+    return Container(
+      // The message keeps most of a short screen: past this, it's these
+      // that scroll.
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.background(context),
+        border: Border(
+          top: BorderSide(color: AppColors.borderColor(context)),
+        ),
+      ),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, isQuestion ? 2 : 12, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isQuestion) _buildHint(),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: options == null
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: options,
+                    ),
             ),
-            child: feedback == null
-                ? const SizedBox(width: double.infinity)
-                : _FeedbackBanner(
-                    key: ValueKey(feedback.id),
-                    feedback: feedback,
-                  ),
-          ),
-          if (action != null) ...[
-            if (feedback != null) const SizedBox(height: 10),
-            SizedBox(width: double.infinity, child: action),
+            if (feedback != null) const SizedBox(height: 6),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.3),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: feedback == null
+                  ? const SizedBox(width: double.infinity)
+                  : _FeedbackBanner(
+                      key: ValueKey(feedback.id),
+                      feedback: feedback,
+                    ),
+            ),
+            if (action != null) ...[
+              if (isQuestion || feedback != null) const SizedBox(height: 10),
+              action,
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

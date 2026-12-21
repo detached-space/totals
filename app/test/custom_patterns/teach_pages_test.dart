@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_message_page.dart';
+import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/providers/theme_provider.dart';
 import 'package:totals/services/custom_pattern_service.dart';
@@ -563,7 +564,166 @@ void main() {
     expect(find.text('Reads 2 of 2 messages like this one'), findsOneWidget);
     expect(save().onPressed, isNotNull);
   });
+
+  testWidgets('the answers stay under the message, however long it is',
+      (tester) async {
+    await _pumpTeachPage(tester, example: _longExample, sibling: _longSibling);
+    // An ordinary phone: the message doesn't fit above the answers.
+    tester.view.physicalSize = const Size(1080, 1900);
+    await tester.pumpAndSettle();
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+
+    bool inView(Finder finder) {
+      final rect = tester.getRect(finder);
+      return rect.top >= 0 && rect.bottom <= screen.height;
+    }
+
+    // Part of what scrolls with the message, or not.
+    Finder scrolling(Finder finder) =>
+        find.ancestor(of: finder, matching: find.byType(ListView));
+
+    // Money in or out, with the hint: all in view, none of it scrolling.
+    for (final label in [
+      'Show me',
+      'Money in',
+      'Money out',
+      "It's not a payment or transfer",
+    ]) {
+      expect(inView(find.text(label)), isTrue, reason: label);
+      expect(scrolling(find.text(label)), findsNothing, reason: label);
+    }
+    // The end of the message is a scroll away, under them.
+    final lastWord = find.text('Lakeside');
+    expect(scrolling(lastWord), findsOneWidget);
+    expect(
+      tester.getRect(lastWord).top,
+      greaterThan(tester.getRect(find.text('Show me')).top),
+    );
+
+    // Scrolling the message brings it up, and the answers stay where they are.
+    final moneyOut = tester.getRect(find.text('Money out'));
+    await tester.drag(find.byType(ListView), const Offset(0, -700));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Money out')), moneyOut);
+    expect(
+      tester.getRect(lastWord).bottom,
+      lessThan(tester.getRect(find.text('Show me')).top),
+    );
+
+    await tester.tap(find.text('Money out'));
+    await _advance(tester);
+    await tester.tap(find.text('5107******011'));
+    await _advance(tester);
+    await tester.tap(find.text('1,300.00'));
+    await _advance(tester);
+    await _tapName(tester, ['SELAM', 'BEKELE']);
+    // The balance is far down the message: that's a scroll, as it should be.
+    await tester.ensureVisible(find.text('86.91'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('86.91'));
+    await _advance(tester);
+
+    // What kind of fee a number is: asked under the message too.
+    expect(find.text('Any fees?'), findsOneWidget);
+    await tester.ensureVisible(find.text('5'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5'));
+    await tester.pumpAndSettle();
+    for (final label in ['What is 5?', 'Service fee', 'Other charge']) {
+      expect(inView(find.text(label)), isTrue, reason: label);
+      expect(scrolling(find.text(label)), findsNothing, reason: label);
+    }
+    await tester.tap(find.text('Service fee'));
+    await tester.pumpAndSettle();
+    expect(find.text('FEE'), findsOneWidget);
+    expect(inView(find.text('Next')), isTrue);
+  });
+
+  testWidgets(
+      "what's already answered goes grey, so only this question's answers "
+      'stand out', (tester) async {
+    await _pumpTeachPage(tester, example: _example, sibling: _sibling);
+    await tester.tap(find.text('Money out'));
+    await _advance(tester);
+    await tester.tap(find.text('1000****5678'));
+    await _advance(tester);
+    expect(find.text('How much money?'), findsOneWidget);
+
+    // The page itself: it stays as the questions change.
+    final context = tester.element(find.byType(TeachMessagePage));
+    Color? colorOf(String word) =>
+        tester.widget<Text>(find.text(word)).style?.color;
+    // The chip behind a word of the message.
+    Color? chipOf(String word) {
+      final chip = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: find.text(word),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      return (chip.decoration as BoxDecoration?)?.color;
+    }
+
+    // The account was a question ago: still labeled, but grey and chipless.
+    expect(find.text('ACCOUNT'), findsOneWidget);
+    expect(colorOf('1000****5678'), AppColors.textTertiary(context));
+    expect(colorOf('ACCOUNT'), AppColors.textTertiary(context));
+    expect(chipOf('1000****5678'), Colors.transparent);
+    // A number this question can be answered with has a chip and full ink.
+    expect(colorOf('1,250.00'), AppColors.textPrimary(context));
+    expect(chipOf('1,250.00'), isNot(Colors.transparent));
+
+    // It can't be picked for this question.
+    await tester.tap(find.text('1000****5678'));
+    await tester.pumpAndSettle();
+    expect(find.text('AMOUNT'), findsNothing);
+    expect(find.text('How much money?'), findsOneWidget);
+
+    // The answer to this question is the one that stands out...
+    await tester.tap(find.text('1,250.00'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(chipOf('1,250.00'), AppColors.accentFill(context));
+    await _advance(tester);
+    // ...until the next question, where it steps back as well.
+    expect(find.text('Who got the money?'), findsOneWidget);
+    expect(colorOf('1,250.00'), AppColors.textTertiary(context));
+    expect(chipOf('1,250.00'), Colors.transparent);
+
+    // A number that's taken says whose it is, and isn't picked a second time.
+    await _tapName(tester, ['ABEBE', 'KEBEDE']);
+    expect(find.text("What's left?"), findsOneWidget);
+    await tester.tap(find.text('1,250.00'));
+    await tester.pumpAndSettle();
+    expect(find.text("That's the amount"), findsOneWidget);
+    expect(find.text('BALANCE'), findsNothing);
+  });
 }
+
+/// A long message, like a bank app's transfer receipt: the fees and the
+/// balance are far down, and three lines of footer follow.
+String _longMessage(
+  String amount,
+  String name,
+  String time,
+  String reference,
+  String balance,
+) =>
+    'Dear Abebe, you have successfully transferred ETB $amount from your '
+    'account 5107******011 to $name tele birr account +251911000111 on '
+    '2026-12-13 at $time with transaction reference $reference. The service '
+    'charge is ETB 5, VAT (15%) ETB 0.75 and DRRF (5%) ETB 0.25. Your current '
+    'balance is ETB $balance.\n'
+    'Download receipt: https://receipts.example.et/receipt/$reference\n'
+    'Share us your feedback: https://forms.example.et/feedback\n'
+    'Contact us on: 6333\n'
+    'Thank you for using Lakeside Super app';
+
+final _longExample = _longMessage(
+    '1,300.00', 'SELAM TESFAYE BEKELE', '09:38:18', '107LTWS2634800WQ', '86.91');
+final _longSibling = _longMessage(
+    '250.00', 'HANA GIRMA DESTA', '17:02:44', '107LTWS2634911ZK', '1,386.91');
 
 /// Answers [_agentExample] up to "Is there a transaction number?".
 Future<void> _answerUpToReference(WidgetTester tester) async {
