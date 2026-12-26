@@ -767,6 +767,27 @@ class TransactionProvider with ChangeNotifier {
   Future<Transaction?> unlinkReimbursementAllocation(int allocationId) async {
     final updated =
         await _transactionRepo.unlinkReimbursementAllocation(allocationId);
+    return _applyReimbursementLinkChange(updated);
+  }
+
+  /// Undoes [unlinkReimbursementAllocation]. Pass the credit as it was before
+  /// the unlink so a reimbursement category it took off comes back.
+  Future<Transaction?> restoreReimbursementAllocation(
+    ReimbursementAllocation allocation, {
+    Transaction? creditBeforeUnlink,
+  }) async {
+    final updated = await _transactionRepo.restoreReimbursementAllocation(
+      allocation,
+      creditBeforeUnlink: creditBeforeUnlink,
+    );
+    return _applyReimbursementLinkChange(updated);
+  }
+
+  /// [updated] is the credit, when the link change also changed its
+  /// categories.
+  Future<Transaction?> _applyReimbursementLinkChange(
+    Transaction? updated,
+  ) async {
     if (updated != null) {
       _replaceTransactionLocally(updated);
     }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/database/database_helper.dart';
+import 'package:totals/models/reimbursement_allocation.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/repositories/left_out_sms_repository.dart';
 import 'package:totals/repositories/profile_repository.dart';
@@ -15,6 +16,7 @@ import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/utils/account_identity.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
+import 'package:totals/utils/transaction_amounts.dart';
 
 class TransactionOwnershipUpdate {
   final String reference;
@@ -917,6 +919,205 @@ class TransactionRepository {
     );
     if (categorySyncRecords.isEmpty) return null;
     return _transactionFromMap(categorySyncRecords.single.value);
+  }
+
+  /// Puts back a link removed by [unlinkReimbursementAllocation], in its old
+  /// place in the list. If that unlink took the built-in reimbursement
+  /// category off the credit, the category comes back as it was in
+  /// [creditBeforeUnlink]. Returns the credit when its categories changed.
+  Future<Transaction?> restoreReimbursementAllocation(
+    ReimbursementAllocation allocation, {
+    Transaction? creditBeforeUnlink,
+  }) async {
+    const epsilon = 0.005;
+    final reimbursementReference =
+        allocation.reimbursementTransactionReference.trim();
+    final expenseReference = allocation.expenseTransactionReference.trim();
+    final amount = allocation.appliedAmount;
+    if (reimbursementReference.isEmpty ||
+        expenseReference.isEmpty ||
+        !amount.isFinite ||
+        amount <= epsilon) {
+      throw ArgumentError.value(
+        allocation,
+        'allocation',
+        'A link needs a reimbursement, an expense and an amount.',
+      );
+    }
+
+    final db = await DatabaseHelper.instance.database;
+    MapEntry<String, Map<String, dynamic>>? categorySyncRecord;
+    await db.transaction((txn) async {
+      final credit = await _transactionRowOfType(
+        txn,
+        reference: reimbursementReference,
+        type: 'CREDIT',
+      );
+      if (credit == null) {
+        throw StateError('The reimbursement no longer exists.');
+      }
+      final expense = await _transactionRowOfType(
+        txn,
+        reference: expenseReference,
+        type: 'DEBIT',
+      );
+      if (expense == null) {
+        throw StateError('The expense no longer exists.');
+      }
+
+      // Linked again in the meantime, e.g. from the link sheet: keep that.
+      final relinked = await txn.query(
+        'reimbursement_allocations',
+        columns: const ['id'],
+        where: 'reimbursementTransactionReference = ? '
+            'AND expenseTransactionReference = ?',
+        whereArgs: [reimbursementReference, expenseReference],
+        limit: 1,
+      );
+      if (relinked.isNotEmpty) return;
+
+      final received = ((credit['amount'] as num?)?.toDouble() ?? 0.0).abs();
+      final paid = transactionDebitOutflowFromValues(
+        amount: (expense['amount'] as num?)?.toDouble() ?? 0.0,
+        serviceCharge: (expense['serviceCharge'] as num?)?.toDouble(),
+        vat: (expense['vat'] as num?)?.toDouble(),
+      );
+      final appliedFromCredit = await _appliedAmountTotal(
+        txn,
+        referenceColumn: 'reimbursementTransactionReference',
+        reference: reimbursementReference,
+      );
+      final appliedToExpense = await _appliedAmountTotal(
+        txn,
+        referenceColumn: 'expenseTransactionReference',
+        reference: expenseReference,
+      );
+      if (appliedFromCredit + amount - received > epsilon ||
+          appliedToExpense + amount - paid > epsilon) {
+        throw StateError(
+          'Other links now use this amount, so this link cannot come back.',
+        );
+      }
+
+      final row = allocation.toDb()
+        ..['reimbursementTransactionReference'] = reimbursementReference
+        ..['expenseTransactionReference'] = expenseReference;
+      // Links are listed in id order, so the old id puts it back in place.
+      final id = allocation.id;
+      final idInUse = id == null ||
+          (await txn.query(
+            'reimbursement_allocations',
+            columns: const ['id'],
+            where: 'id = ?',
+            whereArgs: [id],
+            limit: 1,
+          ))
+              .isNotEmpty;
+      if (idInUse) row.remove('id');
+      await txn.insert('reimbursement_allocations', row);
+
+      categorySyncRecord = await _restoreReimbursementCategory(
+        txn,
+        creditRow: credit,
+        creditBeforeUnlink: creditBeforeUnlink,
+      );
+    });
+
+    final record = categorySyncRecord;
+    if (record == null) return null;
+    await _enqueueTransactionDeletionChanges(
+      deletedReferences: const <String>[],
+      categorySyncRecords: [record],
+    );
+    return _transactionFromMap(record.value);
+  }
+
+  Future<Map<String, Object?>?> _transactionRowOfType(
+    DatabaseExecutor executor, {
+    required String reference,
+    required String type,
+  }) async {
+    final rows = await executor.query(
+      'transactions',
+      where: 'reference = ?',
+      whereArgs: [reference],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final rowType = (rows.single['type'] as String?)?.trim().toUpperCase();
+    return rowType == type ? rows.single : null;
+  }
+
+  Future<double> _appliedAmountTotal(
+    DatabaseExecutor executor, {
+    required String referenceColumn,
+    required String reference,
+  }) async {
+    final rows = await executor.rawQuery(
+      'SELECT COALESCE(SUM(appliedAmount), 0) AS total '
+      'FROM reimbursement_allocations WHERE $referenceColumn = ?',
+      [reference],
+    );
+    return (rows.single['total'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// Reverses [_removeCategoryFromOrphanedReimbursements] for one credit: puts
+  /// the built-in reimbursement category back where it was in
+  /// [creditBeforeUnlink], keeping any category chosen since.
+  Future<MapEntry<String, Map<String, dynamic>>?> _restoreReimbursementCategory(
+    DatabaseExecutor executor, {
+    required Map<String, Object?> creditRow,
+    required Transaction? creditBeforeUnlink,
+  }) async {
+    if (creditBeforeUnlink == null) return null;
+    final categoryRows = await executor.query(
+      'categories',
+      columns: ['id'],
+      where: 'builtInKey = ?',
+      whereArgs: const [reimbursementBuiltInKey],
+    );
+    final reimbursementCategoryIds =
+        categoryRows.map((row) => row['id']).whereType<int>().toSet();
+    final previousIds = creditBeforeUnlink.selectedCategoryIds;
+    if (!previousIds.any(reimbursementCategoryIds.contains)) return null;
+
+    final credit = _transactionFromMap(creditRow);
+    final currentIds = credit.selectedCategoryIds;
+    // Nothing was taken off, or the credit was split since, and a split
+    // can't hold the reimbursement category.
+    if (currentIds.any(reimbursementCategoryIds.contains) ||
+        credit.hasCategorySplit) {
+      return null;
+    }
+
+    final restoredIds = <int>[
+      for (final id in previousIds)
+        if (reimbursementCategoryIds.contains(id) || currentIds.contains(id))
+          id,
+      for (final id in currentIds)
+        if (!previousIds.contains(id)) id,
+    ];
+    final previousPrimary = creditBeforeUnlink.categoryId;
+    final restoredPrimary =
+        previousPrimary != null && restoredIds.contains(previousPrimary)
+            ? previousPrimary
+            : (credit.categoryId ?? restoredIds.first);
+    final encodedCategoryIds = jsonEncode(restoredIds);
+    await executor.update(
+      'transactions',
+      {
+        'categoryId': restoredPrimary,
+        'categoryIds': encodedCategoryIds,
+      },
+      where: 'reference = ?',
+      whereArgs: [credit.reference],
+    );
+
+    final syncRow = Map<String, dynamic>.from(creditRow)
+      ..['categoryId'] = restoredPrimary
+      ..['categoryIds'] = encodedCategoryIds
+      ..remove('sourceSubscriptionId');
+    return MapEntry(credit.reference, syncRow);
   }
 
   /// Deletes transactions matching [where]/[whereArgs] and, when Data Sync is

@@ -2494,13 +2494,19 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                       _buildLocationRow(),
                       if (_locationExpanded) _buildLocationPicker(),
 
-                      ReimbursementRelationshipsSection(
-                        transaction: _tx,
-                        provider: _provider,
-                        onTransactionUpdated: (updated) {
-                          if (!mounted) return;
-                          setState(() => _transaction = updated);
-                        },
+                      // Unlinked rows leave, and come back on Undo, smoothly.
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: ReimbursementRelationshipsSection(
+                          transaction: _tx,
+                          provider: _provider,
+                          onTransactionUpdated: (updated) {
+                            if (!mounted) return;
+                            setState(() => _transaction = updated);
+                          },
+                        ),
                       ),
 
                       const SizedBox(height: 20),

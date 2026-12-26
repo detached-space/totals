@@ -1290,6 +1290,13 @@ class AppLocalizations {
         "ይህ ሰውዬውን ከዚህ ብድር ወይም እዳ ያስወግዳል። ትራንዛክሽኑ ወደ “ሰው ያስፈልገዋል” ይመለሳል።",
     "Unlink": "አላቅቅ",
     "Could not unlink person": "ሰውዬውን ማላቀቅ አልተቻለም",
+    "Link removed": "ግንኙነቱ ተወግዷል",
+    "Could not remove the link": "ግንኙነቱን ማስወገድ አልተቻለም",
+    "Could not restore the link": "ግንኙነቱን መመለስ አልተቻለም",
+    "The reimbursement no longer exists.": "ካሳው ከእንግዲህ የለም።",
+    "The expense no longer exists.": "ወጪው ከእንግዲህ የለም።",
+    "Other links now use this amount, so this link cannot come back.":
+        "ይህን መጠን አሁን ሌሎች ግንኙነቶች ስለሚጠቀሙበት ይህ ግንኙነት ሊመለስ አይችልም።",
     "Mark as settled?": "እንደተከፈለ ምልክት ላድርግ?",
     "Use this when the money has been paid back. It will be removed from open balances.":
         "ገንዘቡ ተመልሶ ሲከፈል ይህን ይጠቀሙ። ከክፍት ቀሪ ሂሳቦች ይወገዳል።",
