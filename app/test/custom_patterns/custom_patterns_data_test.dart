@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:totals/constants/custom_patterns.dart';
-import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
@@ -76,6 +75,16 @@ void main() {
     expect(patterns.where((pattern) => pattern.bankId == 28), hasLength(1));
     expect(patterns.last.description, 'Custom: debited ETB {amount}');
     expect(patterns.last.refRequired, isFalse);
+
+    // Teaching what Totals reads by itself changes nothing, so the teach
+    // pages can ask for its own patterns alone.
+    await CustomSmsPatternRepository().insertPattern(_taughtPattern(bankId: 1));
+    final service = CustomPatternService.instance;
+    expect(await service.regexesForBank(1), hasLength(2));
+    expect(
+      await service.builtInRegexesForBank(1),
+      [r'debited\s+with\s+ETB\s*(?<amount>[\d,.]+)'],
+    );
   });
 
   test('a taught sender joins its bank, or adds a bank of its own', () async {
@@ -123,19 +132,7 @@ void main() {
     expect(stored.single['codes'], isNot(contains('8994')));
   });
 
-  test('recognizes catalog banks by sender name, and which way money went',
-      () {
-    final catalog = AllBanksFromAssets.getAllBanks();
-    expect(
-      CustomPatternService.strongGuessBank('SIINQEE', catalog)?.shortName,
-      'Siinqee',
-    );
-    expect(
-      CustomPatternService.strongGuessBank('SiinqeeBank', catalog)?.shortName,
-      'Siinqee',
-    );
-    expect(CustomPatternService.strongGuessBank('8994', catalog), isNull);
-
+  test('recognizes which way money went', () {
     expect(
       CustomPatternService.guessCredit(
         'Your account has been credited with ETB 50.00',

@@ -151,7 +151,7 @@ class SharedExpenseRepository {
       _sharedExpenseLog('getGroups local cache empty');
       return const [];
     } catch (error, stackTrace) {
-      _sharedExpenseLog('getGroups failed: $error');
+      _sharedExpenseLog('getGroups failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       rethrow;
     }
@@ -177,7 +177,9 @@ class SharedExpenseRepository {
           .where((group) => group.id.isNotEmpty)
           .toList(growable: false);
     } catch (error, stackTrace) {
-      _sharedExpenseLog('getGroups ignored invalid legacy cache: $error');
+      _sharedExpenseLog(
+        'getGroups ignored invalid legacy cache: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       return const [];
     }
@@ -199,7 +201,9 @@ class SharedExpenseRepository {
 
       return SharedExpenseGroup.fromJson(Map<String, dynamic>.from(decoded));
     } catch (error, stackTrace) {
-      _sharedExpenseLog('getGroups skipped invalid db row: $error');
+      _sharedExpenseLog(
+        'getGroups skipped invalid db row: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       return null;
     }
@@ -233,7 +237,7 @@ class SharedExpenseRepository {
   }) async {
     final identity = await _cryptoService.getOrCreateIdentity();
     final now = DateTime.now().millisecondsSinceEpoch;
-    _sharedExpenseLog('createGroup start name="$name"');
+    _sharedExpenseLog('createGroup start');
     try {
       final response = await _engineClient.createGroup();
       final groupKey = _cryptoService.randomBytes(32);
@@ -286,7 +290,7 @@ class SharedExpenseRepository {
       // to the server, never get a Copy invite, never reconcile via
       // refreshGroups — they just clutter the list as orphans. Better to
       // surface the error and let the user retry with connectivity.
-      _sharedExpenseLog('createGroup engine failed: $error');
+      _sharedExpenseLog('createGroup engine failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       rethrow;
     }
@@ -393,7 +397,7 @@ class SharedExpenseRepository {
     }
     unawaited(
       _engineClient.leaveGroup(group.id).catchError((error) {
-        _sharedExpenseLog('leaveGroup engine failed: $error');
+        _sharedExpenseLog('leaveGroup engine failed: ${error.runtimeType}');
       }),
     );
     await _deleteLocalGroup(group.id);
@@ -897,7 +901,9 @@ class SharedExpenseRepository {
       final identity = await _cryptoService.getOrCreateIdentity();
       myPublicKey = identity.publicKeyHex;
     } catch (error) {
-      _sharedExpenseLog('getGroups skipped display-name repair: $error');
+      _sharedExpenseLog(
+        'getGroups skipped display-name repair: ${error.runtimeType}',
+      );
     }
     var changed = false;
     final repaired = <SharedExpenseGroup>[];
@@ -1295,7 +1301,7 @@ class SharedExpenseRepository {
       } catch (error) {
         _sharedExpenseLog(
           'retryPendingExpensePayloads failed expense=${_logId(expenseId)} '
-          'group=${_logId(group.id)}: $error',
+          'group=${_logId(group.id)}: ${error.runtimeType}',
         );
       }
     }
@@ -1456,7 +1462,9 @@ class SharedExpenseRepository {
       );
       await _upsertGroup(updated);
     } catch (error) {
-      _sharedExpenseLog('createExpense submit failed (kept pending): $error');
+      _sharedExpenseLog(
+        'createExpense submit failed (kept pending): ${error.runtimeType}',
+      );
     }
     return updated;
   }
@@ -1597,7 +1605,7 @@ class SharedExpenseRepository {
       );
       await _upsertGroup(updated);
     } catch (error) {
-      _sharedExpenseLog('updateExpense submit failed: $error');
+      _sharedExpenseLog('updateExpense submit failed: ${error.runtimeType}');
     }
     return updated;
   }
@@ -1664,7 +1672,7 @@ class SharedExpenseRepository {
       );
       await _upsertGroup(updated);
     } catch (error) {
-      _sharedExpenseLog('deleteExpense submit failed: $error');
+      _sharedExpenseLog('deleteExpense submit failed: ${error.runtimeType}');
     }
     return updated;
   }
@@ -3266,7 +3274,7 @@ class SharedExpenseRepository {
       } catch (error) {
         _sharedExpenseLog(
           '_broadcastSnapshotRequest failed recipient='
-          '${_logId(member.devicePublicKey)} error=$error',
+          '${_logId(member.devicePublicKey)} error=${error.runtimeType}',
         );
       }
     }
@@ -3568,7 +3576,7 @@ class SharedExpenseRepository {
           kind: 'group_meta',
         );
       } catch (e) {
-        _sharedExpenseLog('group_meta send failed: $e');
+        _sharedExpenseLog('group_meta send failed: ${e.runtimeType}');
         allOk = false;
       }
     }
@@ -3594,7 +3602,7 @@ class SharedExpenseRepository {
           kind: 'member_meta',
         );
       } catch (e) {
-        _sharedExpenseLog('member_meta send failed: $e');
+        _sharedExpenseLog('member_meta send failed: ${e.runtimeType}');
         allOk = false;
       }
     }
@@ -3636,7 +3644,9 @@ class SharedExpenseRepository {
         kind: 'member_meta',
       );
     } catch (e) {
-      _sharedExpenseLog('_emitMemberMeta failed: $e — flagging for retry');
+      _sharedExpenseLog(
+        '_emitMemberMeta failed: ${e.runtimeType} — flagging for retry',
+      );
       final latest = await _groupById(group.id);
       if (latest != null) {
         await _upsertGroup(latest.copyWith(pendingMetaBroadcast: true));
@@ -3695,7 +3705,9 @@ class SharedExpenseRepository {
         kind: 'member_approved',
       );
     } catch (error) {
-      _sharedExpenseLog('_broadcastMemberApproved failed error=$error');
+      _sharedExpenseLog(
+        '_broadcastMemberApproved failed error=${error.runtimeType}',
+      );
     }
   }
 
@@ -3734,7 +3746,9 @@ class SharedExpenseRepository {
         kind: 'member_left',
       );
     } catch (error) {
-      _sharedExpenseLog('_broadcastMemberLeft failed error=$error');
+      _sharedExpenseLog(
+        '_broadcastMemberLeft failed error=${error.runtimeType}',
+      );
     }
   }
 
@@ -3761,7 +3775,8 @@ class SharedExpenseRepository {
         );
       } catch (error) {
         _sharedExpenseLog(
-          '_broadcastJoinCancel failed recipient=${_logId(member.devicePublicKey)} error=$error',
+          '_broadcastJoinCancel failed recipient=${_logId(member.devicePublicKey)} error='
+          '${error.runtimeType}',
         );
       }
     }
@@ -3800,7 +3815,8 @@ class SharedExpenseRepository {
         );
       } catch (error) {
         _sharedExpenseLog(
-          '_broadcastJoinRequest failed recipient=${_logId(member.devicePublicKey)} error=$error',
+          '_broadcastJoinRequest failed recipient=${_logId(member.devicePublicKey)} error='
+          '${error.runtimeType}',
         );
       }
     }
@@ -3873,7 +3889,8 @@ class SharedExpenseRepository {
       return await _secureStorage.read(key: key);
     } catch (error) {
       _sharedExpenseLog(
-        '_readGroupKey failed group=${_logId(groupId)} error=$error',
+        '_readGroupKey failed group=${_logId(groupId)} error='
+        '${error.runtimeType}',
       );
       return null;
     }

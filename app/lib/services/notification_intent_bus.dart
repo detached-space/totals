@@ -47,6 +47,19 @@ class OpenSharedExpensesIntent extends NotificationIntent {
   });
 }
 
+/// Opens the list of payment messages Totals couldn't read.
+class OpenUnreadPaymentsIntent extends NotificationIntent {
+  const OpenUnreadPaymentsIntent();
+}
+
+/// Opens a bank's accounts and payments on Money, over whatever is open:
+/// "See your payments" after teaching a bank.
+class OpenBankPaymentsIntent extends NotificationIntent {
+  final int bankId;
+
+  const OpenBankPaymentsIntent(this.bankId);
+}
+
 class OpenAccountReparseResultIntent extends NotificationIntent {
   final String resultId;
 

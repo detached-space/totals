@@ -132,7 +132,10 @@ class BudgetAlertService {
         await sendBudgetAlertNotification(alert);
       }
     } catch (e) {
-      print('debug: Failed to check budget alert for budget ${budget.id}: $e');
+      print(
+        'debug: Failed to check budget alert for budget ${budget.id}: '
+        '${e.runtimeType}',
+      );
     }
   }
 
@@ -144,7 +147,10 @@ class BudgetAlertService {
         await checkAndNotifyBudgetAlert(budget);
       }
     } catch (e) {
-      print('debug: Failed to check budget alerts for category $categoryId: $e');
+      print(
+        'debug: Failed to check budget alerts for category $categoryId: '
+        '${e.runtimeType}',
+      );
     }
   }
 }

@@ -20,4 +20,9 @@ class IgnoredSmsKindRepository {
     final db = await DatabaseHelper.instance.database;
     await db.delete(table, where: 'id = ?', whereArgs: <Object?>[id]);
   }
+
+  Future<void> clearAll() async {
+    final db = await DatabaseHelper.instance.database;
+    await db.delete(table);
+  }
 }

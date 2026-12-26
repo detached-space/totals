@@ -67,7 +67,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         });
       }
     } catch (e) {
-      print("debug: Error loading banks: $e");
+      print("debug: Error loading banks: ${e.runtimeType}");
     }
   }
 
@@ -487,7 +487,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           return transactionDateStart.compareTo(startDateNormalized) >= 0 &&
               transactionDateStart.compareTo(endDateNormalized) <= 0;
         } catch (e) {
-          print("debug: Error parsing transaction date: ${t.time}, error: $e");
+          print("debug: Error parsing a transaction date: ${e.runtimeType}");
           return false;
         }
       }).toList();

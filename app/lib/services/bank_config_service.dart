@@ -220,7 +220,7 @@ class BankConfigService {
         await CustomSmsPatternRepository().getBanks(),
       );
     } catch (e) {
-      print("debug: Error loading custom banks: $e");
+      print("debug: Error loading custom banks: ${e.runtimeType}");
       merged = banks;
     }
     _knownBanks = {for (final bank in merged) bank.id: bank};
@@ -315,7 +315,7 @@ class BankConfigService {
         print("debug: Loaded ${banks.length} banks from database");
         return banks;
       } catch (e) {
-        print("debug: Error parsing stored banks: $e");
+        print("debug: Error parsing stored banks: ${e.runtimeType}");
         // Fall through to fetch from remote
       }
     }

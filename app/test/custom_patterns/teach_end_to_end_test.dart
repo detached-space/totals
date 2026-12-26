@@ -632,4 +632,85 @@ void main() {
     expect(transaction.ownerAccountNumber, '5107123456011');
     expect((await _onlyAccount(4)).balance, 2654.89);
   });
+
+  test('taught as money in, "Cash Deposit" never saves a "Bill Payment"',
+      () async {
+    String message(String kind, String amount, String balance) =>
+        'Dear Customer, your $kind of ETB $amount was successful on '
+        '28/10/2026. Your balance is ETB $balance.';
+    final taught = message('Cash Deposit', '500.00', '9,000.15');
+    final others = [
+      message('Bill Payment', '120.00', '8,880.15'),
+      message('Transfer', '80.00', '8,800.15'),
+      message('Cash Deposit', '200.00', '9,000.10'),
+      message('Bill Payment', '45.00', '8,955.10'),
+    ];
+    final tokens = SmsTokenizer.tokenize(taught);
+    SmsTokenRange word(String text) {
+      final index = tokens.indexWhere((token) => token.text == text);
+      return SmsTokenRange(index, index);
+    }
+
+    final coop = await seedListedBank();
+    await CustomPatternService.instance.savePattern(
+      source: TeachSource(
+        key: 'bank:$listedBankId',
+        bank: coop,
+        address: 'COOPayEBIRR',
+        messages: [
+          for (final body in [taught, ...others])
+            InboxSms(address: 'COOPayEBIRR', body: body),
+        ],
+        transactionLikeCount: 5,
+        patternCount: 0,
+      ),
+      bank: coop,
+      result: SmsTemplateBuilder.build(
+        tokens: tokens,
+        fields: {
+          SmsTemplateField.amount: word('500.00'),
+          SmsTemplateField.balance: word('9,000.15'),
+        },
+        isCredit: true,
+        others: others,
+      ),
+      isCredit: true,
+      exampleBody: taught,
+    );
+    await AccountRepository().saveAccount(
+      Account(
+        accountNumber: '1000123455157',
+        bank: listedBankId,
+        balance: 50,
+        accountHolderName: 'Abebe Kebede',
+      ),
+    );
+
+    final income = await SmsService.processMessage(
+      message('Cash Deposit', '75.50', '9,075.65'),
+      'COOPayEBIRR',
+      messageDate: DateTime(2026, 10, 29, 9, 30),
+      allowRemoteBankFetch: false,
+      skipAutoCategorization: true,
+    );
+    expect(income?.type, 'CREDIT');
+    expect(income?.amount, 75.5);
+
+    // Money out isn't saved as money in. It shows up as not read.
+    final payment = message('Bill Payment', '750.00', '8,325.65');
+    expect(
+      await SmsService.processMessage(
+        payment,
+        'COOPayEBIRR',
+        messageDate: DateTime(2026, 10, 29, 9, 40),
+        allowRemoteBankFetch: false,
+        skipAutoCategorization: true,
+      ),
+      isNull,
+    );
+    expect(
+      [for (final sms in await FailedParseRepository().getAll()) sms.body],
+      [payment],
+    );
+  });
 }

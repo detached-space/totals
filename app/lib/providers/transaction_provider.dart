@@ -13,11 +13,13 @@ import 'package:totals/models/transaction_category_split.dart';
 import 'package:totals/models/summary_models.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/category_repository.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:totals/repositories/loan_debt_repository.dart';
 import 'package:totals/repositories/reimbursement_repository.dart';
 import 'package:totals/repositories/shared_expense_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/services/account_ownership_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/budget_alert_service.dart';
 import 'package:totals/services/auto_categorization_service.dart';
@@ -34,6 +36,7 @@ import 'package:totals/utils/category_filter_utils.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
 import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
+import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/text_utils.dart';
 import 'package:totals/utils/transaction_amounts.dart';
 import 'package:totals/utils/transaction_summary_filter.dart';
@@ -317,7 +320,9 @@ class TransactionProvider with ChangeNotifier {
       _sharedExpenseLinkedRefs = await _sharedExpenseRepo.getAllLinkedTxRefs();
     } catch (error) {
       if (kDebugMode) {
-        debugPrint('debug: Could not refresh shared expense links: $error');
+        debugPrint(
+          'debug: Could not refresh shared expense links: ${error.runtimeType}',
+        );
       }
     } finally {
       notifyListeners();
@@ -831,9 +836,7 @@ class TransactionProvider with ChangeNotifier {
     try {
       _accounts = await _accountRepo.getAccounts();
       // print all the accounts
-      debugPrint(
-        "debug: Accounts: ${_accounts.map((a) => a.balance).join(', ')}",
-      );
+      debugPrint("debug: Accounts: ${_accounts.length}");
 
       await _categoryRepo.ensureSeeded();
       _categories = await _categoryRepo.getCategories();
@@ -850,7 +853,9 @@ class TransactionProvider with ChangeNotifier {
             await _sharedExpenseRepo.getAllLinkedTxRefs();
       } catch (error) {
         if (kDebugMode) {
-          debugPrint('debug: Could not load shared expense links: $error');
+          debugPrint(
+            'debug: Could not load shared expense links: ${error.runtimeType}',
+          );
         }
         _sharedExpenseLinkedRefs = {};
       }
@@ -877,7 +882,7 @@ class TransactionProvider with ChangeNotifier {
       _recomputeRedesignHomeMetrics(_allTransactions);
       _dataVersion += 1;
     } catch (e) {
-      debugPrint("debug: Error loading data: $e");
+      debugPrint("debug: Error loading data: ${e.runtimeType}");
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -894,7 +899,9 @@ class TransactionProvider with ChangeNotifier {
       );
     } catch (error) {
       if (kDebugMode) {
-        debugPrint('debug: Could not load loan/debt person labels: $error');
+        debugPrint(
+          'debug: Could not load loan/debt person labels: ${error.runtimeType}',
+        );
       }
       _loanDebtPersonByReference = {};
     }
@@ -939,7 +946,9 @@ class TransactionProvider with ChangeNotifier {
       });
     } catch (error) {
       if (kDebugMode) {
-        debugPrint('debug: Could not load reimbursements: $error');
+        debugPrint(
+          'debug: Could not load reimbursements: ${error.runtimeType}',
+        );
       }
       _reimbursementAllocations = const [];
       _reimbursementsByCreditReference = const {};
@@ -1046,7 +1055,6 @@ class TransactionProvider with ChangeNotifier {
 
     // Calculate Account Summaries
     _accountSummaries = _accounts.map((account) {
-      final bankAccounts = groupedAccounts[account.bank] ?? const <Account>[];
       final bank = banksById[account.bank];
       final accountTransactions = validTransactions.where((transaction) {
         if (transaction.bankId != account.bank) return false;
@@ -1098,11 +1106,9 @@ class TransactionProvider with ChangeNotifier {
           : reconcileAccountTransactions(accountTransactions);
 
       final isCashAccount = account.bank == CashConstants.bankId;
-      final bankAccountCount = bankAccounts.length;
       final accountBalance = resolveDisplayedAccountBalance(
         account: account,
         accountTransactions: accountTransactions,
-        bankAccountCount: bankAccountCount,
         cashBalanceDelta: cashBalance,
         isCashAccount: isCashAccount,
       );
@@ -1336,7 +1342,7 @@ class TransactionProvider with ChangeNotifier {
         if (!dateMatch) return false;
       } catch (e) {
         debugPrint(
-          "debug: Error parsing transaction date: ${t.time}, error: $e",
+          "debug: Error parsing a transaction date: ${e.runtimeType}",
         );
         return false;
       }
@@ -1995,7 +2001,8 @@ class TransactionProvider with ChangeNotifier {
         await _budgetAlertService.checkAndNotifyBudgetAlerts();
       } catch (e) {
         debugPrint(
-          "debug: Error checking budget alerts after transaction: $e",
+          "debug: Error checking budget alerts after transaction: "
+          "${e.runtimeType}",
         );
       }
     }
@@ -2116,6 +2123,28 @@ class TransactionProvider with ChangeNotifier {
     return updates.length;
   }
 
+  /// [transaction] as it is saved now, for an edit that writes all of it back.
+  /// The page it's shown on can be older than the bank's second SMS about it,
+  /// which brought the name or the balance.
+  ///
+  /// It can also be older than right answers on Teach a bank, and those can
+  /// have found that this is the second SMS about another payment. Then the
+  /// edit is for that one. Writing this one back would count it twice.
+  Future<Transaction> _asSaved(Transaction transaction) async {
+    final saved = await _transactionRepo
+        .getTransactionByReference(transaction.reference);
+    if (saved != null) return saved;
+    if (transaction.sourceType != SmsTransactionSource.smsType) {
+      return transaction;
+    }
+    final other = await JoinedSmsRepository().joinedTo(transaction);
+    final stays = other == null
+        ? null
+        : await _transactionRepo.getTransactionByReference(other);
+    if (stays == null) throw StateError('This payment is gone');
+    return stays;
+  }
+
   Future<Transaction> updateCategoriesForTransaction(
     Transaction transaction, {
     required List<int> categoryIds,
@@ -2128,6 +2157,7 @@ class TransactionProvider with ChangeNotifier {
       });
     }
 
+    transaction = await _asSaved(transaction);
     final hadReimbursementCategory =
         hasReimbursementCategory(transaction.selectedCategoryIds);
     final normalizedCategoryIds = <int>[];
@@ -2204,7 +2234,7 @@ class TransactionProvider with ChangeNotifier {
         if (kDebugMode) {
           debugPrint(
             'debug: Could not remove reimbursement links after '
-            'category change: $error',
+            'category change: ${error.runtimeType}',
           );
         }
       }
@@ -2234,6 +2264,7 @@ class TransactionProvider with ChangeNotifier {
       throw ArgumentError('Only debit or credit transactions can be split.');
     }
 
+    transaction = await _asSaved(transaction);
     final updated = transaction.copyWith(categorySplits: categorySplits);
     if (!updated.hasCategorySplit) {
       throw ArgumentError(
@@ -2290,7 +2321,8 @@ class TransactionProvider with ChangeNotifier {
       } catch (error) {
         if (kDebugMode) {
           debugPrint(
-            'debug: Could not remove reimbursement links after splitting: $error',
+            'debug: Could not remove reimbursement links after splitting: '
+            '${error.runtimeType}',
           );
         }
       }
@@ -2311,6 +2343,7 @@ class TransactionProvider with ChangeNotifier {
     String? note,
   ) async {
     final normalizedNote = note?.trim();
+    transaction = await _asSaved(transaction);
     final updated = normalizedNote == null || normalizedNote.isEmpty
         ? transaction.copyWith(clearNote: true)
         : transaction.copyWith(note: normalizedNote);
@@ -2362,7 +2395,9 @@ class TransactionProvider with ChangeNotifier {
         await _budgetAlertService.checkAndNotifyBudgetAlerts();
       }
     } catch (e) {
-      debugPrint("debug: Error refreshing after changing a date: $e");
+      debugPrint(
+        "debug: Error refreshing after changing a date: ${e.runtimeType}",
+      );
     }
     return updated;
   }
@@ -2387,8 +2422,21 @@ class TransactionProvider with ChangeNotifier {
     if (!changed) {
       throw StateError('Transaction could not be assigned to that account');
     }
+    await _storeBalancesAfterMove(<Transaction>[transaction]);
     await loadData();
     return updated;
+  }
+
+  /// Payments that went to another account take their balance along. [moved]
+  /// are the payments as they were before.
+  Future<void> _storeBalancesAfterMove(Iterable<Transaction> moved) async {
+    for (final bankId in {for (final payment in moved) payment.bankId}) {
+      if (bankId == null) continue;
+      await AccountOwnershipService.instance.refreshStoredBalances(
+        bankId: bankId,
+        before: moved,
+      );
+    }
   }
 
   Future<int> updateAccountForTransactions(
@@ -2399,7 +2447,8 @@ class TransactionProvider with ChangeNotifier {
     if (normalizedOwner.isEmpty) {
       throw ArgumentError('Account number cannot be empty');
     }
-    final updates = transactions
+    final moved = transactions.toList(growable: false);
+    final updates = moved
         .map(
           (transaction) => TransactionOwnershipUpdate(
             reference: transaction.reference,
@@ -2411,7 +2460,10 @@ class TransactionProvider with ChangeNotifier {
     if (updates.isEmpty) return 0;
 
     final changed = await _transactionRepo.updateTransactionOwnerships(updates);
-    if (changed > 0) await loadData();
+    if (changed > 0) {
+      await _storeBalancesAfterMove(moved);
+      await loadData();
+    }
     return changed;
   }
 
@@ -2424,6 +2476,7 @@ class TransactionProvider with ChangeNotifier {
         normalizedCounterparty == null || normalizedCounterparty.isEmpty
             ? null
             : normalizedCounterparty;
+    transaction = await _asSaved(transaction);
     final updated = Transaction(
       amount: transaction.amount,
       reference: transaction.reference,
@@ -2498,7 +2551,9 @@ class TransactionProvider with ChangeNotifier {
         await WidgetService.refreshExpenseWidget();
       }
     } catch (e) {
-      debugPrint("debug: Error recomputing state after categorizing: $e");
+      debugPrint(
+        "debug: Error recomputing state after categorizing: ${e.runtimeType}",
+      );
     }
 
     if (transactionType == 'DEBIT') {
@@ -2508,7 +2563,8 @@ class TransactionProvider with ChangeNotifier {
               .checkAndNotifyBudgetAlertsForCategory(categoryId);
         } catch (e) {
           debugPrint(
-            "debug: Error checking budget alerts after categorizing: $e",
+            "debug: Error checking budget alerts after categorizing: "
+            "${e.runtimeType}",
           );
         }
       }
@@ -2517,7 +2573,10 @@ class TransactionProvider with ChangeNotifier {
 
   Future<void> deleteTransactionsByReferences(
       Iterable<String> references) async {
-    await _transactionRepo.deleteTransactionsByReferences(references);
+    await _transactionRepo.deleteTransactionsByReferences(
+      references,
+      remember: true,
+    );
     await loadData();
     await WidgetService.refreshWidget();
   }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/transaction.dart';
+import 'package:totals/repositories/left_out_sms_repository.dart';
 import 'package:totals/repositories/profile_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/auto_categorization_service.dart';
@@ -48,9 +49,10 @@ class TransactionRepository {
     );
   }
 
-  Future<List<Transaction>> getTransactions() async {
+  /// Of the active profile, unless [profileId] is another one.
+  Future<List<Transaction>> getTransactions({int? profileId}) async {
     final db = await DatabaseHelper.instance.database;
-    final activeProfileId = await _getActiveProfileId();
+    final activeProfileId = profileId ?? await _getActiveProfileId();
 
     final List<Map<String, dynamic>> maps = activeProfileId != null
         ? await db.query(
@@ -151,12 +153,7 @@ class TransactionRepository {
           categoryId: selection.primaryCategoryId,
           categoryIds: selection.categoryIds,
         );
-        print(
-            "debug: Auto-categorized transaction ${transaction.reference} with categoryIds ${selection.categoryIds.join(',')}");
       }
-    } else if (skipAutoCategorization) {
-      print(
-          "debug: Skipping auto-categorization for transaction ${transaction.reference}, categoryId: ${transaction.categoryId}");
     }
 
     // Parse and extract date components for faster queries
@@ -205,9 +202,6 @@ class TransactionRepository {
       'week': week,
     };
 
-    print(
-        "debug: Saving transaction ${transactionToSave.reference} with categoryId: ${dataToSave['categoryId']}");
-
     // Add profileId to dataToSave
     dataToSave['profileId'] = profileId;
 
@@ -216,9 +210,6 @@ class TransactionRepository {
       dataToSave,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-
-    print(
-        "debug: Transaction ${transactionToSave.reference} saved successfully");
 
     await SyncEnqueuer.instance.onEntityWritten(
       entity: SyncEntity.transactions,
@@ -860,8 +851,13 @@ class TransactionRepository {
     );
   }
 
+  /// With [remember], no import brings these payments in again: the SMS they
+  /// came from are remembered. That is for what the user deletes, not for an
+  /// account that goes with all it has.
   Future<void> deleteTransactionsByReferences(
-      Iterable<String> references) async {
+    Iterable<String> references, {
+    bool remember = false,
+  }) async {
     final refs = references
         .map((reference) => reference.trim())
         .where((reference) => reference.isNotEmpty)
@@ -871,7 +867,11 @@ class TransactionRepository {
     final refList = refs.toList(growable: false);
     final db = await DatabaseHelper.instance.database;
     final categorySyncRecords =
-        await _deleteReferencesWithReimbursementCleanup(db, refList);
+        await _deleteReferencesWithReimbursementCleanup(
+      db,
+      refList,
+      remember: remember,
+    );
     await _enqueueTransactionDeletionChanges(
       deletedReferences: refList,
       categorySyncRecords: categorySyncRecords,
@@ -979,9 +979,13 @@ class TransactionRepository {
   Future<List<MapEntry<String, Map<String, dynamic>>>>
       _deleteReferencesWithReimbursementCleanup(
     Database db,
-    List<String> references,
-  ) {
+    List<String> references, {
+    required bool remember,
+  }) {
     return db.transaction((txn) async {
+      if (remember) {
+        await LeftOutSmsRepository().rememberDeleted(txn, references);
+      }
       final affectedReimbursements =
           await _findReimbursementsLinkedToExpenses(txn, references);
       for (var start = 0;

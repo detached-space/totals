@@ -31,14 +31,6 @@ class SmsConfigService {
     }
   }
 
-  void debugSms(String smsText) {
-    // Show invisible characters
-    // print("Raw SMS (escaped): ${jsonEncode(smsText)}");
-
-    // // Optionally show code units for each character
-    // print("Code units: ${smsText.codeUnits}");
-  }
-
   String cleanSmsText(String text) {
     try {
       // String jsonString = jsonEncode(text);
@@ -48,7 +40,7 @@ class SmsConfigService {
       // cleaned = cleaned.replaceAll(RegExp(r'\.\s*([A-Z])'), ' \$1');
       return text.trim();
     } catch (e) {
-      print("debug: JSON sanitization failed: $e");
+      print("debug: JSON sanitization failed: ${e.runtimeType}");
       return text;
     }
   }
@@ -70,7 +62,7 @@ class SmsConfigService {
           .map((pattern) => pattern.toSmsPattern())
           .toList(growable: false);
     } catch (e) {
-      print("debug: Error loading custom patterns: $e");
+      print("debug: Error loading custom patterns: ${e.runtimeType}");
       return const <SmsPattern>[];
     }
   }
@@ -104,7 +96,7 @@ class SmsConfigService {
         print("debug: Loaded ${patterns.length} patterns from database");
         return patterns;
       } catch (e) {
-        print("debug: Error parsing stored patterns: $e");
+        print("debug: Error parsing stored patterns: ${e.runtimeType}");
         // Fall through to fetch from remote
       }
     }

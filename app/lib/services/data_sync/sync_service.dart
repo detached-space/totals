@@ -223,7 +223,7 @@ class SyncService {
       } while (_drainRequested);
       await _repo.purgeSent();
     } catch (error, stack) {
-      _log('drain error: $error');
+      _log('drain error: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stack);
     } finally {
       _draining = false;

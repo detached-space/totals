@@ -58,7 +58,9 @@ class TransactionLinkUtils {
 
     for (final key in const ['id', 'reference', 'trx']) {
       final value = uri.queryParameters[key]?.trim();
-      if (value != null && RegExp(r'^[A-Za-z0-9@.\-]+$').hasMatch(value)) {
+      if (value != null &&
+          RegExp(r'^[A-Za-z0-9@.\-]+$').hasMatch(value) &&
+          !isAppId(value)) {
         return value;
       }
     }
@@ -71,6 +73,12 @@ class TransactionLinkUtils {
     }
     return null;
   }
+
+  /// Whether [value] is no transaction number but the name of an app, like
+  /// "et.lakeside.mobile" in a link to a store. It's the same in every message,
+  /// so with that as its reference only the first payment could be saved.
+  static bool isAppId(String value) =>
+      RegExp(r'^[a-z]+(?:[._-]\w+)*$').hasMatch(value);
 
   static String? inferTransactionLink({
     required int? bankId,

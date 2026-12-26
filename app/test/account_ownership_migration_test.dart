@@ -8,7 +8,7 @@ void main() {
   test('completed ownership migration is skipped on later launches', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'active_profile_id': 42,
-      AccountOwnershipService.migrationVersionPreferenceKey(42): 1,
+      AccountOwnershipService.migrationVersionPreferenceKey(42): 2,
     });
 
     final didRun = await AccountOwnershipService.instance.runPendingMigration();

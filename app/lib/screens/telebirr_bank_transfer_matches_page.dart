@@ -46,7 +46,7 @@ class _TelebirrBankTransferMatchesPageState
         _matches = matches;
       });
     } catch (e) {
-      print("debug: Error loading telebirr matches: $e");
+      print("debug: Error loading telebirr matches: ${e.runtimeType}");
     } finally {
       if (!mounted) return;
       setState(() {

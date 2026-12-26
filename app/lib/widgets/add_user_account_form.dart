@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:totals/components/custom_inputfield.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/user_account.dart';
@@ -7,6 +8,7 @@ import 'package:totals/repositories/user_account_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/fallback_sms_parser.dart';
 import 'package:totals/services/sms_config_service.dart';
+import 'package:totals/utils/account_number.dart';
 import 'package:totals/widgets/inline_bank_selector.dart';
 import 'package:totals/l10n/app_localizations.dart';
 
@@ -67,6 +69,8 @@ class _AddUserAccountFormState extends State<AddUserAccountForm> {
   }
 
   String _bankDedupeKey(Bank bank) {
+    // One the user named is a bank of its own, whatever it is called.
+    if (CustomPatternConstants.isCustomBankId(bank.id)) return 'own:${bank.id}';
     final short = _normalizeBankToken(bank.shortName);
     final name = _normalizeBankToken(bank.name);
     if (short.contains('mpesa') || name.contains('mpesa')) {
@@ -382,6 +386,12 @@ class _AddUserAccountFormState extends State<AddUserAccountForm> {
                           }
                           if (value.trim().isEmpty) {
                             return context.l10nTextRead('Enter account number');
+                          }
+                          // It's kept here to be copied.
+                          if (hasHiddenDigits(value)) {
+                            return context.l10nTextRead(
+                              'Type all the digits, also the hidden ones.',
+                            );
                           }
                           return null;
                         },

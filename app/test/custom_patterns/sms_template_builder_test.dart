@@ -452,6 +452,42 @@ void main() {
       );
     });
 
+    test('names the part it could not follow', () {
+      Object? failure(String body, Map<SmsTemplateField, SmsTokenRange> fields) {
+        try {
+          SmsTemplateBuilder.build(
+            tokens: SmsTokenizer.tokenize(body),
+            fields: fields,
+            isCredit: false,
+          );
+          return null;
+        } on SmsTemplateException catch (error) {
+          return error.field;
+        }
+      }
+
+      const body = 'Paid ETB 20.00 to HANA on SHIP on 27/10/2026';
+      final tokens = SmsTokenizer.tokenize(body);
+      final amount = _single(tokens, '20.00');
+      // The name can't have the word in it that comes after it.
+      expect(
+        failure(body, {
+          SmsTemplateField.amount: amount,
+          SmsTemplateField.counterparty: _span(tokens, 'HANA', 'SHIP'),
+        }),
+        SmsTemplateField.counterparty,
+      );
+      expect(
+        failure(body, {
+          SmsTemplateField.amount: amount,
+          SmsTemplateField.fee: _single(tokens, 'HANA'),
+        }),
+        SmsTemplateField.fee,
+      );
+      expect(failure(body, const {}), SmsTemplateField.amount);
+      expect(failure(body, {SmsTemplateField.amount: amount}), isNull);
+    });
+
     test('reads fees, VAT and other charges, and counts them as fees',
         () async {
       final tokens = SmsTokenizer.tokenize(_cbeFeesExample.trim());

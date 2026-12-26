@@ -86,7 +86,7 @@ void main() {
     final hidden = find.text('1 type of message is hidden as not a payment');
     await _settle(tester, shown: hidden);
     expect(hidden, findsOneWidget, reason: 'On screen: ${_onScreen(tester)}');
-    expect(find.text('No failed parsings'), findsOneWidget);
+    expect(find.text('No payments are waiting here.'), findsOneWidget);
 
     // Review opens what the user taught, where it's listed under its bank.
     await tester.tap(find.text('Review'));
@@ -95,7 +95,8 @@ void main() {
     expect(section, findsOneWidget, reason: 'On screen: ${_onScreen(tester)}');
     expect(find.text('Cooperative Bank of Oromia'), findsOneWidget);
     expect(
-      find.textContaining('your loan payment of ETB # is due'),
+      // The message as it came, with its numbers.
+      find.textContaining('your loan payment of ETB 1,250.40 is due'),
       findsOneWidget,
     );
 
@@ -112,6 +113,6 @@ void main() {
     await tester.pageBack();
     await _settle(tester, gone: hidden);
     expect(hidden, findsNothing, reason: 'On screen: ${_onScreen(tester)}');
-    expect(find.text('No failed parsings'), findsOneWidget);
+    expect(find.text('No payments are waiting here.'), findsOneWidget);
   });
 }

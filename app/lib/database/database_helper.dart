@@ -50,7 +50,7 @@ class DatabaseHelper {
     final db = await _databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 40,
+        version: 41,
         onCreate: _createDB,
         onUpgrade: _upgradeDB,
       ),
@@ -60,7 +60,7 @@ class DatabaseHelper {
     // the post-open path read-only and fail with a useful invariant name if a
     // database was produced by an unknown or interrupted build.
     try {
-      await _validateV40Schema(db);
+      await _validateV41Schema(db);
     } catch (_) {
       await db.close();
       rethrow;
@@ -341,10 +341,12 @@ class DatabaseHelper {
     await _ensureLoanDebtSchema(db);
     await _ensureReimbursementSchema(db);
     await _ensureTransactionSourceSmsSchema(db);
+    await _ensureLeftOutSmsSchema(db);
     await _ensureTransactionLocationSchema(db);
     await _ensureSavedLocationSchema(db);
     await _ensureCustomSmsPatternSchema(db);
     await _ensureIgnoredSmsKindSchema(db);
+    await _ensureJoinedSmsSchema(db);
 
     await _seedBuiltInCategories(db);
     await _ensureSyncSchema(db);
@@ -393,6 +395,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -431,6 +436,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -466,6 +474,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -498,6 +509,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -527,6 +541,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -553,6 +570,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -576,6 +596,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -596,6 +619,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -613,6 +639,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -627,6 +656,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -638,6 +670,9 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
@@ -646,11 +681,22 @@ class DatabaseHelper {
       if (newVersion >= 40) {
         await _migrateV39ToV40(db);
       }
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
       return;
     }
 
     if (oldVersion < 40) {
       await _migrateV39ToV40(db);
+      if (newVersion >= 41) {
+        await _migrateV40ToV41(db);
+      }
+      return;
+    }
+
+    if (oldVersion < 41) {
+      await _migrateV40ToV41(db);
       return;
     }
 
@@ -753,7 +799,7 @@ class DatabaseHelper {
               );
             } catch (e) {
               print(
-                "debug: Error parsing date for transaction ${tx['id']}: $e",
+                "debug: Error parsing a transaction date: ${e.runtimeType}",
               );
             }
           }
@@ -1338,6 +1384,18 @@ class DatabaseHelper {
       () => _ensureIgnoredSmsKindSchema(db),
     );
     await _runV28Stage('v40 final validation', () => _validateV40Schema(db));
+  }
+
+  Future<void> _migrateV40ToV41(Database db) async {
+    await _runV28Stage(
+      'v41 left out sms',
+      () => _ensureLeftOutSmsSchema(db),
+    );
+    await _runV28Stage(
+      'v41 joined sms',
+      () => _ensureJoinedSmsSchema(db),
+    );
+    await _runV28Stage('v41 final validation', () => _validateV41Schema(db));
   }
 
   Future<void> _runV28Stage(
@@ -2513,6 +2571,73 @@ class DatabaseHelper {
     }
   }
 
+  Future<void> _validateV41Schema(Database db) async {
+    await _validateV40Schema(db);
+    await _validateLeftOutSmsSchema(db);
+    await _validateJoinedSmsSchema(db);
+  }
+
+  Future<void> _validateLeftOutSmsSchema(Database db) async {
+    const table = 'left_out_sms';
+    const required = <String>{
+      'id',
+      'profileId',
+      'bankId',
+      'accountNumber',
+      'fingerprint',
+      'messageId',
+      'textKey',
+      'receivedAt',
+      'typedReference',
+    };
+    if (!await _v28TableExists(db, table)) {
+      throw StateError('v41 invariant missing table $table');
+    }
+    final missing = required.difference(await _v28Columns(db, table));
+    if (missing.isNotEmpty) {
+      throw StateError('v41 invariant $table missing ${missing.join(', ')}');
+    }
+    final triggers = await db.rawQuery('''
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'trigger' AND name LIKE 'trg_left_out_sms_%'
+    ''');
+    if (triggers.length != 3) {
+      throw StateError('v41 left out SMS triggers are missing');
+    }
+  }
+
+  Future<void> _validateJoinedSmsSchema(Database db) async {
+    const table = 'joined_sms';
+    const required = <String>{
+      'id',
+      'bankId',
+      'fingerprint',
+      'textKey',
+      'messageId',
+      'receivedAt',
+      'transactionReference',
+      'paymentFingerprint',
+      'number',
+    };
+    if (!await _v28TableExists(db, table)) {
+      throw StateError('v41 invariant missing table $table');
+    }
+    final missing = required.difference(await _v28Columns(db, table));
+    if (missing.isNotEmpty) {
+      throw StateError('v41 invariant $table missing ${missing.join(', ')}');
+    }
+    final triggers = await db.rawQuery('''
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'trigger'
+        AND name = 'trg_joined_sms_last_account_delete'
+    ''');
+    if (triggers.isEmpty) {
+      throw StateError('v41 joined SMS trigger is missing');
+    }
+  }
+
   /// Patterns and banks users teach the app. Kept out of `sms_patterns` and
   /// `banks`, which remote refreshes replace wholesale.
   Future<void> _ensureCustomSmsPatternSchema(Database db) async {
@@ -2565,6 +2690,51 @@ class DatabaseHelper {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS idx_ignored_sms_kinds_scope
       ON ignored_sms_kinds(scope)
+    ''');
+  }
+
+  /// Second messages about a payment, joined to it instead of counting again.
+  /// A row outlives its payment: reading the inbox again must not add the
+  /// message after the payment was deleted. Only when the bank's last account
+  /// goes, and all its payments with it, does everything start over.
+  Future<void> _ensureJoinedSmsSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS joined_sms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        bankId INTEGER NOT NULL,
+        fingerprint TEXT NOT NULL,
+        textKey TEXT NOT NULL,
+        messageId TEXT,
+        receivedAt TEXT,
+        transactionReference TEXT NOT NULL,
+        paymentFingerprint TEXT,
+        number TEXT,
+        UNIQUE(fingerprint, transactionReference)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_joined_sms_textKey
+      ON joined_sms(textKey)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_joined_sms_transactionReference
+      ON joined_sms(transactionReference)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_joined_sms_paymentFingerprint
+      ON joined_sms(paymentFingerprint)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_joined_sms_number
+      ON joined_sms(number)
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_joined_sms_last_account_delete
+      AFTER DELETE ON accounts
+      WHEN NOT EXISTS (SELECT 1 FROM accounts WHERE bank = OLD.bank)
+      BEGIN
+        DELETE FROM joined_sms WHERE bankId = OLD.bank;
+      END
     ''');
   }
 
@@ -2646,6 +2816,71 @@ class DatabaseHelper {
       BEGIN
         DELETE FROM transaction_source_sms
         WHERE transactionReference = OLD.reference;
+      END
+    ''');
+  }
+
+  /// Messages that no import may bring in as a payment: the user deleted the
+  /// payment, or typed it in by hand (`typedReference`) before Totals could
+  /// read the message. Without the text, which goes with the payment.
+  ///
+  /// A row outlives the payment it is about. It goes with the account the
+  /// payment was on, so that adding the account again starts over, and with
+  /// the payment that was typed in: then nothing stands for the message.
+  Future<void> _ensureLeftOutSmsSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS left_out_sms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profileId INTEGER,
+        bankId INTEGER NOT NULL,
+        accountNumber TEXT,
+        fingerprint TEXT,
+        messageId TEXT,
+        textKey TEXT,
+        receivedAt TEXT,
+        typedReference TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_left_out_sms_bankId
+      ON left_out_sms(bankId)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_left_out_sms_typedReference
+      ON left_out_sms(typedReference)
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_left_out_sms_tx_delete
+      AFTER DELETE ON transactions
+      BEGIN
+        DELETE FROM left_out_sms
+        WHERE typedReference = OLD.reference;
+      END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_left_out_sms_account_delete
+      AFTER DELETE ON accounts
+      BEGIN
+        DELETE FROM left_out_sms
+        WHERE bankId = OLD.bank
+          AND profileId IS OLD.profileId
+          AND (
+            accountNumber = OLD.accountNumber
+            OR NOT EXISTS (
+              SELECT 1 FROM accounts
+              WHERE bank = OLD.bank AND profileId IS OLD.profileId
+            )
+          );
+      END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_left_out_sms_account_number
+      AFTER UPDATE OF accountNumber ON accounts
+      WHEN NEW.accountNumber <> OLD.accountNumber
+      BEGIN
+        UPDATE left_out_sms
+        SET accountNumber = NEW.accountNumber
+        WHERE bankId = OLD.bank AND accountNumber = OLD.accountNumber;
       END
     ''');
   }

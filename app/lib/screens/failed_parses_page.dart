@@ -5,8 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:totals/_redesign/screens/custom_patterns/custom_patterns_page.dart';
-import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
-import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_bank_flow.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
@@ -15,10 +14,12 @@ import 'package:totals/models/failed_parse.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/services/bank_import_queue.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/sms_service.dart';
+import 'package:totals/services/taught_history_service.dart';
 import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -116,7 +117,11 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     return _items
         .where((item) =>
             item.isMissingPattern &&
-            _transactionSignals.hasMatch(item.body) &&
+            // Messages from before Totals checked what it puts here can be
+            // anything, so only ones that look like a payment, in English or
+            // by their shape.
+            (_transactionSignals.hasMatch(item.body) ||
+                SmsService.looksLikeTransactionMessage(item.body)) &&
             _isRegisteredBankFailedParse(item))
         .toList(growable: false);
   }
@@ -434,6 +439,19 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     return null;
   }
 
+  /// Tries a message again once no import is at work on its bank. At the same
+  /// time, both could save it.
+  Future<ParseResult> _retryInTurn(
+    String body,
+    String address, {
+    DateTime? messageDate,
+  }) async {
+    Future<ParseResult> retry() =>
+        SmsService.retryFailedParse(body, address, messageDate: messageDate);
+    final bank = await SmsService.getRelevantBank(address);
+    return bank == null ? retry() : BankImportQueue.run(bank.id, retry);
+  }
+
   Future<void> _retrySingle(FailedParse item) async {
     if (_retrying) return;
     setState(() => _retrying = true);
@@ -441,12 +459,12 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     Object? error;
 
     try {
-      result = await SmsService.retryFailedParse(
+      result = await _retryInTurn(
         item.body,
         item.address,
         messageDate: DateTime.tryParse(item.timestamp),
       );
-      if (result.status == ParseStatus.success && item.id != null) {
+      if (result.isResolved && item.id != null) {
         await _repo.deleteById(item.id!);
       }
       await _load();
@@ -462,7 +480,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     String message;
     if (error != null) {
       message = '${context.l10nTextRead('Retry failed')}: $error';
-    } else if (result?.status == ParseStatus.success) {
+    } else if (result?.isResolved == true) {
       message = context.l10nTextRead('Retry succeeded');
     } else if (result?.status == ParseStatus.duplicate) {
       message = context.l10nTextRead('Duplicate still exists');
@@ -487,14 +505,17 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     Object? batchError;
 
     try {
-      for (final item in items) {
+      // Oldest first, so that two SMS about one payment find each other.
+      final oldestFirst = [...items]
+        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      for (final item in oldestFirst) {
         try {
-          final result = await SmsService.retryFailedParse(
+          final result = await _retryInTurn(
             item.body,
             item.address,
             messageDate: DateTime.tryParse(item.timestamp),
           );
-          if (result.status == ParseStatus.success) {
+          if (result.isResolved) {
             success++;
             if (item.id != null) {
               idsToDelete.add(item.id!);
@@ -584,7 +605,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
             ),
             const SizedBox(height: 12),
             Text(
-              context.l10nText('No failed parsings'),
+              context.l10nText('No payments are waiting here.'),
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
                 color: AppColors.textSecondary(context),
@@ -592,7 +613,10 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              context.l10nText('All transaction messages are being parsed.'),
+              context.l10nText(
+                "When Totals can't read a payment message, you can add it from here.",
+              ),
+              textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AppColors.textTertiary(context),
               ),
@@ -653,7 +677,14 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '$count ${context.l10nText(count == 1 ? 'type of message is hidden as not a payment' : 'types of messages are hidden as not payments')}',
+                  count == 1
+                      ? context.l10nText(
+                          '1 type of message is hidden as not a payment',
+                        )
+                      : context.l10nFilled(
+                          '{count} types of messages are hidden as not payments',
+                          {'count': count},
+                        ),
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.35,
@@ -841,37 +872,26 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     await _retryBulk(items);
   }
 
+  /// Reading the inbox takes a moment: a second tap opens nothing else.
+  bool _isTeaching = false;
+
   /// Teaches a pattern from [item], then retries the failed messages from the
   /// same sender with it.
   Future<void> _teach(FailedParse item) async {
-    final source = await CustomPatternService.instance.sourceForMessage(
-      address: item.address,
-      body: item.body,
-      date: DateTime.tryParse(item.timestamp),
-    );
-    if (!mounted) return;
-
-    var bank = source.bank;
-    if (bank == null) {
-      bank = await showModalBottomSheet<Bank>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => IdentifyBankSheet(address: source.address),
+    if (_isTeaching) return;
+    _isTeaching = true;
+    final int? bankId;
+    try {
+      final source = await CustomPatternService.instance.sourceForMessage(
+        address: item.address,
+        body: item.body,
+        date: DateTime.tryParse(item.timestamp),
       );
-      if (bank == null || !mounted) return;
+      if (!mounted) return;
+      bankId = await openTeachBank(context, source, exampleBody: item.body);
+    } finally {
+      _isTeaching = false;
     }
-    final chosen = bank;
-
-    final bankId = await Navigator.of(context).push<int>(
-      MaterialPageRoute(
-        builder: (_) => TeachKindsPage(
-          source: source,
-          bank: chosen,
-          initialExampleBody: item.body,
-        ),
-      ),
-    );
     if (!mounted) return;
     if (bankId == null) {
       // Nothing was taught, but the user may have said it isn't a payment:
@@ -879,6 +899,16 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
       await _load();
       return;
     }
+
+    // What was taught brings the bank's old payments in, and most of these
+    // messages are among them. Only what is on the list after that is tried
+    // again.
+    setState(() => _retrying = true);
+    await TaughtHistoryService.instance.finishUnfinished(bankId: bankId);
+    if (!mounted) return;
+    setState(() => _retrying = false);
+    await _load();
+    if (!mounted) return;
 
     final sender = _normalizeToken(item.address);
     await _retryBulk([
@@ -1456,7 +1486,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                 children: [
                   _QuickAction(
                     label: context.l10nText('Teach Totals'),
-                    icon: AppIcons.lightbulb_outline,
+                    icon: AppIcons.school_rounded,
                     color: AppColors.accent(context),
                     onTap: widget.onTeach,
                   ),

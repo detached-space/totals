@@ -735,7 +735,21 @@ class _SheetTextField extends StatelessWidget {
   }
 }
 
-class _PaymentAddressSelector extends StatelessWidget {
+/// The user's accounts a group can pay to, for tests.
+@visibleForTesting
+Widget paymentAddressSelector({
+  required List<AccountSummary> accounts,
+  required SharedPaymentAddress selected,
+  required ValueChanged<SharedPaymentAddress> onChanged,
+}) =>
+    _PaymentAddressSelector(
+      label: 'PAYMENT ACCOUNT',
+      accounts: accounts,
+      selected: selected,
+      onChanged: onChanged,
+    );
+
+class _PaymentAddressSelector extends StatefulWidget {
   final String label;
   final List<AccountSummary> accounts;
   final SharedPaymentAddress selected;
@@ -748,17 +762,38 @@ class _PaymentAddressSelector extends StatelessWidget {
     required this.onChanged,
   });
 
-  SharedPaymentAddress _addressFor(AccountSummary account) {
-    return SharedPaymentAddress(
-      bankId: account.bankId,
-      accountNumber: account.accountNumber,
-      accountHolderName: account.accountHolderName,
-    );
-  }
+  @override
+  State<_PaymentAddressSelector> createState() =>
+      _PaymentAddressSelectorState();
+}
+
+class _PaymentAddressSelectorState extends State<_PaymentAddressSelector> {
+  /// The numbers typed here in full, by the way the account had them.
+  final Map<AccountSummary, String> _typed = <AccountSummary, String>{};
+
+  SharedPaymentAddress _addressFor(AccountSummary account) =>
+      paymentAddressOf(account, accountNumber: _typed[account]);
 
   bool _isSelected(AccountSummary account) {
-    return account.bankId == selected.bankId &&
-        account.accountNumber == selected.accountNumber;
+    final address = _addressFor(account);
+    return address.bankId == widget.selected.bankId &&
+        address.accountNumber == widget.selected.accountNumber;
+  }
+
+  bool _needsNumber(AccountSummary account) =>
+      !canBePaidOn(account) && !_typed.containsKey(account);
+
+  Future<void> _choose(AccountSummary account) async {
+    if (_needsNumber(account)) {
+      final number = await fullAccountNumber(
+        context,
+        bankId: account.bankId,
+        accountNumber: account.accountNumber,
+      );
+      if (number == null || !mounted) return;
+      setState(() => _typed[account] = number);
+    }
+    widget.onChanged(_addressFor(account));
   }
 
   @override
@@ -769,7 +804,7 @@ class _PaymentAddressSelector extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          label,
+          widget.label,
           style: theme.textTheme.labelLarge?.copyWith(
             color: AppColors.textSecondary(context),
             fontWeight: FontWeight.w900,
@@ -782,16 +817,16 @@ class _PaymentAddressSelector extends StatelessWidget {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            itemCount: accounts.length,
+            itemCount: widget.accounts.length,
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (context, index) {
-              final account = accounts[index];
-              final address = _addressFor(account);
+              final account = widget.accounts[index];
               return _PaymentAddressChip(
                 bank: _sharedExpenseBankFor(account.bankId),
                 title: _sharedPaymentBankLabel(context, account.bankId),
                 selected: _isSelected(account),
-                onTap: () => onChanged(address),
+                needsNumber: _needsNumber(account),
+                onTap: () => _choose(account),
               );
             },
           ),
@@ -805,12 +840,16 @@ class _PaymentAddressChip extends StatelessWidget {
   final Bank bank;
   final String title;
   final bool selected;
+
+  /// A tap asks for the whole account number first.
+  final bool needsNumber;
   final VoidCallback onTap;
 
   const _PaymentAddressChip({
     required this.bank,
     required this.title,
     required this.selected,
+    required this.needsNumber,
     required this.onTap,
   });
 
@@ -834,30 +873,57 @@ class _PaymentAddressChip extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 54,
-                height: 54,
-                padding: EdgeInsets.all(selected ? 3 : 4),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.accent(context).withValues(alpha: 0.08)
-                      : Colors.transparent,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: borderColor,
-                    width: selected ? 2 : 1,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: 54,
+                    height: 54,
+                    padding: EdgeInsets.all(selected ? 3 : 4),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.accent(context).withValues(alpha: 0.08)
+                          : Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: borderColor,
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                    child: ClipOval(
+                      child: bank.image.isEmpty
+                          ? _PaymentBankFallback()
+                          : Image.asset(
+                              bank.image,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  _PaymentBankFallback(),
+                            ),
+                    ),
                   ),
-                ),
-                child: ClipOval(
-                  child: bank.image.isEmpty
-                      ? _PaymentBankFallback()
-                      : Image.asset(
-                          bank.image,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _PaymentBankFallback(),
+                  if (needsNumber)
+                    Positioned(
+                      right: -3,
+                      bottom: -1,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: AppColors.cardColor(context),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.borderColor(context),
+                          ),
                         ),
-                ),
+                        child: Icon(
+                          AppIcons.editOutlined,
+                          size: 12,
+                          color: AppColors.textPrimary(context),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 6),
               Text(
@@ -1525,9 +1591,6 @@ class _GroupInviteSheet extends StatelessWidget {
                 .l10nTextRead('Sharing is unavailable on this device.');
             final box = context.findRenderObject() as RenderBox?;
             final shareText = _shareText(context);
-            debugPrint(
-              'debug: invite-share text="${shareText.replaceAll('\n', ' / ')}"',
-            );
             try {
               // iPad / desktop need a popover anchor or Share.share()
               // silently no-ops. On phone Android/iOS this is harmless.
@@ -1538,9 +1601,7 @@ class _GroupInviteSheet extends StatelessWidget {
                     ? null
                     : box.localToGlobal(Offset.zero) & box.size,
               );
-              debugPrint(
-                'debug: invite-share result=${result.status} raw=${result.raw}',
-              );
+              debugPrint('debug: invite-share result=${result.status}');
               if (result.status == ShareResultStatus.unavailable) {
                 messenger?.showSnackBar(
                   SnackBar(
@@ -1552,7 +1613,9 @@ class _GroupInviteSheet extends StatelessWidget {
               }
               if (context.mounted) Navigator.of(context).pop();
             } catch (error, stack) {
-              debugPrint('debug: invite-share threw: $error\n$stack');
+              debugPrint(
+                'debug: invite-share threw: ${error.runtimeType}\n$stack',
+              );
               messenger?.showSnackBar(
                 SnackBar(
                   content: Text(error.toString()),

@@ -9,8 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/_redesign/widgets/full_account_number_sheet.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/repositories/account_repository.dart';
+import 'package:totals/utils/account_number.dart';
 import 'package:totals/utils/account_share_payload.dart';
 import 'package:totals/utils/account_sort.dart';
 import 'package:totals/widgets/account_share_qr_code.dart';
@@ -47,6 +49,20 @@ class _AccountShareQrPageState extends State<AccountShareQrPage> {
   List<Bank> _banks = [];
   bool _isLoading = true;
   Set<String> _selectedKeys = {};
+
+  /// Short numbers that the user typed once more: they are whole.
+  final Set<String> _wholeKeys = {};
+
+  /// The user's own accounts, not the ones they keep of other people.
+  bool get _areOwnAccounts => widget.initialAccounts == null;
+
+  /// Whether somebody can send money to [account] with the number Totals has.
+  bool _canShare(AccountShareEntry account) => _areOwnAccounts
+      ? isWholeAccountNumber(account.accountNumber) ||
+          _wholeKeys.contains(_accountKey(account))
+      : !hasHiddenDigits(account.accountNumber);
+
+  Iterable<AccountShareEntry> get _shareable => _accounts.where(_canShare);
 
   @override
   void initState() {
@@ -96,7 +112,7 @@ class _AccountShareQrPageState extends State<AccountShareQrPage> {
       setState(() {
         _accounts = accounts;
         _banks = banks;
-        _selectedKeys = accounts.map(_accountKey).toSet();
+        _selectedKeys = _shareable.map(_accountKey).toSet();
         _isLoading = false;
       });
       // Initialize display name from first account
@@ -176,6 +192,30 @@ class _AccountShareQrPageState extends State<AccountShareQrPage> {
     return AccountSharePayload(name: name, accounts: entries);
   }
 
+  /// Asks for the whole number of one of the user's accounts, and then puts
+  /// it in the code.
+  Future<void> _completeAccount(AccountShareEntry account) async {
+    final number = await fullAccountNumber(
+      context,
+      bankId: account.bankId,
+      accountNumber: account.accountNumber,
+    );
+    if (number == null || !mounted) return;
+    final completed = AccountShareEntry(
+      bankId: account.bankId,
+      accountNumber: number,
+      name: account.name,
+    );
+    setState(() {
+      _wholeKeys.add(_accountKey(completed));
+      _accounts = [
+        for (final other in _accounts)
+          if (identical(other, account)) completed else other,
+      ];
+    });
+    _toggleAccount(completed, true);
+  }
+
   void _toggleAccount(AccountShareEntry account, bool? isSelected) {
     final key = _accountKey(account);
     setState(() {
@@ -190,7 +230,7 @@ class _AccountShareQrPageState extends State<AccountShareQrPage> {
 
   void _selectAllAccounts() {
     setState(() {
-      _selectedKeys = _accounts.map(_accountKey).toSet();
+      _selectedKeys = _shareable.map(_accountKey).toSet();
     });
   }
 
@@ -341,7 +381,19 @@ class _AccountShareQrPageState extends State<AccountShareQrPage> {
                           showAccountName: widget.showAccountNames,
                           isSelected:
                               _selectedKeys.contains(_accountKey(account)),
-                          onChanged: (value) => _toggleAccount(account, value),
+                          note: _canShare(account)
+                              ? null
+                              : context.l10nText(
+                                  _areOwnAccounts
+                                      ? 'Type the full number to share it.'
+                                      : "Some digits are hidden, so it can't "
+                                          'be shared.',
+                                ),
+                          onChanged: _canShare(account)
+                              ? (value) => _toggleAccount(account, value)
+                              : _areOwnAccounts
+                                  ? (_) => _completeAccount(account)
+                                  : null,
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -484,13 +536,17 @@ class _AccountShareTile extends StatelessWidget {
   final Bank? bank;
   final bool showAccountName;
   final bool isSelected;
-  final ValueChanged<bool?> onChanged;
+
+  /// Why it can't be shared as it is.
+  final String? note;
+  final ValueChanged<bool?>? onChanged;
 
   const _AccountShareTile({
     required this.account,
     required this.bank,
     required this.showAccountName,
     required this.isSelected,
+    required this.note,
     required this.onChanged,
   });
 
@@ -559,8 +615,8 @@ class _AccountShareTile extends StatelessWidget {
         ),
       ),
       subtitle: Text(
-        secondaryLabel,
-        maxLines: 1,
+        note == null ? secondaryLabel : '$secondaryLabel\n$note',
+        maxLines: note == null ? 1 : 4,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(
           color: colorScheme.onSurfaceVariant,

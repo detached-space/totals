@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_list_widgets.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_widgets.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/_redesign/widgets/settled_bottom_sheet.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/models/ignored_sms_kind.dart';
 import 'package:totals/services/custom_pattern_service.dart';
+import 'package:totals/utils/app_date_format.dart';
 import 'package:totals/utils/ignored_sms_kinds.dart';
-import 'package:totals/utils/sms_message_grouper.dart';
 
 /// The message types the user taught, by bank, to look at or delete, and the
 /// ones they said aren't payments, to ask about again.
@@ -82,6 +83,8 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
   Future<void> _delete(CustomSmsPattern pattern) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      // It would close with the second of two quick taps.
+      barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
         title: Text(dialogContext.l10nText('Delete this message type?')),
         content: Text(
@@ -110,10 +113,8 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
   }
 
   void _showDetails(CustomSmsPattern pattern) {
-    showModalBottomSheet<void>(
+    showSettledBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _PatternDetailsSheet(pattern: pattern),
     );
   }
@@ -133,7 +134,13 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
           return RefreshIndicator(
             onRefresh: _reload,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                // Clear of the phone's own bar.
+                24 + MediaQuery.viewPaddingOf(context).bottom,
+              ),
               children: [
                 Text(
                   context.l10nText(
@@ -149,7 +156,7 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 24),
                     child: Text(
-                      '${snapshot.error}',
+                      context.l10nText('Please go back and try again.'),
                       style: TextStyle(color: AppColors.textSecondary(context)),
                     ),
                   )
@@ -209,8 +216,12 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${patterns.length} '
-                      '${context.l10nText(patterns.length == 1 ? 'message type' : 'message types')}',
+                      patterns.length == 1
+                          ? context.l10nText('1 message type')
+                          : context.l10nFilled(
+                              '{count} message types',
+                              {'count': patterns.length},
+                            ),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -279,12 +290,12 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textTertiary(context),
+                    color: AppColors.textSecondary(context),
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  SmsMessageGrouper.outline(kind.exampleBody),
+                  smsOnOneLine(kind.exampleBody),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -343,10 +354,11 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$kind · ${DateFormat('MMM d, y').format(pattern.createdAt)}',
+                    '$kind · '
+                    '${AppDateFormat.monthDayYear(pattern.createdAt, context: context)}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textTertiary(context),
+                      color: AppColors.textSecondary(context),
                     ),
                   ),
                 ],
@@ -392,7 +404,7 @@ class _PatternDetailsSheet extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.6,
-          color: AppColors.textTertiary(context),
+          color: AppColors.textSecondary(context),
         );
 
     return Container(

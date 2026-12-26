@@ -14,33 +14,6 @@ class SmsMessageGrouper {
 
   static const int _maxShapeLength = 120;
 
-  /// Words that decide what kind of message it is. Two messages that differ
-  /// in these never share a group, however similar the rest is.
-  static const Set<String> _signalWords = <String>{
-    'debited',
-    'debit',
-    'credited',
-    'credit',
-    'received',
-    'sent',
-    'transferred',
-    'withdrawn',
-    'withdrawal',
-    'deposited',
-    'paid',
-    'purchase',
-    'reversed',
-    'reversal',
-    'refund',
-    'refunded',
-    'failed',
-    'declined',
-    'otp',
-    'airtime',
-    'loan',
-    'repaid',
-  };
-
   /// Groups [bodies] (most recent first). Returns indices into [bodies],
   /// largest group first, and each group's first index is its most recent
   /// message.
@@ -157,7 +130,8 @@ class SmsMessageGrouper {
   }
 
   static String signatureOf(List<String> shape) {
-    final words = shape.where(_signalWords.contains).toSet().toList()..sort();
+    final words = shape.where(SmsWording.paymentWords.contains).toSet().toList()
+      ..sort();
     return words.join(',');
   }
 

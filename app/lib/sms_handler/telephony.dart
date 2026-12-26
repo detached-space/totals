@@ -27,8 +27,7 @@ void _flutterSmsSetupBackgroundChannel(
         await handlerFunction(SmsMessage.fromMap(
             call.arguments['message'], INCOMING_SMS_COLUMNS));
       } catch (e) {
-        print('Unable to handle incoming background message.');
-        print(e);
+        print('Unable to handle incoming background message: ${e.runtimeType}');
       }
       return Future<void>.value();
     }
@@ -574,6 +573,15 @@ class SmsMessage {
   SmsType? type;
   SmsStatus? status;
   String? serviceCenterAddress;
+
+  /// A message read through the app's SmsInbox.
+  SmsMessage({
+    this.id,
+    this.address,
+    this.body,
+    this.date,
+    this.subscriptionId,
+  });
 
   /// ## Do not call this method. This method is visible only for testing.
   @visibleForTesting

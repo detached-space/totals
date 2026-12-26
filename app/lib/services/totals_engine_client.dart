@@ -261,7 +261,7 @@ class TotalsEngineClient {
     required String recoveryCode,
     required Map<String, dynamic> sealedVault,
   }) async {
-    _engineLog('putIdentityVault code=${_logId(recoveryCode)}');
+    _engineLog('putIdentityVault');
     await _authenticatedRequest(
       'PUT',
       '/identity/vault',
@@ -280,7 +280,7 @@ class TotalsEngineClient {
   /// Body fields on a 200: `{ salt, kdfParams, encryptedBlob, version }`.
   /// Body fields on a 429: `{ error: "locked", lockedUntil: <ISO8601> }`.
   Future<Map<String, dynamic>?> fetchIdentityVault(String recoveryCode) async {
-    _engineLog('fetchIdentityVault code=${_logId(recoveryCode)}');
+    _engineLog('fetchIdentityVault');
     final response = await _sendAuthenticatedRequest(
       'POST',
       _uri('/identity/vault/fetch'),
@@ -311,7 +311,7 @@ class TotalsEngineClient {
   /// locks the row after N consecutive failures. Best-effort: a failure here
   /// is logged but not surfaced.
   Future<void> reportIdentityVaultFailure(String recoveryCode) async {
-    _engineLog('reportIdentityVaultFailure code=${_logId(recoveryCode)}');
+    _engineLog('reportIdentityVaultFailure');
     try {
       await _sendAuthenticatedRequest(
         'POST',

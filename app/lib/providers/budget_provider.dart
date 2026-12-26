@@ -49,7 +49,7 @@ class BudgetProvider with ChangeNotifier {
       await _refreshBudgetStatuses();
       await _refreshBudgetWidgetSafe();
     } catch (e) {
-      print("debug: Error loading budgets: $e");
+      print("debug: Error loading budgets: ${e.runtimeType}");
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -74,11 +74,14 @@ class BudgetProvider with ChangeNotifier {
       try {
         await _budgetAlertService.checkAndNotifyBudgetAlert(createdBudget);
       } catch (e) {
-        print("debug: Error checking budget alerts after creating budget: $e");
+        print(
+          "debug: Error checking budget alerts after creating budget: "
+          "${e.runtimeType}",
+        );
       }
       return createdBudget;
     } catch (e) {
-      print("debug: Error creating budget: $e");
+      print("debug: Error creating budget: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -93,11 +96,14 @@ class BudgetProvider with ChangeNotifier {
       try {
         await _budgetAlertService.checkAndNotifyBudgetAlert(scopedBudget);
       } catch (e) {
-        print("debug: Error checking budget alerts after updating budget: $e");
+        print(
+          "debug: Error checking budget alerts after updating budget: "
+          "${e.runtimeType}",
+        );
       }
       return scopedBudget;
     } catch (e) {
-      print("debug: Error updating budget: $e");
+      print("debug: Error updating budget: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -120,7 +126,7 @@ class BudgetProvider with ChangeNotifier {
       notifyListeners();
       return scopedEditedBudget.copyWith(id: editedBudgetId);
     } catch (e) {
-      print("debug: Error updating budget for month only: $e");
+      print("debug: Error updating budget for month only: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -131,7 +137,7 @@ class BudgetProvider with ChangeNotifier {
       await loadBudgets();
       notifyListeners();
     } catch (e) {
-      print("debug: Error deleting budget: $e");
+      print("debug: Error deleting budget: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -150,7 +156,7 @@ class BudgetProvider with ChangeNotifier {
       await loadBudgets();
       notifyListeners();
     } catch (e) {
-      print("debug: Error deleting budget for month: $e");
+      print("debug: Error deleting budget for month: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -161,7 +167,7 @@ class BudgetProvider with ChangeNotifier {
       await loadBudgets();
       notifyListeners();
     } catch (e) {
-      print("debug: Error deactivating budget: $e");
+      print("debug: Error deactivating budget: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -172,7 +178,7 @@ class BudgetProvider with ChangeNotifier {
       await loadBudgets();
       notifyListeners();
     } catch (e) {
-      print("debug: Error activating budget: $e");
+      print("debug: Error activating budget: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -234,7 +240,7 @@ class BudgetProvider with ChangeNotifier {
         statuses: _budgetStatuses,
       );
     } catch (e) {
-      print("debug: Error refreshing budget widget: $e");
+      print("debug: Error refreshing budget widget: ${e.runtimeType}");
     }
   }
 }

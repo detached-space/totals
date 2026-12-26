@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/_redesign/widgets/fix_payment_row.dart';
 import 'package:totals/_redesign/widgets/place_name_editor_sheet.dart';
 import 'package:totals/_redesign/widgets/reimbursement_link_sheet.dart';
 import 'package:totals/_redesign/widgets/saved_location_editor_sheet.dart';
@@ -15,6 +16,7 @@ import 'package:totals/models/summary_models.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/models/transaction_location.dart';
 import 'package:totals/providers/transaction_provider.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:totals/repositories/loan_debt_repository.dart';
 import 'package:totals/repositories/reimbursement_repository.dart';
 import 'package:totals/repositories/saved_location_repository.dart';
@@ -106,6 +108,9 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   bool _accountExpanded = false;
   bool _sourceSmsExpanded = false;
   bool _isApplyingAccount = false;
+
+  /// "Fix it" is at work on this payment.
+  bool _isFixing = false;
   bool _isSavingCounterparty = false;
   bool _isSavingNote = false;
   bool _isSavingDate = false;
@@ -121,6 +126,9 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   List<int> _quickCategoryIds = const [];
   List<int> _autoCategorizationDraftCategoryIds = const [];
   Future<TransactionSourceSms?>? _sourceSmsFuture;
+
+  /// The transaction number, when only the second SMS about it shows one.
+  String? _numberFromSecondSms;
   TransactionLocation? _transactionLocation;
   List<SavedLocation> _savedLocations = const <SavedLocation>[];
   List<TransactionLocation> _knownTransactionLocations =
@@ -180,6 +188,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     _transaction = widget.transaction;
     if (TransactionSmsSourceService.hasSmsSource(_transaction)) {
       _sourceSmsFuture = TransactionSmsSourceService().resolve(_transaction);
+      unawaited(_loadNumberFromSecondSms());
     }
     _syncAutoCategorizationCheckbox();
     _counterpartyController.text = _storedCounterpartyValue ?? '';
@@ -191,6 +200,18 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     }
     unawaited(_loadTransactionLocation());
   }
+
+  Future<void> _loadNumberFromSecondSms() async {
+    try {
+      final number = await JoinedSmsRepository().numberOf(_transaction);
+      if (number == null || !mounted) return;
+      setState(() => _numberFromSecondSms = number);
+    } catch (_) {
+      // The reference that Totals made is shown then.
+    }
+  }
+
+  String get _shownReference => _numberFromSecondSms ?? _tx.displayReference;
 
   Future<void> _loadTransactionLocation() async {
     try {
@@ -1584,14 +1605,16 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   }
 
   void _copyReference({String message = 'Reference copied'}) {
-    Clipboard.setData(ClipboardData(text: _tx.displayReference));
+    Clipboard.setData(ClipboardData(text: _shownReference));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
   }
 
   Future<void> _handleReferenceTap() async {
-    final link = TransactionLinkUtils.resolveReferenceLink(_tx);
+    final link = TransactionLinkUtils.resolveReferenceLink(
+      _tx.copyWith(reference: _numberFromSecondSms),
+    );
     if (link == null) {
       _copyReference();
       return;
@@ -1807,9 +1830,13 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     if (sourceSmsFuture == null) return const SizedBox.shrink();
 
     return FutureBuilder<TransactionSourceSms?>(
+      // "Fix it" in here can bring the payment a balance or a fee, and then
+      // there are more rows above this one.
+      key: const ValueKey<String>('transaction-details-source-sms'),
       future: sourceSmsFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return _DetailRow(
             label: 'Source SMS',
             value: context.l10nText('Loading…'),
@@ -1841,10 +1868,43 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                   : AppIcons.keyboard_arrow_down,
             ),
             if (_sourceSmsExpanded) _buildExpandedSourceSms(sms),
+            FixPaymentRow(
+              transaction: _tx,
+              sms: sms,
+              provider: _provider,
+              valueWidth: _detailValueColumnWidth(context),
+              onFixed: _showFixed,
+              onBusy: (isBusy) {
+                if (mounted) setState(() => _isFixing = isBusy);
+              },
+            ),
           ],
         );
       },
     );
+  }
+
+  /// The payment after new answers corrected it, unless the user is typing in
+  /// its name right now. Or another one, that this one was joined to.
+  void _showFixed(Transaction updated) {
+    if (!mounted) return;
+    final isOther = updated.reference != _transaction.reference;
+    setState(() {
+      _transaction = updated;
+      if (isOther) {
+        _sourceSmsFuture = TransactionSmsSourceService().resolve(updated);
+        _numberFromSecondSms = null;
+      }
+    });
+    if (isOther) {
+      _noteController.text = updated.note?.trim() ?? '';
+      unawaited(_loadNumberFromSecondSms());
+      unawaited(_loadTransactionLocation());
+    }
+    if (!_counterpartyFocus.hasFocus) {
+      _counterpartyController.text = _storedCounterpartyValue ?? '';
+    }
+    _syncAutoCategorizationCheckbox();
   }
 
   Widget _buildExpandedSourceSms(TransactionSourceSms sms) {
@@ -2253,7 +2313,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     }
     _lastKeyboardInset = keyboardInset;
 
-    return AnimatedPadding(
+    final sheet = AnimatedPadding(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       padding: EdgeInsets.only(bottom: keyboardInset),
@@ -2374,7 +2434,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                     children: [
                       _DetailRow(
                         label: 'Reference',
-                        value: _tx.displayReference,
+                        value: _shownReference,
                         onTap: () {
                           unawaited(_handleReferenceTap());
                         },
@@ -2479,6 +2539,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
         ),
       ),
     );
+    return AbsorbPointer(absorbing: _isFixing, child: sheet);
   }
 
   Widget _buildSplitWithGroupButton() {

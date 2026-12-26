@@ -8,7 +8,7 @@ import 'package:totals/database/database_helper.dart';
 
 import 'database_fixture.dart';
 
-const _schemaVersion = 40;
+const _schemaVersion = 41;
 
 void main() {
   late Directory tempDirectory;
@@ -32,13 +32,13 @@ void main() {
     }
   });
 
-  test('fresh database creates a healthy v40 schema and reopens cleanly',
+  test('fresh database creates a healthy v41 schema and reopens cleanly',
       () async {
     int? categoryCount;
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
         final count = (await db.rawQuery(
           'SELECT COUNT(*) AS count FROM categories',
         ))
@@ -92,13 +92,13 @@ void main() {
     });
   });
 
-  test('exact v4 schema upgrades to v40 without losing sentinel data',
+  test('exact v4 schema upgrades to v41 without losing sentinel data',
       () async {
     await DatabaseFixture.createV4(databaseFactoryFfi, databasePath);
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final transaction = (await db.query(
           'transactions',
@@ -155,7 +155,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final renamed = (await db.query(
           'categories',
@@ -197,7 +197,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final renamed = (await db.query(
           'categories',
@@ -229,7 +229,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final legacyRule = (await db.query(
           'auto_category_rules',
@@ -259,7 +259,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final entry = (await db.query(
           'loan_debt_entries',
@@ -313,7 +313,7 @@ void main() {
 
       for (var pass = 0; pass < 2; pass++) {
         await _withDatabase(databasePath, (db) async {
-          await _expectHealthyV40(db);
+          await _expectHealthyV41(db);
 
           final transaction = (await db.query(
             'transactions',
@@ -348,14 +348,14 @@ void main() {
     });
   }
 
-  test('exact v28 schema upgrades through v40 idempotently', () async {
+  test('exact v28 schema upgrades through v41 idempotently', () async {
     await _withDatabase(databasePath, (db) async {
       await DatabaseFixture.replaceV29OwnershipShapeWithV28(db);
     });
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final transaction = (await db.query(
           'transactions',
@@ -415,7 +415,7 @@ void main() {
 
     for (var pass = 0; pass < 2; pass++) {
       await _withDatabase(databasePath, (db) async {
-        await _expectHealthyV40(db);
+        await _expectHealthyV41(db);
 
         final custom = (await db.query(
           'categories',
@@ -449,7 +449,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV40(db);
+      await _expectHealthyV41(db);
       await db.insert('transactions', {
         'amount': 25,
         'reference': 'source-sms-migration',
@@ -470,6 +470,82 @@ void main() {
     });
   });
 
+  test('v40 adds the messages that imports leave out', () async {
+    Future<void> insertRow(Database db, int bankId, {String? account, String? typed}) =>
+        db.insert('left_out_sms', {
+          'bankId': bankId,
+          'accountNumber': account,
+          'fingerprint': 'fingerprint',
+          'typedReference': typed,
+        });
+    Future<List<Object?>> accountsOfRows(Database db) async => [
+          for (final row in await db.query('left_out_sms', orderBy: 'id'))
+            row['accountNumber'],
+        ];
+
+    await _withDatabase(databasePath, (db) async {
+      await db.insert('transactions', {
+        'amount': 500,
+        'reference': 'manual_14_1',
+        'bankId': 14,
+        'type': 'DEBIT',
+      });
+      for (final (bank, number) in [
+        (14, '1000****5678'),
+        (14, '1000777779911'),
+        (4, '5107123456011'),
+      ]) {
+        await db.insert('accounts', {
+          'accountNumber': number,
+          'bank': bank,
+          'balance': 0.0,
+          'accountHolderName': 'Abebe Kebede',
+        });
+      }
+      for (final trigger in ['tx_delete', 'account_delete', 'account_number']) {
+        await db.execute('DROP TRIGGER trg_left_out_sms_$trigger');
+      }
+      await db.execute('DROP TABLE left_out_sms');
+      await db.setVersion(40);
+    });
+
+    await _withDatabase(databasePath, (db) async {
+      await _expectHealthyV41(db);
+      expect(await db.query('transactions'), hasLength(1));
+      await insertRow(db, 14, account: '1000****5678');
+      await insertRow(db, 14, account: '1000777779911');
+      await insertRow(db, 14);
+      await insertRow(db, 4, account: '5107123456011');
+      await insertRow(db, 14, account: '1000777779911', typed: 'manual_14_1');
+
+      // What a payment typed in by hand stood for goes with it.
+      await db.delete('transactions');
+      expect(await accountsOfRows(db),
+          ['1000****5678', '1000777779911', null, '5107123456011']);
+
+      // The rest belongs to an account, also when its number is completed.
+      await db.update(
+        'accounts',
+        {'accountNumber': '1000123455678'},
+        where: 'accountNumber = ?',
+        whereArgs: ['1000****5678'],
+      );
+      expect(await accountsOfRows(db),
+          ['1000123455678', '1000777779911', null, '5107123456011']);
+      Future<void> deleteAccount(String number) => db.delete(
+            'accounts',
+            where: 'accountNumber = ?',
+            whereArgs: [number],
+          );
+      await deleteAccount('1000123455678');
+      expect(await accountsOfRows(db),
+          ['1000777779911', null, '5107123456011']);
+      // The bank's last one takes along what was on neither.
+      await deleteAccount('1000777779911');
+      expect(await accountsOfRows(db), ['5107123456011']);
+    });
+  });
+
   test('v34 adds transaction locations with a transaction delete trigger',
       () async {
     await _withDatabase(databasePath, (db) async {
@@ -484,7 +560,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV40(db);
+      await _expectHealthyV41(db);
       await db.insert('transactions', {
         'amount': 42,
         'reference': 'location-migration',
@@ -528,7 +604,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV40(db);
+      await _expectHealthyV41(db);
       final locations = await db.query(
         'transaction_locations',
         where: 'transactionReference = ?',
@@ -556,7 +632,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV40(db);
+      await _expectHealthyV41(db);
       await db.insert('saved_locations', <String, Object?>{
         'id': 'migration-home',
         'name': 'Home',
@@ -578,7 +654,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV40(db);
+      await _expectHealthyV41(db);
       await db.insert('custom_sms_patterns', <String, Object?>{
         'bankId': 28,
         'senderId': 'Siinqee',
@@ -609,7 +685,7 @@ void main() {
     });
 
     await _withDatabase(databasePath, (db) async {
-      await _expectHealthyV40(db);
+      await _expectHealthyV41(db);
       // What was taught before stays.
       expect(await db.query('custom_sms_patterns'), hasLength(1));
       await db.insert('ignored_sms_kinds', <String, Object?>{
@@ -619,6 +695,59 @@ void main() {
         'createdAt': '2026-12-01T12:00:00.000Z',
       });
       expect(await db.query('ignored_sms_kinds'), hasLength(1));
+    });
+  });
+
+  test('v40 adds the second messages about a payment', () async {
+    await _withDatabase(databasePath, (db) async {
+      await db.insert('transactions', {
+        'amount': 400,
+        'reference': 'joined-sms-migration',
+        'type': 'DEBIT',
+        'bankId': 11,
+      });
+      for (final number in ['1000****5678', '1000****9911']) {
+        await db.insert('accounts', <String, Object?>{
+          'accountNumber': number,
+          'bank': 11,
+          'balance': 0.0,
+          'accountHolderName': 'Abebe Kebede',
+        });
+      }
+      await db.execute(
+        'DROP TRIGGER IF EXISTS trg_joined_sms_last_account_delete',
+      );
+      await db.execute('DROP TABLE joined_sms');
+      await db.setVersion(40);
+    });
+
+    await _withDatabase(databasePath, (db) async {
+      await _expectHealthyV41(db);
+      expect(await db.query('transactions'), hasLength(1));
+      for (final bankId in [11, 20]) {
+        await db.insert('joined_sms', <String, Object?>{
+          'bankId': bankId,
+          'fingerprint': 'fingerprint-$bankId',
+          'textKey': 'text-$bankId',
+          'transactionReference': 'joined-sms-migration',
+        });
+      }
+
+      // Deleting the payment keeps the message remembered.
+      await db.delete('transactions');
+      expect(await db.query('joined_sms'), hasLength(2));
+
+      // Only when the bank's last account goes does it start over.
+      Future<void> deleteAccount(String number) => db.delete(
+            'accounts',
+            where: 'accountNumber = ?',
+            whereArgs: [number],
+          );
+      await deleteAccount('1000****5678');
+      expect(await db.query('joined_sms'), hasLength(2));
+      await deleteAccount('1000****9911');
+      final left = await db.query('joined_sms');
+      expect(left.map((row) => row['bankId']), [20]);
     });
   });
 }
@@ -641,7 +770,7 @@ Future<T> _withDatabase<T>(
   }
 }
 
-Future<void> _expectHealthyV40(Database db) async {
+Future<void> _expectHealthyV41(Database db) async {
   expect(await db.getVersion(), _schemaVersion);
 
   final integrity = await db.rawQuery('PRAGMA integrity_check');
@@ -671,11 +800,13 @@ Future<void> _expectHealthyV40(Database db) async {
       'loan_debt_repayments',
       'reimbursement_allocations',
       'transaction_source_sms',
+      'left_out_sms',
       'transaction_locations',
       'saved_locations',
       'custom_sms_patterns',
       'custom_banks',
       'ignored_sms_kinds',
+      'joined_sms',
       'sync_destinations',
       'sync_rules',
       'sync_outbox',

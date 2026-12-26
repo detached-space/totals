@@ -46,7 +46,7 @@ class SharedExpenseBackgroundNotificationService {
           // request failed. Continue to the render pass so any applied activity
           // still gets its detailed notification.
           _sharedExpenseBackgroundNotificationLog(
-            'sync failed for group=${group.id}: $error',
+            'sync failed for group=${group.id}: ${error.runtimeType}',
           );
         }
       }
@@ -75,7 +75,9 @@ class SharedExpenseBackgroundNotificationService {
         '$detailedNotificationCandidates',
       );
     } catch (error, stackTrace) {
-      _sharedExpenseBackgroundNotificationLog('catch-up failed: $error');
+      _sharedExpenseBackgroundNotificationLog(
+        'catch-up failed: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     }
   }

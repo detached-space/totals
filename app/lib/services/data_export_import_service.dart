@@ -10,6 +10,8 @@ import 'package:totals/models/budget.dart';
 import 'package:totals/models/category.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/models/ignored_sms_kind.dart';
+import 'package:totals/models/joined_sms.dart';
+import 'package:totals/models/left_out_sms.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/models/transaction_category_split.dart';
 import 'package:totals/models/transaction_location.dart';
@@ -24,6 +26,8 @@ import 'package:totals/repositories/budget_repository.dart';
 import 'package:totals/repositories/category_repository.dart';
 import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 import 'package:totals/repositories/ignored_sms_kind_repository.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
+import 'package:totals/repositories/left_out_sms_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/repositories/transaction_location_repository.dart';
 import 'package:totals/repositories/transaction_source_sms_repository.dart';
@@ -33,13 +37,17 @@ import 'package:totals/repositories/reimbursement_repository.dart';
 import 'package:totals/repositories/saved_location_repository.dart';
 import 'package:totals/repositories/user_account_repository.dart';
 import 'package:totals/services/auto_categorization_service.dart';
+import 'package:totals/services/account_history_choice.dart';
 import 'package:totals/services/account_ownership_service.dart';
+import 'package:totals/services/account_registration_service.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/transaction_sms_source_service.dart';
 import 'package:totals/utils/bank_sender_matcher.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
+import 'package:totals/utils/paired_sms.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
+import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/transaction_duplicate_detector.dart';
 
 const int _dashenBankId = 4;
@@ -322,9 +330,18 @@ class DataExportImportService {
       final customBanks = await customPatternRepo.getBanks();
       final customPatterns = await customPatternRepo.getPatterns();
       final ignoredKinds = await IgnoredSmsKindRepository().getAll();
+      final joinedSms = await JoinedSmsRepository().getAll();
+      final leftOutSms = await LeftOutSmsRepository().getAll();
 
       final scopedAccounts =
           accounts.where((account) => options.includesBank(account.bank));
+      final startOf = <Account, DateTime?>{
+        for (final account in scopedAccounts)
+          account: await AccountHistoryChoice.startOf(
+            bankId: account.bank,
+            accountNumber: account.accountNumber,
+          ),
+      };
       final scopedUserAccounts =
           userAccounts.where((account) => options.includesBank(account.bankId));
       final scopedTransactions =
@@ -396,7 +413,14 @@ class DataExportImportService {
         'exportDate': DateTime.now().toIso8601String(),
         if (!options.isFullBackup) 'exportOptions': options.toJson(),
         'accounts': scopedAccounts
-            .map((account) => _portableAccountData(account.toJson()))
+            .map(
+              (account) => <String, dynamic>{
+                ..._portableAccountData(account.toJson()),
+                // Added without its old payments.
+                if (startOf[account] case final start?)
+                  'paymentsFrom': start.toIso8601String(),
+              },
+            )
             .toList(),
         // Keep the complete bank configuration even for a filtered export.
         // Older Totals versions replace their bank table during import.
@@ -459,6 +483,25 @@ class DataExportImportService {
                   options.includesBank(_scopeBankId(kind.scope)),
             )
             .map((kind) => kind.toJson())
+            .toList(),
+        // The second SMS about a payment. Without these, a phone that reads
+        // its inbox after a restore can take one for a payment of its own.
+        'joinedSms': joinedSms
+            .where(
+              (joined) =>
+                  options.includesBank(joined.bankId) &&
+                  ((options.transactionStart == null &&
+                          options.transactionEnd == null) ||
+                      scopedTransactionReferences
+                          .contains(joined.transactionReference)),
+            )
+            .map((joined) => joined.toJson())
+            .toList(),
+        // The SMS of payments that were deleted or typed in by hand. Without
+        // these, the next lesson brings them in again.
+        'leftOutSms': leftOutSms
+            .where((message) => options.includesBank(message.bankId))
+            .map((message) => message.toJson())
             .toList(),
       };
 
@@ -646,6 +689,17 @@ class DataExportImportService {
             // Preserve local account balances for existing accounts.
             continue;
           }
+          final known = await _accountRepo.accountWithNumber(
+            accountNumber,
+            account.bank,
+          );
+          if (known != null) {
+            // The same account: one of the two has the number the way an SMS
+            // shows it. The whole one stays.
+            await AccountRegistrationService()
+                .completeAccount(known, wholeNumber: accountNumber);
+            continue;
+          }
 
           accountsList.add(
             Account(
@@ -662,6 +716,15 @@ class DataExportImportService {
             ),
           );
           existingAccountKeys.add(key);
+          final start =
+              DateTime.tryParse(rawAccount['paymentsFrom']?.toString() ?? '');
+          if (start != null) {
+            await AccountHistoryChoice.restore(
+              bankId: account.bank,
+              accountNumber: accountNumber,
+              start: start,
+            );
+          }
         }
         // Use saveAllAccounts which will auto-associate with active profile
         if (accountsList.isNotEmpty) {
@@ -693,24 +756,50 @@ class DataExportImportService {
       // Import transactions (append, skip duplicates based on reference)
       // Use repository to ensure they're associated with active profile
       final transactionsRaw = _asMapList(data['transactions']);
+      final joinedSms = _asMapList(data['joinedSms'])
+          .map(JoinedSms.tryFromJson)
+          .whereType<JoinedSms>()
+          .toList();
       if (transactionsRaw.isNotEmpty) {
         final existingReferences = await _getExistingTransactionReferences(db);
         final existingSourceMessageIds =
             await _getExistingTransactionSourceValues(db, 'sourceMessageId');
-        final existingSourceFingerprints =
-            await _getExistingTransactionSourceValues(db, 'sourceFingerprint');
+        final knownSms = await _getKnownSms(db, existingReferences);
+        final taughtBankIds = {
+          for (final pattern
+              in await CustomSmsPatternRepository().getPatterns())
+            pattern.bankId,
+        };
+        final joinedByReference = <String, List<JoinedSms>>{};
+        for (final joined in joinedSms) {
+          joinedByReference
+              .putIfAbsent(joined.transactionReference, () => <JoinedSms>[])
+              .add(joined);
+        }
         final transactionsList = <Transaction>[];
 
         for (final rawTransaction in transactionsRaw) {
           var transaction = Transaction.fromJson(rawTransaction);
           final reference = transaction.reference.trim();
-          if (reference.isEmpty ||
-              existingReferences.contains(reference) ||
-              _transactionSourceExists(
+          if (reference.isEmpty || existingReferences.contains(reference)) {
+            continue;
+          }
+          // With two SMS about it, this phone can have saved the payment from
+          // the one and the backup from the other.
+          final seconds = joinedByReference[reference] ?? const <JoinedSms>[];
+          if (_transactionSourceExists(
                 transaction,
                 sourceMessageIds: existingSourceMessageIds,
-                sourceFingerprints: existingSourceFingerprints,
-              )) {
+                knownSms: knownSms,
+                isTaught: taughtBankIds.contains(transaction.bankId),
+              ) ||
+              seconds.any((joined) => _isKnownSms(
+                    joined.fingerprint,
+                    joined.receivedAt,
+                    canRepeat: joined.number == null,
+                    knownSms: knownSms,
+                  ))) {
+            joinedSms.removeWhere(seconds.contains);
             continue;
           }
 
@@ -784,7 +873,7 @@ class DataExportImportService {
           _trackTransactionSource(
             transaction,
             sourceMessageIds: existingSourceMessageIds,
-            sourceFingerprints: existingSourceFingerprints,
+            knownSms: knownSms,
           );
         }
 
@@ -811,6 +900,12 @@ class DataExportImportService {
             );
         await _transactionSourceSmsRepo.upsertAll(sourceMessages);
       }
+      await JoinedSmsRepository().restore(joinedSms);
+      await LeftOutSmsRepository().restore(
+        _asMapList(data['leftOutSms'])
+            .map(LeftOutSms.tryFromJson)
+            .whereType<LeftOutSms>(),
+      );
 
       final savedLocationsRaw = _asMapList(data['savedLocations']);
       if (savedLocationsRaw.isNotEmpty) {
@@ -1342,6 +1437,16 @@ class DataExportImportService {
         'ignoredSmsKinds',
         aliases: const ['ignored_sms_kinds'],
       ),
+      'joinedSms': _readList(
+        raw,
+        'joinedSms',
+        aliases: const ['joined_sms'],
+      ),
+      'leftOutSms': _readList(
+        raw,
+        'leftOutSms',
+        aliases: const ['left_out_sms'],
+      ),
     };
   }
 
@@ -1482,6 +1587,12 @@ class DataExportImportService {
         : _asMapList(data['customSmsPatterns'])
             .where((row) => options.includesBank(_asInt(row['bankId'])))
             .toList(growable: false);
+    filtered['joinedSms'] = _asMapList(data['joinedSms'])
+        .where((row) => options.includesBank(_asInt(row['bankId'])))
+        .toList(growable: false);
+    filtered['leftOutSms'] = _asMapList(data['leftOutSms'])
+        .where((row) => options.includesBank(_asInt(row['bankId'])))
+        .toList(growable: false);
     filtered['ignoredSmsKinds'] = !options.includeSmsPatterns
         ? const <dynamic>[]
         : _asMapList(data['ignoredSmsKinds'])
@@ -1582,6 +1693,10 @@ class DataExportImportService {
       'custom_sms_patterns',
       'ignoredSmsKinds',
       'ignored_sms_kinds',
+      'joinedSms',
+      'joined_sms',
+      'leftOutSms',
+      'left_out_sms',
     ])) {
       return 15;
     }
@@ -1804,15 +1919,67 @@ class DataExportImportService {
     return values;
   }
 
+  /// The SMS that the payments on this phone came from, the second ones about
+  /// a payment too: when each of them came in, by its fingerprint.
+  Future<Map<String, List<DateTime?>>> _getKnownSms(
+    Database db,
+    Set<String> existingReferences,
+  ) async {
+    final known = <String, List<DateTime?>>{};
+    void add(String? fingerprint, DateTime? time) {
+      final key = fingerprint?.trim() ?? '';
+      if (key.isNotEmpty) known.putIfAbsent(key, () => []).add(time);
+    }
+
+    for (final row in await db.query(
+      'transactions',
+      columns: ['sourceFingerprint', 'time'],
+    )) {
+      add(
+        row['sourceFingerprint'] as String?,
+        DateTime.tryParse(row['time'] as String? ?? ''),
+      );
+    }
+    for (final joined in await JoinedSmsRepository().getAll()) {
+      if (!existingReferences.contains(joined.transactionReference)) continue;
+      add(joined.fingerprint, joined.receivedAt);
+    }
+    return known;
+  }
+
+  /// Whether a payment on this phone came from the SMS with this fingerprint.
+  /// When the bank can send the same words again, the time has to fit too.
+  bool _isKnownSms(
+    String fingerprint,
+    DateTime? time, {
+    required bool canRepeat,
+    required Map<String, List<DateTime?>> knownSms,
+  }) {
+    final times = knownSms[fingerprint];
+    return times != null &&
+        (!canRepeat || times.any((known) => isSameSmsTime(known, time)));
+  }
+
   bool _transactionSourceExists(
     Transaction transaction, {
     required Set<String> sourceMessageIds,
-    required Set<String> sourceFingerprints,
+    required Map<String, List<DateTime?>> knownSms,
+    required bool isTaught,
   }) {
     final sourceFingerprint = transaction.sourceFingerprint?.trim();
     if (sourceFingerprint != null &&
         sourceFingerprint.isNotEmpty &&
-        sourceFingerprints.contains(sourceFingerprint)) {
+        _isKnownSms(
+          sourceFingerprint,
+          DateTime.tryParse(transaction.time ?? ''),
+          // As in [canSmsRepeat], by what the payment still shows.
+          canRepeat:
+              SmsTransactionSource.isMadeFromDate(transaction.reference) &&
+                  (isTaught ||
+                      transaction.creditor != null ||
+                      transaction.receiver != null),
+          knownSms: knownSms,
+        )) {
       return true;
     }
 
@@ -1823,15 +1990,13 @@ class DataExportImportService {
       return false;
     }
 
-    return sourceFingerprint == null ||
-        sourceFingerprint.isEmpty ||
-        sourceFingerprints.contains(sourceFingerprint);
+    return sourceFingerprint == null || sourceFingerprint.isEmpty;
   }
 
   void _trackTransactionSource(
     Transaction transaction, {
     required Set<String> sourceMessageIds,
-    required Set<String> sourceFingerprints,
+    required Map<String, List<DateTime?>> knownSms,
   }) {
     final sourceMessageId = transaction.sourceMessageId?.trim();
     if (sourceMessageId != null && sourceMessageId.isNotEmpty) {
@@ -1840,7 +2005,9 @@ class DataExportImportService {
 
     final sourceFingerprint = transaction.sourceFingerprint?.trim();
     if (sourceFingerprint != null && sourceFingerprint.isNotEmpty) {
-      sourceFingerprints.add(sourceFingerprint);
+      knownSms
+          .putIfAbsent(sourceFingerprint, () => <DateTime?>[])
+          .add(DateTime.tryParse(transaction.time ?? ''));
     }
   }
 
@@ -2025,6 +2192,8 @@ class DataExportImportService {
     data['accounts'] = move('accounts', 'bank');
     data['userAccounts'] = move('userAccounts', 'bankId');
     data['transactions'] = move('transactions', 'bankId');
+    data['joinedSms'] = move('joinedSms', 'bankId');
+    data['leftOutSms'] = move('leftOutSms', 'bankId');
     data['ignoredSmsKinds'] = [
       for (final row in _asMapList(data['ignoredSmsKinds']))
         {

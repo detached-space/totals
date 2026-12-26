@@ -1,22 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:totals/_redesign/screens/custom_patterns/custom_patterns_page.dart';
-import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_bank_flow.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_list_widgets.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_widgets.dart';
-import 'package:totals/_redesign/screens/money/money_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/services/custom_pattern_service.dart';
+import 'package:totals/services/payments_import_tracker.dart';
 
-/// The Teach a Bank tool: banks and senders in the inbox that Totals can't
-/// read yet, ready to teach, then the banks the user taught and the ones
-/// Totals already reads.
+/// Teach a bank: the banks in the inbox that Totals can't read yet, everyone
+/// else who sends SMS behind one row, and the banks the user taught.
 class TeachSenderPickerPage extends StatefulWidget {
   const TeachSenderPickerPage({super.key, this.returnBankOnFinish = false});
 
-  /// Pop with the taught bank's id, for the Add Account sheet. Otherwise the
-  /// page offers to add an account itself.
+  /// Opened from the Add Account form: pops with the id of the bank to add
+  /// an account for.
   final bool returnBankOnFinish;
 
   @override
@@ -25,688 +28,497 @@ class TeachSenderPickerPage extends StatefulWidget {
 
 class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
   final CustomPatternService _service = CustomPatternService.instance;
-  late Future<_HubData> _future;
-  bool _showSupported = false;
+  final PaymentsImportTracker _imports = PaymentsImportTracker.instance;
+  final ScrollController _scroll = ScrollController();
+
+  /// Null until the inbox was read once. After that the list stays on screen
+  /// while it's read again, so nobody loses their place.
+  _Senders? _senders;
+  bool _hasFailed = false;
+
+  /// Goes up with each time the list is made again: an earlier one that is
+  /// done later has nothing to say.
+  int _run = 0;
+
+  /// A tap on a bank is being followed up: more taps do nothing.
+  bool _isOpening = false;
+
+  /// Null until the user opens or closes it.
+  bool? _showsOthers;
+  bool _showsSupported = false;
+
+  /// The banks whose page was left while their payments were coming in.
+  final Set<int> _importing = <int>{};
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
-  }
-
-  Future<_HubData> _load({bool force = false}) async {
-    final sources = await _service.loadSources(force: force);
-    final taughtByBank = <int, int>{};
-    for (final pattern in await _service.customPatterns()) {
-      taughtByBank[pattern.bankId] = (taughtByBank[pattern.bankId] ?? 0) + 1;
-    }
-    return _HubData(sources: sources, taughtByBank: taughtByBank);
-  }
-
-  Future<void> _reload({bool force = true}) async {
-    final future = _load(force: force);
-    // A block, not an arrow: an arrow would hand setState the future, which
-    // it refuses in debug builds, and the list would stay as it was.
-    setState(() {
-      _future = future;
-    });
-    await future;
-  }
-
-  Future<void> _openSource(TeachSource source) async {
-    var bank = source.bank;
-    if (bank == null) {
-      bank = await showModalBottomSheet<Bank>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => IdentifyBankSheet(address: source.address),
-      );
-      if (bank == null || !mounted) return;
-    }
-    final chosen = bank;
-
-    final bankId = await Navigator.of(context).push<int>(
-      MaterialPageRoute(
-        builder: (_) => TeachKindsPage(
-          source: source,
-          bank: chosen,
-          finishLabel: widget.returnBankOnFinish ? 'Continue' : null,
-        ),
-      ),
-    );
-    if (!mounted) return;
-    if (bankId == null) {
-      await _reload(force: false);
-      return;
-    }
-
-    if (widget.returnBankOnFinish) {
-      Navigator.of(context).pop(bankId);
-      return;
-    }
-    if (!await _service.hasAccountForBank(bankId) && mounted) {
-      await showRedesignAddAccountSheet(
-        context,
-        initialBankId: bankId,
-        initialBank: chosen,
-        accountHolderNameSuggestion:
-            CustomPatternService.suggestHolderName(source),
-      );
-    }
-    if (mounted) await _reload(force: false);
-  }
-
-  Future<void> _openTaught() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const CustomPatternsPage()),
-    );
-    if (mounted) await _reload(force: false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background(context),
-      appBar: teachAppBar(context, context.l10nText('Teach a bank')),
-      body: FutureBuilder<_HubData>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return TeachMessageState(
-              icon: AppIcons.sms_outlined,
-              title: context.l10nText("Couldn't read your SMS"),
-              message: context.l10nText(
-                'Make sure Totals is allowed to read SMS, then try again.',
-              ),
-              actionLabel: context.l10nText('Try again'),
-              onAction: _reload,
-            );
-          }
-          return _buildList(snapshot.data ?? const _HubData());
-        },
-      ),
-    );
-  }
-
-  Widget _buildList(_HubData data) {
-    final ready = <TeachSource>[];
-    final taught = <TeachSource>[];
-    final supported = <TeachSource>[];
-    for (final source in data.sources) {
-      final bank = source.bank;
-      if (bank != null && data.taughtByBank.containsKey(bank.id)) {
-        taught.add(source);
-      } else if (bank == null || source.patternCount == 0) {
-        ready.add(source);
-      } else {
-        supported.add(source);
-      }
-    }
-
-    return RefreshIndicator(
-      onRefresh: _reload,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          _buildHero(),
-          if (data.sources.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 40),
-              child: TeachMessageState(
-                icon: AppIcons.sms_outlined,
-                title: context.l10nText('No bank messages found'),
-                message: context.l10nText(
-                  'Totals looks for senders whose messages mention amounts, balances or transfers.',
-                ),
-              ),
-            ),
-          if (ready.isNotEmpty) ...[
-            TeachSectionLabel(context.l10nText("Banks Totals can't read yet")),
-            for (final source in ready) _buildReadyTile(source),
-          ],
-          if (taught.isNotEmpty) ...[
-            TeachSectionLabel(context.l10nText('Taught by you')),
-            for (final source in taught)
-              _buildTaughtTile(source, data.taughtByBank[source.bank!.id]!),
-          ],
-          if (supported.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _buildSupportedToggle(supported.length),
-            if (_showSupported)
-              for (final source in supported) _buildSupportedTile(source),
-          ],
-          if (data.taughtByBank.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Center(
-              child: TextButton.icon(
-                onPressed: _openTaught,
-                icon: const Icon(AppIcons.tune, size: 16),
-                label: Text(context.l10nText("Manage what you've taught")),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHero() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.heroFill(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.onHero(context).withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  AppIcons.school_rounded,
-                  size: 24,
-                  color: AppColors.onHero(context),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  context.l10nText('Teach Totals a new bank'),
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.onHero(context),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            context.l10nText(
-              "Totals reads your bank's SMS to track your money. If it can't read one of your banks yet, show it how in a few taps. Your messages never leave this phone.",
-            ),
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.4,
-              color: AppColors.onHero(context).withValues(alpha: 0.85),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildReadyTile(TeachSource source) {
-    final bank = source.bank;
-    final transactions = source.transactionLikeCount;
-    return _SourceTile(
-      bank: bank,
-      label: bank?.shortName ?? source.address,
-      title: bank == null ? source.address : context.l10nText(bank.name),
-      subtitle: [
-        if (bank == null) context.l10nText('New sender'),
-        '$transactions ${context.l10nText(transactions == 1 ? 'payment message' : 'payment messages')}',
-      ].join(' · '),
-      subtitleColor: AppColors.textSecondary(context),
-      trailing: TeachPill(
-        label: context.l10nText('Teach'),
-        onTap: () => _openSource(source),
-      ),
-      onTap: () => _openSource(source),
-    );
-  }
-
-  Widget _buildTaughtTile(TeachSource source, int types) {
-    final bank = source.bank!;
-    return _SourceTile(
-      bank: bank,
-      label: bank.shortName,
-      title: context.l10nText(bank.name),
-      subtitle:
-          '$types ${context.l10nText(types == 1 ? 'message type taught' : 'message types taught')}',
-      subtitleColor: AppColors.incomeSuccess,
-      trailing: TeachPill(
-        label: context.l10nText('Teach more'),
-        filled: false,
-        onTap: () => _openSource(source),
-      ),
-      onTap: () => _openSource(source),
-    );
-  }
-
-  Widget _buildSupportedToggle(int count) {
-    return TeachCard(
-      onTap: () => setState(() => _showSupported = !_showSupported),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          const Icon(
-            AppIcons.check_circle_rounded,
-            size: 18,
-            color: AppColors.incomeSuccess,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              '${context.l10nText('Totals already reads')} $count '
-              '${context.l10nText(count == 1 ? 'of your banks' : 'of your banks')}',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ),
-          Icon(
-            _showSupported
-                ? AppIcons.keyboard_arrow_up
-                : AppIcons.keyboard_arrow_down,
-            size: 18,
-            color: AppColors.textTertiary(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSupportedTile(TeachSource source) {
-    final bank = source.bank!;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: _SourceTile(
-        bank: bank,
-        label: bank.shortName,
-        title: context.l10nText(bank.name),
-        subtitle: context.l10nText('Teach a message it misses'),
-        subtitleColor: AppColors.textSecondary(context),
-        trailing: Icon(
-          AppIcons.chevron_right_rounded,
-          size: 18,
-          color: AppColors.textTertiary(context),
-        ),
-        onTap: () => _openSource(source),
-      ),
-    );
-  }
-}
-
-class _HubData {
-  const _HubData({
-    this.sources = const <TeachSource>[],
-    this.taughtByBank = const <int, int>{},
-  });
-
-  final List<TeachSource> sources;
-
-  /// Message types the user taught, by bank id.
-  final Map<int, int> taughtByBank;
-}
-
-class _SourceTile extends StatelessWidget {
-  const _SourceTile({
-    required this.bank,
-    required this.label,
-    required this.title,
-    required this.subtitle,
-    required this.subtitleColor,
-    required this.trailing,
-    required this.onTap,
-  });
-
-  final Bank? bank;
-  final String label;
-  final String title;
-  final String subtitle;
-  final Color subtitleColor;
-  final Widget trailing;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: TeachCard(
-        onTap: onTap,
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-        child: Row(
-          children: [
-            TeachBankAvatar(bank: bank, label: label, size: 44),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary(context),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: subtitleColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            trailing,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Asks which bank an unknown sender belongs to, so its logo and name show
-/// up. Pops with the [Bank] to save patterns under.
-class IdentifyBankSheet extends StatefulWidget {
-  const IdentifyBankSheet({super.key, required this.address});
-
-  final String address;
-
-  @override
-  State<IdentifyBankSheet> createState() => _IdentifyBankSheetState();
-}
-
-class _IdentifyBankSheetState extends State<IdentifyBankSheet> {
-  final CustomPatternService _service = CustomPatternService.instance;
-  final TextEditingController _searchController = TextEditingController();
-  final TextEditingController _nameController = TextEditingController();
-
-  List<Bank> _catalog = const [];
-  Bank? _selected;
-
-  /// The bank the sender's name points to. Listed first, but the user picks.
-  int? _bestMatchId;
-  bool _notListed = false;
-  bool _loading = true;
-  bool _continuing = false;
-  String _query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController.text = widget.address;
-    _load();
+    _imports.addListener(_followImports);
+    _service.changes.addListener(_followChanges);
+    unawaited(_refresh());
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
-    _nameController.dispose();
+    _imports.removeListener(_followImports);
+    _service.changes.removeListener(_followChanges);
+    _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    final catalog = await _service.catalogBanks();
-    final guess = CustomPatternService.guessBank(widget.address, catalog);
-    if (!mounted) return;
-    setState(() {
-      _catalog = guess == null
-          ? catalog
-          : [guess, ...catalog.where((bank) => bank.id != guess.id)];
-      _bestMatchId = guess?.id;
-      _loading = false;
-    });
+  bool get _isInFront => ModalRoute.of(context)?.isCurrent ?? true;
+
+  /// "Undo" on a note outlives the page it was given on.
+  void _followChanges() {
+    if (mounted && _senders != null && _isInFront) unawaited(_refresh());
   }
 
-  List<Bank> get _filtered {
-    final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return _catalog;
-    return _catalog
-        .where(
-          (bank) =>
-              bank.name.toLowerCase().contains(query) ||
-              bank.shortName.toLowerCase().contains(query),
-        )
-        .toList();
-  }
-
-  bool get _canContinue =>
-      !_continuing &&
-      (_notListed ? _nameController.text.trim().isNotEmpty : _selected != null);
-
-  Future<void> _continue() async {
-    setState(() => _continuing = true);
-    final Bank bank;
-    if (_notListed) {
-      bank = await _service.newCustomBank(
-        name: _nameController.text,
-        address: widget.address,
-      );
-    } else {
-      final picked = _selected!;
-      bank = Bank(
-        id: picked.id,
-        name: picked.name,
-        shortName: picked.shortName,
-        codes: [widget.address],
-        image: picked.image,
-        maskPattern: picked.maskPattern,
-        uniformMasking: picked.uniformMasking,
-        simBased: picked.simBased,
-        colors: picked.colors,
-      );
+  Future<void> _refresh({bool force = false}) async {
+    final run = ++_run;
+    void show(_Senders senders) {
+      if (!mounted || run != _run) return;
+      final before = _senders;
+      setState(() {
+        _senders = senders;
+        _hasFailed = false;
+      });
+      // A bank that was just taught has moved to the top, with what's left to
+      // do about it.
+      if (before != null &&
+          senders.oneStepLeft.any((row) => !before.isLeft(row.bank!.id)) &&
+          _scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
     }
-    if (mounted) Navigator.of(context).pop(bank);
+
+    try {
+      final before = _senders;
+      if (before != null && !force && !_service.hasSources) {
+        // Reading the inbox takes a moment. What was just taught doesn't
+        // have to wait for it.
+        show(await _Senders.of(await _service.sortAgain(before.sources)));
+      }
+      show(await _Senders.of(await _service.loadSources(force: force)));
+    } catch (error) {
+      debugPrint('debug: Inbox not read: ${error.runtimeType}');
+      if (mounted && _senders == null) setState(() => _hasFailed = true);
+    }
+  }
+
+  void _followImports() {
+    if (!mounted) return;
+    // The rows say whose payments are coming in.
+    setState(() {});
+    // With a bank's page on top, that has the note.
+    if (!_isInFront) return;
+    for (final bankId in [..._importing]) {
+      if (_imports.isRunning(bankId)) continue;
+      _importing.remove(bankId);
+      final result = _imports.takeResult(bankId);
+      if (result == null) continue;
+      final note = paymentsNote(context, result, afterSave: false);
+      if (note != null) showTeachNote(context, note);
+    }
+  }
+
+  Future<void> _open(_SenderRow row, {bool addAccountNow = false}) async {
+    if (_isOpening) return;
+    _isOpening = true;
+    final bank = row.bank;
+    if (addAccountNow && widget.returnBankOnFinish && bank != null) {
+      Navigator.of(context).pop(bank.id);
+      return;
+    }
+    final int? bankId;
+    try {
+      bankId = await openTeachBank(
+        context,
+        row.source,
+        addAccountNow: addAccountNow,
+        fromAddAccount: widget.returnBankOnFinish,
+      );
+    } finally {
+      _isOpening = false;
+    }
+    if (!mounted) return;
+    if (bankId != null && widget.returnBankOnFinish) {
+      Navigator.of(context).pop(bankId);
+      return;
+    }
+    final left = bankId ?? bank?.id;
+    if (left != null && _imports.isRunning(left)) _importing.add(left);
+    await _refresh();
+  }
+
+  Future<void> _openTaught() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const CustomPatternsPage()),
+    );
+    if (mounted) await _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final inputDecoration = InputDecoration(
-      isDense: true,
-      filled: true,
-      fillColor: AppColors.surfaceColor(context),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: AppColors.borderColor(context)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: AppColors.borderColor(context)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: AppColors.accent(context)),
-      ),
+    final senders = _senders;
+    return Scaffold(
+      backgroundColor: AppColors.background(context),
+      appBar: teachAppBar(context, context.l10nText('Teach a bank')),
+      body: senders != null
+          ? _buildList(senders)
+          : _hasFailed
+              ? TeachMessageState(
+                  icon: AppIcons.sms_outlined,
+                  title: context.l10nText("Couldn't read your SMS"),
+                  message: context.l10nText(
+                    'Make sure Totals is allowed to read SMS, then try again.',
+                  ),
+                  actionLabel: context.l10nText('Try again'),
+                  onAction: () {
+                    setState(() => _hasFailed = false);
+                    unawaited(_refresh(force: true));
+                  },
+                )
+              : const TeachLateSpinner(),
     );
+  }
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-      child: Container(
-        constraints: BoxConstraints(maxHeight: media.size.height * 0.88),
-        decoration: BoxDecoration(
-          color: AppColors.background(context),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+  Widget _buildList(_Senders senders) {
+    final isNew = senders.oneStepLeft.isEmpty && senders.taught.isEmpty;
+    // Someone new whose bank isn't found has to look for it.
+    final showsOthers = _showsOthers ?? (isNew && senders.unread.isEmpty);
+    return RefreshIndicator(
+      onRefresh: () => _refresh(force: true),
+      child: ListView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          4,
+          16,
+          // Clear of the phone's own bar.
+          24 + MediaQuery.viewPaddingOf(context).bottom,
         ),
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + media.viewPadding.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 16),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.slate400,
-                  borderRadius: BorderRadius.circular(2),
+        children: [
+          if (isNew)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                context.l10nText(
+                  'Pick your bank and answer a few questions about one of its messages. It all happens on your phone. Nothing is sent to us.',
+                ),
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: AppColors.textSecondary(context),
                 ),
               ),
             ),
-            Text(
-              '${context.l10nText('Which bank sends')} “${widget.address}”?',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
+          if (senders.oneStepLeft.isNotEmpty) ...[
+            TeachSectionLabel(context.l10nText('One step left')),
+            for (final row in senders.oneStepLeft)
+              _buildTile(
+                row,
+                subtitle: context.l10nText(
+                  'Add your account to see its payments',
+                ),
+                action: TeachPill(
+                  label: context.l10nText('Add Account'),
+                  onTap: () => _open(row, addAccountNow: true),
+                ),
+                isActionWide: true,
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              context.l10nText(
-                "Pick it so its name and logo show up. If it isn't listed, name it yourself.",
-              ),
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.35,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _query = value),
-              decoration: inputDecoration.copyWith(
-                hintText: context.l10nText('Search banks'),
-                prefixIcon: const Icon(AppIcons.search, size: 18),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Flexible(
-              child: _loading
-                  ? const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  : ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final bank in _filtered)
-                          _buildOption(
-                            selected: !_notListed && _selected?.id == bank.id,
-                            leading: TeachBankAvatar(
-                              bank: bank,
-                              label: bank.shortName,
-                              size: 34,
-                            ),
-                            title: context.l10nText(bank.shortName),
-                            subtitle: bank.id == _bestMatchId
-                                ? '${context.l10nText('Best match')} · '
-                                    '${context.l10nText(bank.name)}'
-                                : context.l10nText(bank.name),
-                            onTap: () => setState(() {
-                              _selected = bank;
-                              _notListed = false;
-                            }),
-                          ),
-                        _buildOption(
-                          selected: _notListed,
-                          leading: const TeachBankAvatar(
-                            bank: null,
-                            label: '+',
-                            size: 34,
-                          ),
-                          title: context.l10nText('Not in the list'),
-                          subtitle: context.l10nText('Name the bank yourself'),
-                          onTap: () => setState(() => _notListed = true),
-                        ),
-                      ],
-                    ),
-            ),
-            if (_notListed) ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: _nameController,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                decoration: inputDecoration.copyWith(
-                  labelText: context.l10nText('Bank name'),
+          ],
+          TeachSectionLabel(context.l10nText("Banks Totals can't read yet")),
+          if (senders.unread.isEmpty)
+            _buildPlainText(
+              context.l10nText('No new bank found in your SMS.'),
+            )
+          else
+            for (final row in senders.unread)
+              _buildTile(
+                row,
+                subtitle: _countText(row, isTwice: senders.isTwice(row)),
+                action: TeachPill(
+                  label: context.l10nText('Teach'),
+                  onTap: () => _open(row),
                 ),
               ),
+          const SizedBox(height: 12),
+          TeachFoldRow(
+            title: context.l10nText("Don't see your bank?"),
+            subtitle: context.l10nText('Show other senders'),
+            isOpen: showsOthers,
+            onTap: () => setState(() => _showsOthers = !showsOthers),
+          ),
+          if (showsOthers) ..._buildOthers(senders.others),
+          if (senders.taught.isNotEmpty) ...[
+            TeachSectionLabel(context.l10nText('Taught by you')),
+            for (final row in senders.taught)
+              _buildTile(
+                row,
+                subtitle: _imports.isRunning(row.bank!.id)
+                    ? context.l10nText('Adding your payments…')
+                    : senders.hasAccountHere(row.bank!.id)
+                        ? context
+                            .l10nText('New payments are added by themselves')
+                        : context.l10nText('Its account is in another profile'),
+              ),
+          ],
+          if (senders.supported.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            TeachFoldRow(
+              icon: AppIcons.check_circle_rounded,
+              iconColor: AppColors.incomeSuccess,
+              title: context.l10nFilled(
+                'Totals already reads {count} of your banks',
+                {'count': senders.supported.length},
+              ),
+              isOpen: _showsSupported,
+              onTap: () => setState(() => _showsSupported = !_showsSupported),
+            ),
+            if (_showsSupported) ...[
+              const SizedBox(height: 8),
+              for (final row in senders.supported)
+                _buildTile(
+                  row,
+                  subtitle: context.l10nText('Teach a message it misses'),
+                ),
             ],
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _canContinue ? _continue : null,
-                style: teachPrimaryButtonStyle(context),
-                child: Text(context.l10nText('Continue')),
+          ],
+          if (senders.hasTaught) ...[
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed: _openTaught,
+                child: Text(context.l10nText("What you've taught")),
               ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildOption({
-    required bool selected,
-    required Widget leading,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        child: Row(
-          children: [
-            leading,
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary(context),
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(
-              selected
-                  ? AppIcons.check_circle_rounded
-                  : AppIcons.add_circle_outline,
-              size: 20,
-              color: selected
-                  ? AppColors.accent(context)
-                  : AppColors.textTertiary(context),
-            ),
-          ],
+  /// Everyone else who sends SMS. A bank can be among them, so each shows the
+  /// start of its newest message to tell it by.
+  List<Widget> _buildOthers(List<_SenderRow> others) {
+    if (others.isEmpty) {
+      return [
+        const SizedBox(height: 10),
+        _buildPlainText(
+          context.l10nText(
+            'Totals needs at least one payment SMS from your bank on this phone.',
+          ),
+        ),
+      ];
+    }
+    return [
+      const SizedBox(height: 10),
+      _buildPlainText(
+        context.l10nText('Some banks send from a short number.'),
+      ),
+      for (final row in others)
+        _buildTile(
+          row,
+          subtitle: smsOnOneLine(row.source.messages.first.body),
+          action: TeachPill(
+            label: context.l10nText('Teach'),
+            filled: false,
+            onTap: () => _open(row),
+          ),
+        ),
+      const SizedBox(height: 6),
+      _buildPlainText(
+        context.l10nText(
+          'Not here either? Totals needs at least one payment SMS from your bank on this phone.',
         ),
       ),
+    ];
+  }
+
+  Widget _buildPlainText(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      );
+
+  Widget _buildTile(
+    _SenderRow row, {
+    required String subtitle,
+    Widget? action,
+    bool isActionWide = false,
+  }) {
+    final bank = row.bank;
+    final title =
+        bank == null ? row.source.address : context.l10nText(bank.name);
+    return TeachTile(
+      onTap: () => _open(row),
+      leading: TeachBankAvatar(
+        bank: bank,
+        label: bank?.name ?? row.source.address,
+        size: 44,
+      ),
+      words: [
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(context),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ],
+      action: action,
+      isActionWide: isActionWide,
+      mark: action != null
+          ? null
+          : Icon(
+              AppIcons.chevron_right_rounded,
+              size: 18,
+              color: AppColors.textSecondary(context),
+            ),
     );
+  }
+
+  String _countText(_SenderRow row, {required bool isTwice}) {
+    final payments = row.source.transactionLikeCount;
+    final count = payments == 1
+        ? context.l10nText('1 payment message')
+        : context.l10nFilled('{count} payment messages', {'count': payments});
+    return isTwice ? '${row.source.address} · $count' : count;
+  }
+}
+
+/// A sender in the list, with the bank it shows as.
+class _SenderRow {
+  const _SenderRow(this.source, this.bank);
+
+  final TeachSource source;
+
+  /// Null when it isn't known.
+  final Bank? bank;
+}
+
+/// Everyone in the inbox, sorted into the parts of the list.
+class _Senders {
+  _Senders._(
+    this.sources, {
+    required this.hasTaught,
+    required Set<int> withAccountHere,
+  }) : _withAccountHere = withAccountHere;
+
+  final List<TeachSource> sources;
+
+  /// The banks this profile has an account at.
+  final Set<int> _withAccountHere;
+
+  /// Taught, but there is no account to see the payments in.
+  final List<_SenderRow> oneStepLeft = <_SenderRow>[];
+
+  /// Taught, with an account.
+  final List<_SenderRow> taught = <_SenderRow>[];
+
+  /// Most likely banks with payments that Totals can't read yet.
+  final List<_SenderRow> unread = <_SenderRow>[];
+
+  /// Banks Totals reads by itself.
+  final List<_SenderRow> supported = <_SenderRow>[];
+
+  /// Everyone else, private numbers last. First the ones that are named like
+  /// a bank but never wrote about a payment, as far as Totals can tell. Most
+  /// only send adverts, "telebirr" to everyone, but a payment can be worded
+  /// in a way Totals doesn't recognize.
+  final List<_SenderRow> others = <_SenderRow>[];
+
+  /// Whether there is anything on the page with what was taught.
+  final bool hasTaught;
+
+  bool isLeft(int bankId) => oneStepLeft.any((row) => row.bank!.id == bankId);
+
+  bool hasAccountHere(int bankId) => _withAccountHere.contains(bankId);
+
+  /// Whether another row shows the same bank, for one that writes from two
+  /// different names.
+  bool isTwice(_SenderRow row) {
+    final bankId = row.bank?.id;
+    return bankId != null &&
+        unread.where((other) => other.bank?.id == bankId).length > 1;
+  }
+
+  static Future<_Senders> of(List<TeachSource> sources) async {
+    final service = CustomPatternService.instance;
+    final accountsHere = AccountRepository().getAccounts();
+    final patterns = await service.customPatterns();
+    final catalog = await service.catalogBanks();
+    // In any profile: a bank whose payments are in the other one isn't "one
+    // step" from anything here.
+    final withAccount = await AccountRepository().bankIdsOfAllProfiles();
+    final senders = _Senders._(
+      sources,
+      hasTaught: patterns.isNotEmpty || !(await service.ignoredKinds()).isEmpty,
+      withAccountHere: {for (final account in await accountsHere) account.bank},
+    );
+
+    final taughtSenders = {
+      for (final pattern in patterns) pattern.bankId: pattern.senderId,
+    };
+    void addTaught(TeachSource source, Bank bank) =>
+        (withAccount.contains(bank.id) ? senders.taught : senders.oneStepLeft)
+            .add(_SenderRow(source, bank));
+
+    for (final source in sources) {
+      final bank = source.bank;
+      if (bank != null && taughtSenders.remove(bank.id) != null) {
+        addTaught(source, bank);
+      } else if (bank != null && source.patternCount > 0) {
+        senders.supported.add(_SenderRow(source, bank));
+      } else if (!source.isLikelyBank || source.transactionLikeCount == 0) {
+        senders.others.add(_SenderRow(source, null));
+      } else {
+        senders.unread.add(
+          _SenderRow(
+            source,
+            bank ?? CustomPatternService.namedBank(source.address, catalog),
+          ),
+        );
+      }
+    }
+    // Taught, and none of their messages are on this phone anymore.
+    for (final MapEntry(key: bankId, value: sender) in taughtSenders.entries) {
+      final bank = catalog.where((bank) => bank.id == bankId).firstOrNull;
+      if (bank == null) continue;
+      addTaught(
+        TeachSource(
+          key: 'bank:$bankId',
+          bank: bank,
+          address: sender,
+          messages: const [],
+          transactionLikeCount: 0,
+          patternCount: 1,
+        ),
+        bank,
+      );
+    }
+    return senders;
   }
 }

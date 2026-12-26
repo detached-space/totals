@@ -2227,6 +2227,8 @@ class AppLocalizations {
     "Wegagen Bank": "ወጋገን ባንክ",
     "Zamzam": "ዘምዘም",
     "Zamzam Bank": "ዘምዘም ባንክ",
+    "Abay": "ዓባይ",
+    "Abay Bank": "ዓባይ ባንክ",
     "Apollo": "አፖሎ",
     "CBEBirr": "CBE ብር",
     "CBE Birr": "CBE ብር",
@@ -2421,5 +2423,23 @@ extension AppLocalizationsContext on BuildContext {
   String l10nTextRead(String fallback) {
     final language = read<ThemeProvider>().appLanguage;
     return AppLocalizations.translateText(language, fallback);
+  }
+
+  /// A whole sentence with blanks, e.g. `'{read} of {total} messages'`. The
+  /// sentence is translated first and the blanks filled after, so another
+  /// language can put them in its own order.
+  String l10nFilled(String sentence, Map<String, Object> blanks) =>
+      _fillBlanks(l10nText(sentence), blanks);
+
+  /// [l10nFilled] outside of build methods.
+  String l10nFilledRead(String sentence, Map<String, Object> blanks) =>
+      _fillBlanks(l10nTextRead(sentence), blanks);
+
+  static String _fillBlanks(String sentence, Map<String, Object> blanks) {
+    var filled = sentence;
+    for (final entry in blanks.entries) {
+      filled = filled.replaceAll('{${entry.key}}', '${entry.value}');
+    }
+    return filled;
   }
 }

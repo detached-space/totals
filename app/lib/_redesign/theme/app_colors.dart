@@ -40,6 +40,7 @@ class AppColors {
   static const Color darkText = Color(0xFFE9ECEF);
   static const Color darkTextSecondary = Color(0xFFADB5BD);
   static const Color darkTextTertiary = Color(0xFF6C757D);
+  static const Color darkTextAnswered = Color(0xFF868E96);
 
   /// The silver accent, a step below [darkText] so filled accents (buttons, the tools
   /// button, selections) don't glare.
@@ -63,6 +64,11 @@ class AppColors {
 
   static Color textTertiary(BuildContext context) =>
       isDark(context) ? darkTextTertiary : slate400;
+
+  /// Words that have been dealt with. They step back behind the others, but
+  /// stay readable (4.5:1 on a card), which [textTertiary] isn't.
+  static Color textAnswered(BuildContext context) =>
+      isDark(context) ? darkTextAnswered : slate500;
 
   static Color borderColor(BuildContext context) =>
       isDark(context) ? darkBorder : border;

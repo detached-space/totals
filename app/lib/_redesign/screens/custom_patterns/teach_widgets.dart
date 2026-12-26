@@ -1,8 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
+import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/services/custom_pattern_service.dart'
+    show isNumberSender, isPrivatePhoneNumber;
 
-/// Bank logo, or initials when there's no bank (an unknown sender).
+/// Bank logo, or initials when there's no bank (an unknown sender). A number
+/// has none.
 class TeachBankAvatar extends StatelessWidget {
   const TeachBankAvatar({
     super.key,
@@ -20,14 +27,22 @@ class TeachBankAvatar extends StatelessWidget {
     final fallback = Container(
       color: AppColors.mutedFill(context),
       alignment: Alignment.center,
-      child: Text(
-        _initials(label),
-        style: TextStyle(
-          fontSize: size * 0.34,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textSecondary(context),
-        ),
-      ),
+      child: isNumberSender(label)
+          ? Icon(
+              isPrivatePhoneNumber(label)
+                  ? AppIcons.person_outline
+                  : AppIcons.sms_outlined,
+              size: size * 0.45,
+              color: AppColors.textSecondary(context),
+            )
+          : Text(
+              _initials(label),
+              style: TextStyle(
+                fontSize: size * 0.34,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
     );
     final image = bank?.image ?? '';
 
@@ -80,7 +95,7 @@ class TeachSectionLabel extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.6,
-          color: AppColors.textTertiary(context),
+          color: AppColors.textSecondary(context),
         ),
       ),
     );
@@ -121,6 +136,12 @@ class TeachCard extends StatelessWidget {
   }
 }
 
+/// A button's own text style takes the place of the theme's, font and all, so
+/// it has to begin with that one.
+TextStyle? _buttonText(BuildContext context, FontWeight weight) => Theme.of(
+      context,
+    ).textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: weight);
+
 ButtonStyle teachPrimaryButtonStyle(BuildContext context) {
   return ElevatedButton.styleFrom(
     padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
@@ -129,9 +150,22 @@ ButtonStyle teachPrimaryButtonStyle(BuildContext context) {
     elevation: 0,
     disabledBackgroundColor: AppColors.mutedFill(context),
     disabledForegroundColor: AppColors.textTertiary(context),
-    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+    textStyle: _buttonText(context, FontWeight.w700),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
   );
+}
+
+/// How tall a button in either style is, for the place of one that isn't
+/// there right now.
+double teachButtonHeight(BuildContext context) {
+  final text = TextPainter(
+    text: TextSpan(text: ' ', style: _buttonText(context, FontWeight.w700)),
+    textScaler: MediaQuery.textScalerOf(context),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final height = text.height + 28;
+  text.dispose();
+  return math.max(kMinInteractiveDimension, height);
 }
 
 ButtonStyle teachSecondaryButtonStyle(BuildContext context) {
@@ -139,7 +173,7 @@ ButtonStyle teachSecondaryButtonStyle(BuildContext context) {
     padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
     foregroundColor: AppColors.textPrimary(context),
     side: BorderSide(color: AppColors.borderColor(context)),
-    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    textStyle: _buttonText(context, FontWeight.w600),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
   );
 }
@@ -147,6 +181,11 @@ ButtonStyle teachSecondaryButtonStyle(BuildContext context) {
 /// App bar matching the redesign's flat sub-pages.
 AppBar teachAppBar(BuildContext context, String title) {
   return AppBar(
+    leading: IconButton(
+      tooltip: context.l10nText('Back'),
+      onPressed: () => Navigator.of(context).maybePop(),
+      icon: const Icon(AppIcons.arrow_back_rounded),
+    ),
     title: Text(
       title,
       style: Theme.of(context).textTheme.titleMedium?.copyWith(

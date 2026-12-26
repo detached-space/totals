@@ -78,7 +78,7 @@ const String addBankAccountsDarkPreviewPlaceholderAsset =
 const String addBankAccountsDarkPreviewCacheKey =
     'dark-tutorials/add_account.mp4';
 const String addBankAccountsPreviewDescription =
-    'Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep Sync SMS History on to import past transactions.';
+    'Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep “Bring in old payments” on.';
 const int _featurePreviewCacheSize = 100 * 1024 * 1024;
 const int _featurePreviewCacheFileSize = 20 * 1024 * 1024;
 

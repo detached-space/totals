@@ -74,7 +74,11 @@ class SyncEnqueuer {
 
       if (enqueuedAny) _signalDrain();
     } catch (error) {
-      if (kDebugMode) debugPrint('debug: SyncEnqueuer.onEntityWritten: $error');
+      if (kDebugMode) {
+        debugPrint(
+          'debug: SyncEnqueuer.onEntityWritten: ${error.runtimeType}',
+        );
+      }
     }
   }
 
@@ -127,7 +131,11 @@ class SyncEnqueuer {
         _signalDrain();
       }
     } catch (error) {
-      if (kDebugMode) debugPrint('debug: SyncEnqueuer.onManyWritten: $error');
+      if (kDebugMode) {
+        debugPrint(
+          'debug: SyncEnqueuer.onManyWritten: ${error.runtimeType}',
+        );
+      }
     }
   }
 

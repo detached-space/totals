@@ -14,6 +14,7 @@ import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/utils/text_utils.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/_redesign/widgets/full_account_number_sheet.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/utils/account_sort.dart';
 
@@ -59,7 +60,8 @@ class _VerifyPaymentsPageState extends State<VerifyPaymentsPage> {
     super.dispose();
   }
 
-  Future<void> _loadAccounts() async {
+  /// [select] is the number of an account that just got its whole number.
+  Future<void> _loadAccounts({String? select}) async {
     final accounts = await _accountRepo.getAccounts();
     final banks = {
       for (final bank in AllBanksFromAssets.getAllBanks()) bank.id: bank,
@@ -81,6 +83,13 @@ class _VerifyPaymentsPageState extends State<VerifyPaymentsPage> {
     if (mounted) {
       setState(() {
         _accounts = filtered;
+        final bankId = _selectedAccount?.bank;
+        if (select != null) {
+          _selectedAccount = filtered
+              .where((account) =>
+                  account.bank == bankId && account.accountNumber == select)
+              .firstOrNull;
+        }
         // Select first account by default
         if (filtered.isNotEmpty && _selectedAccount == null) {
           _selectedAccount = filtered.first;
@@ -387,6 +396,20 @@ class _VerifyPaymentsPageState extends State<VerifyPaymentsPage> {
       return;
     }
 
+    // A payment can't be found with hidden digits.
+    final account = _selectedAccount!;
+    final accountNumber = await fullAccountNumber(
+      context,
+      bankId: account.bank,
+      accountNumber: account.accountNumber,
+      question: 'Type your full account number to check the payment.',
+    );
+    if (accountNumber == null || !mounted) return;
+    if (accountNumber != account.accountNumber) {
+      await _loadAccounts(select: accountNumber);
+      if (!mounted) return;
+    }
+
     setState(() {
       _isSearching = true;
       _foundTransactions = [];
@@ -396,8 +419,8 @@ class _VerifyPaymentsPageState extends State<VerifyPaymentsPage> {
     try {
       final requestBody = {
         'reference': reference.trim(),
-        'account': _selectedAccount!.accountNumber,
-        'bankId': _selectedAccount!.bank,
+        'account': accountNumber,
+        'bankId': account.bank,
       };
 
       final response = await http

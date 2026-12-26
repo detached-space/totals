@@ -36,15 +36,18 @@ class FailedParseReviewService {
     return candidate.id;
   }
 
-  Future<void> confirmCandidate(String id) async {
+  /// "Yes": the message goes to the list of messages Totals couldn't read,
+  /// where it can be taught. Returns the question, or null when there's
+  /// nothing to add it to.
+  Future<FailedParseReviewQuestion?> confirmCandidate(String id) async {
     final candidates = await _readCandidates();
     final candidate = candidates.remove(id);
     await _writeCandidates(candidates);
-    if (candidate == null) return;
+    if (candidate == null) return null;
 
     final hasRegisteredAccount = (await AccountRepository().getAccounts())
         .any((account) => account.bank == candidate.bankId);
-    if (!hasRegisteredAccount) return;
+    if (!hasRegisteredAccount) return null;
 
     final repo = FailedParseRepository();
     final existing = await repo.getAll();
@@ -55,7 +58,7 @@ class FailedParseReviewService {
           item.body == candidate.body &&
           item.timestamp == candidate.timestamp,
     );
-    if (alreadyRecorded) return;
+    if (alreadyRecorded) return candidate.question;
 
     await repo.add(
       FailedParse(
@@ -65,6 +68,7 @@ class FailedParseReviewService {
         timestamp: candidate.timestamp,
       ),
     );
+    return candidate.question;
   }
 
   Future<void> discardCandidate(String id) async {

@@ -35,6 +35,13 @@ class NotificationService {
   static const String _spendingSummaryChannelId = 'spending_summaries';
   static const String _accountSyncChannelId = 'account_sync';
   static const String _accountSyncCompleteChannelId = 'account_sync_complete';
+  // How the phone's settings list them.
+  static const String _accountSyncChannelName = 'Adding old payments';
+  static const String _accountSyncChannelDescription =
+      'Shows while payments from your old messages are added';
+  static const String _accountSyncCompleteChannelName = 'Old payments added';
+  static const String _accountSyncCompleteChannelDescription =
+      'Tells what was added from your old messages';
   static const String _budgetChannelId = 'budgets';
   static const String _sharedExpensesChannelId = 'shared_expenses';
   static const String _loanDebtRemindersChannelId = 'loan_debt_reminders';
@@ -42,6 +49,7 @@ class NotificationService {
   static const String _historyPrefsKey = 'notification_history_v1';
   static const String _counterpartyActionPrefix = 'txname:';
   static const String _sharedExpensesPayload = 'shared_expenses';
+  static const String _unreadPaymentsPayload = 'unread_payments';
   static const String _sharedExpensesPayloadPrefix = 'shared_expenses:';
   static const String _accountReparseResultPayloadPrefix =
       'account_reparse_result:';
@@ -108,16 +116,16 @@ class NotificationService {
     await androidPlugin?.createNotificationChannel(
       const AndroidNotificationChannel(
         _accountSyncChannelId,
-        'Account sync',
-        description: 'Background sync of account transactions',
+        _accountSyncChannelName,
+        description: _accountSyncChannelDescription,
         importance: Importance.low,
       ),
     );
     await androidPlugin?.createNotificationChannel(
       const AndroidNotificationChannel(
         _accountSyncCompleteChannelId,
-        'Account sync results',
-        description: 'Completion summaries for account transaction syncs',
+        _accountSyncCompleteChannelName,
+        description: _accountSyncCompleteChannelDescription,
         importance: Importance.defaultImportance,
       ),
     );
@@ -200,7 +208,7 @@ class NotificationService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed handling notification tap: $e');
+        print('debug: Failed handling notification tap: ${e.runtimeType}');
       }
     }
   }
@@ -220,10 +228,6 @@ class NotificationService {
       ); // Remove 'tx:'
       final categoryId = int.tryParse(parts[1]);
       if (categoryId == null) return;
-
-      if (kDebugMode) {
-        print('debug: Quick categorize: $reference -> category $categoryId');
-      }
 
       // Find and update the transaction
       final txRepo = TransactionRepository();
@@ -269,7 +273,7 @@ class NotificationService {
       BackgroundRefreshSignalService.notifyDataChanged();
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Quick categorize failed: $e');
+        print('debug: Quick categorize failed: ${e.runtimeType}');
       }
     }
   }
@@ -323,7 +327,7 @@ class NotificationService {
       );
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Counterparty input failed: $e');
+        print('debug: Counterparty input failed: ${e.runtimeType}');
       }
     }
   }
@@ -342,8 +346,14 @@ class NotificationService {
       if (candidateId.trim().isEmpty) return;
 
       if (decision == 'yes') {
-        await FailedParseReviewService.instance.confirmCandidate(candidateId);
+        // "Yes" alone adds nothing yet: say so where it was tapped, and let
+        // the note lead to where the payment is added.
+        final question =
+            await FailedParseReviewService.instance.confirmCandidate(candidateId);
         BackgroundRefreshSignalService.notifyDataChanged();
+        if (question != null && await _showNotAddedYetNote(question)) {
+          return;
+        }
       } else if (decision == 'undo') {
         // "No" was a slip: ask again, in the same place.
         final question =
@@ -372,7 +382,7 @@ class NotificationService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed parse review action failed: $e');
+        print('debug: Failed parse review action failed: ${e.runtimeType}');
       }
     }
   }
@@ -395,6 +405,8 @@ class NotificationService {
       }
       return CategorizeTransactionIntent(reference);
     }
+
+    if (raw == _unreadPaymentsPayload) return const OpenUnreadPaymentsIntent();
 
     if (raw == _sharedExpensesPayload) {
       return const OpenSharedExpensesIntent();
@@ -440,7 +452,9 @@ class NotificationService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed reading launch notification details: $e');
+        print(
+          'debug: Failed reading launch notification details: ${e.runtimeType}',
+        );
       }
     }
   }
@@ -453,8 +467,23 @@ class NotificationService {
       return status.isGranted;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to check notification permission status: $e');
+        print(
+          'debug: Failed to check notification permission status: '
+          '${e.runtimeType}',
+        );
       }
+      return false;
+    }
+  }
+
+  /// Whether the phone is known to hide Totals' notifications. False when it
+  /// can't be told, e.g. where the plugin isn't available: better to try.
+  Future<bool> areBlocked() async {
+    if (kIsWeb) return false;
+    try {
+      final status = await Permission.notification.status;
+      return status.isDenied || status.isPermanentlyDenied;
+    } catch (_) {
       return false;
     }
   }
@@ -490,7 +519,9 @@ class NotificationService {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Notification permission request failed: $e');
+        print(
+          'debug: Notification permission request failed: ${e.runtimeType}',
+        );
       }
       return false;
     } finally {
@@ -531,9 +562,6 @@ class NotificationService {
       final actions = await _buildTransactionActions(transaction);
       if (kDebugMode) {
         print('debug: Transaction notification actions: ${actions.length}');
-        for (final a in actions) {
-          print('debug:   - ${a.title} (${a.id})');
-        }
       }
 
       await _plugin.show(
@@ -564,7 +592,9 @@ class NotificationService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show transaction notification: $e');
+        print(
+          'debug: Failed to show transaction notification: ${e.runtimeType}',
+        );
       }
     }
   }
@@ -578,7 +608,9 @@ class NotificationService {
       await _plugin.cancel(_notificationId(transaction));
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to dismiss transaction notification: $e');
+        print(
+          'debug: Failed to dismiss transaction notification: ${e.runtimeType}',
+        );
       }
     }
     if (removeFromHistory) {
@@ -614,7 +646,10 @@ class NotificationService {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show test transaction notification: $e');
+        print(
+          'debug: Failed to show test transaction notification: '
+          '${e.runtimeType}',
+        );
       }
       return false;
     }
@@ -649,13 +684,14 @@ class NotificationService {
               'Was this a transaction?\n$preview',
             ),
             actions: [
+              // Both stay up: a note about what the answer did takes their
+              // place.
               AndroidNotificationAction(
                 'fp|yes|$reviewId',
                 'Yes',
                 showsUserInterface: false,
+                cancelNotification: false,
               ),
-              // Stays up: the note that it's remembered, with Undo, takes
-              // its place.
               AndroidNotificationAction(
                 'fp|no|$reviewId',
                 'No',
@@ -670,7 +706,44 @@ class NotificationService {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show failed parse review notification: $e');
+        print(
+          'debug: Failed to show failed parse review notification: '
+          '${e.runtimeType}',
+        );
+      }
+      return false;
+    }
+  }
+
+  /// Takes the place of a question answered "Yes": the payment isn't in
+  /// Totals yet, and a tap opens the list where it's added. Stays until it's
+  /// tapped or swiped away.
+  Future<bool> _showNotAddedYetNote(FailedParseReviewQuestion question) async {
+    try {
+      const text = 'Not added yet. Tap here to add it.';
+      await _plugin.show(
+        _failedParseReviewNotificationId(question.id),
+        '${question.bankName} transaction review',
+        text,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _failedParseReviewChannelId,
+            'Failed parse review',
+            channelDescription: 'Prompts to confirm unparsed bank transactions',
+            importance: Importance.high,
+            priority: Priority.high,
+            onlyAlertOnce: true,
+            silent: true,
+            styleInformation: const BigTextStyleInformation(text),
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+        payload: _unreadPaymentsPayload,
+      );
+      return true;
+    } catch (e) {
+      if (kDebugMode) {
+        print('debug: Failed to show the not-added-yet note: ${e.runtimeType}');
       }
       return false;
     }
@@ -715,7 +788,9 @@ class NotificationService {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show the not-asked-again note: $e');
+        print(
+          'debug: Failed to show the not-asked-again note: ${e.runtimeType}',
+        );
       }
       return false;
     }
@@ -762,7 +837,9 @@ class NotificationService {
       return actions;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to build quick category actions: $e');
+        print(
+          'debug: Failed to build quick category actions: ${e.runtimeType}',
+        );
       }
       return [];
     }
@@ -795,7 +872,10 @@ class NotificationService {
       return '${labels.first} +${labels.length - 1}';
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to resolve notification category label: $e');
+        print(
+          'debug: Failed to resolve notification category label: '
+          '${e.runtimeType}',
+        );
       }
       return null;
     }
@@ -938,7 +1018,10 @@ class NotificationService {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show spending summary notification: $e');
+        print(
+          'debug: Failed to show spending summary notification: '
+          '${e.runtimeType}',
+        );
       }
       return false;
     }
@@ -1122,7 +1205,9 @@ class NotificationService {
       await _plugin.cancel(dataSyncResultNotificationId);
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to dismiss data sync notification: $e');
+        print(
+          'debug: Failed to dismiss data sync notification: ${e.runtimeType}',
+        );
       }
     }
   }
@@ -1133,6 +1218,7 @@ class NotificationService {
     required int bankId,
     required String stage,
     required double progress,
+    String? title,
     String? bankLabel,
     bool includePercentInBody = true,
   }) async {
@@ -1141,7 +1227,8 @@ class NotificationService {
 
       final clamped = progress.clamp(0.0, 1.0);
       final percent = (clamped * 100).round();
-      final title = bankLabel == null ? 'Syncing account' : '$bankLabel sync';
+      final heading = title ??
+          (bankLabel == null ? 'Syncing account' : '$bankLabel sync');
       final maskedAccount = accountLabel?.trim().isNotEmpty == true
           ? accountLabel!.trim()
           : _maskAccountNumber(accountNumber);
@@ -1154,13 +1241,13 @@ class NotificationService {
 
       await _plugin.show(
         _accountSyncNotificationId(accountNumber, bankId),
-        title,
+        heading,
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(
             _accountSyncChannelId,
-            'Account sync',
-            channelDescription: 'Background sync of account transactions',
+            _accountSyncChannelName,
+            channelDescription: _accountSyncChannelDescription,
             importance: Importance.low,
             priority: Priority.low,
             showProgress: true,
@@ -1180,7 +1267,7 @@ class NotificationService {
       );
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show account sync progress: $e');
+        print('debug: Failed to show account sync progress: ${e.runtimeType}');
       }
     }
   }
@@ -1188,6 +1275,7 @@ class NotificationService {
   Future<void> showAccountSyncComplete({
     required String accountNumber,
     required int bankId,
+    String? title,
     String? bankLabel,
     String? message,
     String? payload,
@@ -1195,23 +1283,23 @@ class NotificationService {
     try {
       await ensureInitialized();
 
-      final title = bankLabel == null
-          ? 'Account sync complete'
-          : '$bankLabel sync complete';
+      final heading = title ??
+          (bankLabel == null
+              ? 'Account sync complete'
+              : '$bankLabel sync complete');
       final body = message ?? 'Your transactions are up to date.';
       final id = _accountSyncNotificationId(accountNumber, bankId);
 
       await _plugin.cancel(id);
       await _plugin.show(
         id,
-        title,
+        heading,
         body,
         const NotificationDetails(
           android: AndroidNotificationDetails(
             _accountSyncCompleteChannelId,
-            'Account sync results',
-            channelDescription:
-                'Completion summaries for account transaction syncs',
+            _accountSyncCompleteChannelName,
+            channelDescription: _accountSyncCompleteChannelDescription,
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
             autoCancel: true,
@@ -1224,12 +1312,14 @@ class NotificationService {
       );
       await _recordHistory(
         channel: _accountSyncCompleteChannelId,
-        title: title,
+        title: heading,
         body: body,
       );
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show account sync completion: $e');
+        print(
+          'debug: Failed to show account sync completion: ${e.runtimeType}',
+        );
       }
       await dismissAccountSyncNotification(
         accountNumber: accountNumber,
@@ -1247,7 +1337,10 @@ class NotificationService {
       await _plugin.cancel(_accountSyncNotificationId(accountNumber, bankId));
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to dismiss account sync notification: $e');
+        print(
+          'debug: Failed to dismiss account sync notification: '
+          '${e.runtimeType}',
+        );
       }
     }
   }
@@ -1278,7 +1371,9 @@ class NotificationService {
       await _recordHistory(channel: _budgetChannelId, title: title, body: body);
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show budget alert notification: $e');
+        print(
+          'debug: Failed to show budget alert notification: ${e.runtimeType}',
+        );
       }
     }
   }
@@ -1338,7 +1433,7 @@ class NotificationService {
       );
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to schedule loan/debt reminder: $e');
+        print('debug: Failed to schedule loan/debt reminder: ${e.runtimeType}');
       }
     }
   }
@@ -1396,7 +1491,7 @@ class NotificationService {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show loan/debt reminder: $e');
+        print('debug: Failed to show loan/debt reminder: ${e.runtimeType}');
       }
       return false;
     }
@@ -1410,7 +1505,7 @@ class NotificationService {
       await _plugin.cancel(_loanDebtReturnReminderNotificationId(reference));
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to cancel loan/debt reminder: $e');
+        print('debug: Failed to cancel loan/debt reminder: ${e.runtimeType}');
       }
     }
   }
@@ -1464,7 +1559,10 @@ class NotificationService {
       );
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show shared expense nudge notification: $e');
+        print(
+          'debug: Failed to show shared expense nudge notification: '
+          '${e.runtimeType}',
+        );
       }
     }
   }
@@ -1505,7 +1603,10 @@ class NotificationService {
       );
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to show shared expense event notification: $e');
+        print(
+          'debug: Failed to show shared expense event notification: '
+          '${e.runtimeType}',
+        );
       }
     }
   }
@@ -1525,7 +1626,10 @@ class NotificationService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Failed to dismiss legacy shared expense fallback: $e');
+        print(
+          'debug: Failed to dismiss legacy shared expense fallback: '
+          '${e.runtimeType}',
+        );
       }
     }
   }
@@ -1727,17 +1831,10 @@ class NotificationService {
 
   static String _formatSyncProgressStage(String stage, int percent) {
     final trimmed = stage.trim();
-    final normalizedStage = trimmed.replaceFirst(
-      RegExp(
-        r'^Parsing\s+\d+\s*/\s*\d+\s+messages\.\.\.$',
-        caseSensitive: false,
-      ),
-      'Parsing messages...',
-    );
-    if (normalizedStage.isEmpty) {
+    if (trimmed.isEmpty) {
       return '$percent%';
     }
-    return '$normalizedStage ($percent%)';
+    return '$trimmed ($percent%)';
   }
 
   Future<List<NotificationHistoryEntry>> getNotificationHistory() async {
@@ -1866,10 +1963,6 @@ class NotificationHistoryEntry {
 void notificationTapBackground(NotificationResponse response) {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
-
-  if (kDebugMode) {
-    print('debug: Background notification action: ${response.actionId}');
-  }
 
   if (response.notificationResponseType !=
       NotificationResponseType.selectedNotificationAction) {

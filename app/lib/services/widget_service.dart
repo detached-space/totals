@@ -67,7 +67,7 @@ class WidgetService {
     try {
       await _refreshExpenseWidget();
     } catch (e) {
-      print('Error refreshing expense widget: $e');
+      print('Error refreshing expense widget: ${e.runtimeType}');
     }
     if (updateRefreshState) {
       await WidgetRefreshStateService.instance.setLastRefreshAt(DateTime.now());
@@ -115,9 +115,7 @@ class WidgetService {
 
     await HomeWidget.updateWidget(androidName: expenseAndroidWidgetName);
 
-    print(
-      'Expense widget updated: $formattedAmount / $formattedIncome at $lastUpdated',
-    );
+    print('Expense widget updated at $lastUpdated');
   }
 
   static Future<void> refreshBudgetWidget({
@@ -258,7 +256,7 @@ class WidgetService {
 
       print('Budget widget updated');
     } catch (e) {
-      print('Error updating budget widget: $e');
+      print('Error updating budget widget: ${e.runtimeType}');
     }
   }
 

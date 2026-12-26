@@ -81,7 +81,9 @@ void callbackDispatcher() {
           return result != TelegramBackupAttemptResult.retry;
         } catch (error) {
           if (kDebugMode) {
-            debugPrint('debug: Telegram backup worker failed: $error');
+            debugPrint(
+              'debug: Telegram backup worker failed: ${error.runtimeType}',
+            );
           }
           return false;
         }
@@ -165,7 +167,7 @@ void callbackDispatcher() {
       return true;
     } catch (e) {
       if (kDebugMode) {
-        print('debug: Daily spending worker failed: $e');
+        print('debug: Daily spending worker failed: ${e.runtimeType}');
       }
       return true;
     }
@@ -183,7 +185,7 @@ Future<void> _syncMissedBankSmsBestEffort(SmsService smsService) async {
     }
   } catch (error) {
     if (kDebugMode) {
-      debugPrint('debug: Background SMS catch-up failed: $error');
+      debugPrint('debug: Background SMS catch-up failed: ${error.runtimeType}');
     }
   }
 }

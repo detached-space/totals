@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/utils/account_number.dart';
 
 final List<Bank> _knownBanks = AllBanksFromAssets.getAllBanks();
 final Set<int> _knownBankIds = {
@@ -158,7 +159,12 @@ class AccountSharePayload {
   Map<String, dynamic> toJson() {
     return {
       'profile': name,
-      'accounts': accounts.map((entry) => entry.toJson(fallbackName: name)).toList(),
+      'accounts': [
+        for (final entry in accounts)
+          // Nobody could send money to it.
+          if (!hasHiddenDigits(entry.accountNumber))
+            entry.toJson(fallbackName: name),
+      ],
     };
   }
 

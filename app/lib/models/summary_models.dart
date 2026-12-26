@@ -1,3 +1,4 @@
+import 'package:totals/utils/account_number.dart';
 import 'package:totals/utils/account_reconciliation.dart';
 
 class BankSummary {
@@ -38,6 +39,8 @@ class BankSummary {
 
 class AccountSummary {
   final int bankId;
+
+  /// Can be the way an SMS shows it, see [hasWholeNumber].
   final String accountNumber;
   final String accountHolderName;
   final double totalTransactions;
@@ -83,6 +86,9 @@ class AccountSummary {
       this.reconciliationTransactionReferences = const <String>[],
       this.reconciliationMismatchPeriods =
           const <ReconciliationMismatchPeriod>[]});
+
+  /// Whether somebody else can send money to it with this number.
+  bool get hasWholeNumber => isWholeAccountNumber(accountNumber);
 }
 
 class AllSummary {

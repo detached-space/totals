@@ -3366,7 +3366,8 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
         widgetFeedback = await _syncHomescreenWidgetSelection(savedBudget);
       } catch (error, stackTrace) {
         debugPrint(
-          'debug: Error syncing homescreen widget after saving budget: $error',
+          'debug: Error syncing homescreen widget after saving budget: '
+          '${error.runtimeType}',
         );
         debugPrintStack(stackTrace: stackTrace);
         widgetFeedback =
@@ -3383,7 +3384,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
         );
       }
     } catch (error, stackTrace) {
-      debugPrint('debug: Error saving budget: $error');
+      debugPrint('debug: Error saving budget: ${error.runtimeType}');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

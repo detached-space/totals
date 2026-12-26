@@ -15,6 +15,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/widgets/category_filter_chip.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/data/consts.dart';
 import 'package:totals/models/bank.dart' as bank_model;
@@ -25,7 +26,7 @@ import 'package:totals/providers/transaction_provider.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 import 'package:totals/repositories/transaction_location_repository.dart';
-import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_bank_flow.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -34,11 +35,15 @@ import 'package:totals/services/account_transaction_reparse_service.dart';
 import 'package:totals/services/account_sync_status_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/bank_detection_service.dart';
+import 'package:totals/services/bank_import_queue.dart';
 import 'package:totals/services/bank_statement_description_service.dart';
 import 'package:totals/services/bank_statement_pdf_service.dart';
 import 'package:totals/services/fallback_sms_parser.dart';
+import 'package:totals/services/payments_import_tracker.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/utils/app_date_format.dart';
+import 'package:totals/utils/account_identity.dart';
+import 'package:totals/utils/account_number.dart';
 import 'package:totals/utils/account_reconciliation.dart';
 import 'package:totals/utils/category_filter_utils.dart';
 import 'package:totals/utils/reconciliation_ledger_filter.dart';
@@ -49,6 +54,9 @@ import 'package:totals/utils/transaction_location_filter_utils.dart';
 import 'package:totals/_redesign/screens/loans_page.dart';
 import 'package:totals/widgets/add_cash_transaction_sheet.dart';
 import 'package:totals/widgets/inline_bank_selector.dart';
+import 'package:totals/_redesign/widgets/account_sheet_parts.dart';
+import 'package:totals/_redesign/widgets/full_account_number_sheet.dart';
+import 'package:totals/_redesign/widgets/settled_bottom_sheet.dart';
 import 'package:totals/_redesign/widgets/transaction_category_sheet.dart';
 import 'package:totals/_redesign/widgets/credit_debit_breakdown_sheet.dart';
 import 'package:totals/_redesign/widgets/transaction_details_sheet.dart';
@@ -302,6 +310,9 @@ String _normalizeBankToken(String value) {
 }
 
 String _bankDedupeKey(bank_model.Bank bank) {
+  // One the user named is a bank of its own, whatever it is called. Two names
+  // in Amharic look the same here: no letter of either is left.
+  if (CustomPatternConstants.isCustomBankId(bank.id)) return 'own:${bank.id}';
   final short = _normalizeBankToken(bank.shortName);
   final name = _normalizeBankToken(bank.name);
   if (short.contains('mpesa') || name.contains('mpesa')) {
@@ -1991,6 +2002,12 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
 
   void openAccountsTab() {
     _setTopTab(_TopTab.accounts);
+  }
+
+  /// Shows one bank: its accounts, their balances and its payments.
+  void openBank(int bankId) {
+    _setTopTab(_TopTab.accounts);
+    setState(() => _selectedBankId = bankId);
   }
 
   void _toggleSelection(Transaction transaction) {
@@ -3777,9 +3794,12 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
                   accounts.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 _CashActionButton(
-                  label: isSelectedBankSyncing
-                      ? 'Syncing accounts...'
-                      : 'Reparse accounts',
+                  label: !isSelectedBankSyncing
+                      ? 'Reparse accounts'
+                      : PaymentsImportTracker.instance
+                              .isRunning(_selectedBankId!)
+                          ? BankImportQueue.addingPayments
+                          : 'Syncing accounts...',
                   icon: AppIcons.refresh,
                   color: AppColors.accentFill(context),
                   outlined: true,
@@ -4185,17 +4205,12 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
     bank_model.Bank? initialBank,
     String? accountHolderNameSuggestion,
   }) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _AddAccountSheet(
+    unawaited(
+      showRedesignAddAccountSheet(
+        context,
         initialBankId: bankId ?? _selectedBankId,
         initialBank: initialBank,
         accountHolderNameSuggestion: accountHolderNameSuggestion,
-        onAccountAdded: () {
-          Provider.of<TransactionProvider>(context, listen: false).loadData();
-        },
       ),
     );
   }
@@ -4279,9 +4294,28 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
   ) async {
     if (_isGeneratingBankStatement) return;
 
+    // On paper, "5107******011" shows that digits are missing, and "6011" has
+    // to say so.
+    final fullNumber = await fullAccountNumber(
+      context,
+      bankId: account.bankId,
+      accountNumber: account.accountNumber,
+      canDoWithout: true,
+    );
+    if (!mounted || fullNumber == null) return;
+    if (fullNumber != account.accountNumber) {
+      // Its payments go by the new number now.
+      await provider.loadData();
+      if (!mounted) return;
+    }
+    final statementNumber = isWholeAccountNumber(fullNumber) ||
+            hasHiddenDigits(fullNumber)
+        ? fullNumber
+        : 'Account ending in $fullNumber';
+
     final transactions = provider.transactionsForAccount(
       account.bankId,
-      account.accountNumber,
+      fullNumber,
     );
     final transactionDates = transactions
         .map((transaction) => _parseTransactionTime(transaction.time))
@@ -4428,7 +4462,7 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
         bankName: bankName,
         bankShortName: provider.getBankShortName(account.bankId),
         bankIconAssetPath: _getBankImage(account.bankId),
-        accountNumber: account.accountNumber,
+        accountNumber: statementNumber,
         accountHolderName: request.accountHolderName,
         startDate: request.range.start,
         endDate: request.range.end,
@@ -15209,7 +15243,8 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
     }
   }
 
-  /// Teaches Totals a bank it can't read yet, then opens Add Account for it.
+  /// Opens the page of a bank Totals can't read yet. The account is added
+  /// from there.
   Future<void> _teach(TeachableBank teachable) async {
     if (_openingTeach) return;
     _openingTeach = true;
@@ -15225,40 +15260,23 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
           ),
         );
     }
-    final TeachSource? source;
     try {
       // The list of banks is remembered without their messages: read them
       // now that they're wanted.
-      source = await CustomPatternService.instance.sourceFor(teachable);
-    } catch (_) {
-      return;
+      final source = await CustomPatternService.instance.sourceFor(teachable);
+      if (!mounted) return;
+      if (source == null) {
+        // Its messages are gone from the inbox: look again.
+        unawaited(_loadDetectedBanks(forceRefresh: true));
+        return;
+      }
+      await openTeachBank(context, source);
+      if (mounted) unawaited(_loadDetectedBanks());
+    } catch (error) {
+      debugPrint('debug: Bank not opened: ${error.runtimeType}');
     } finally {
       _openingTeach = false;
     }
-    if (!mounted) return;
-    if (source == null) {
-      // Its messages are gone from the inbox: look again.
-      unawaited(_loadDetectedBanks(forceRefresh: true));
-      return;
-    }
-
-    final bankId = await Navigator.of(context).push<int>(
-      MaterialPageRoute(
-        builder: (_) => TeachKindsPage(
-          source: source!,
-          bank: teachable.bank,
-        ),
-      ),
-    );
-    if (!mounted) return;
-    unawaited(_loadDetectedBanks());
-    if (bankId == null) return;
-    widget.onAddAccount(
-      bankId: bankId,
-      initialBank: teachable.bank,
-      accountHolderNameSuggestion:
-          CustomPatternService.suggestHolderName(source),
-    );
   }
 
   @override
@@ -15276,6 +15294,8 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
           syncProgress: isCash
               ? null
               : widget.syncStatusService.getSyncProgressForBank(bank.bankId),
+          isAddingPayments:
+              PaymentsImportTracker.instance.isRunning(bank.bankId),
           onTap: () => widget.onBankTap(bank.bankId),
         );
       }),
@@ -15324,6 +15344,10 @@ class _BankGridCard extends StatelessWidget {
   final bool isIncludedInTotalBalance;
   final bool showBalance;
   final double? syncProgress;
+
+  /// Whether what's going on is the first import of an account, not a
+  /// reparse.
+  final bool isAddingPayments;
   final VoidCallback onTap;
 
   const _BankGridCard({
@@ -15334,6 +15358,7 @@ class _BankGridCard extends StatelessWidget {
     required this.isIncludedInTotalBalance,
     required this.showBalance,
     this.syncProgress,
+    this.isAddingPayments = false,
     required this.onTap,
   });
 
@@ -15401,9 +15426,11 @@ class _BankGridCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isSyncing
-                        ? '${context.l10nText('Syncing')} ${(normalizedProgress! * 100).round()}%'
-                        : balanceLabel,
+                    isSyncing && isAddingPayments
+                        ? context.l10nText(BankImportQueue.addingPayments)
+                        : isSyncing
+                            ? '${context.l10nText('Syncing')} ${(normalizedProgress! * 100).round()}%'
+                            : balanceLabel,
                     style: TextStyle(
                       color: isSyncing
                           ? AppColors.accent(context)
@@ -15666,7 +15693,7 @@ class _TeachBankCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    AppIcons.lightbulb_outline,
+                    AppIcons.school_rounded,
                     size: 12,
                     color: AppColors.accent(context),
                   ),
@@ -17154,41 +17181,112 @@ class _SetCashAmountSheetState extends State<_SetCashAmountSheet> {
 
 // ─── Add Account Sheet ───────────────────────────────────────────
 
-/// Opens the Add Account sheet from outside the Money page, e.g. after
-/// teaching Totals a new bank.
-Future<void> showRedesignAddAccountSheet(
+/// What the Add Account form was filled in with.
+class _NewAccount {
+  const _NewAccount({
+    required this.bankId,
+    required this.accountNumber,
+    required this.holderName,
+    required this.wantsOldPayments,
+    required this.completes,
+  });
+
+  final int bankId;
+  final String accountNumber;
+  final String holderName;
+  final bool wantsOldPayments;
+
+  /// It is the whole number of an account that is there with stars.
+  final bool completes;
+}
+
+/// Opens the Add Account form, on Money and after teaching Totals a bank, and
+/// adds the account.
+///
+/// For a bank the user taught it is filled in from their SMS. [afterTeaching]
+/// is for the bank's own page on Teach a bank, which has promised the old
+/// payments and shows how they come in: the form leaves both to it.
+///
+/// Completes with true once the account is there, and with false when the
+/// form was closed or the account couldn't be added. The payments from the
+/// bank's old SMS come in after that: see [PaymentsImportTracker].
+Future<bool> showRedesignAddAccountSheet(
   BuildContext context, {
   int? initialBankId,
   bank_model.Bank? initialBank,
   String? accountHolderNameSuggestion,
-}) {
+  bool afterTeaching = false,
+}) async {
   final provider = Provider.of<TransactionProvider>(context, listen: false);
-  return showModalBottomSheet<void>(
+  final messenger = ScaffoldMessenger.of(context);
+  // Taken now: by the time the account is saved, the form is closed and the
+  // page under it may be too.
+  final exists = context.l10nTextRead('This account already exists');
+  final adding = context.l10nTextRead(BankImportQueue.addingPayments);
+  final added = context.l10nTextRead('Account added successfully');
+  final completed = context.l10nTextRead(
+    'This account was already here. Now it has its full number.',
+  );
+  final failed = context.l10nTextRead(
+    "The account couldn't be added. Please try again.",
+  );
+  void say(String text) => messenger.showSnackBar(
+        SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+      );
+
+  final account = await showSettledBottomSheet<_NewAccount>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    useSafeArea: true,
     builder: (_) => _AddAccountSheet(
       initialBankId: initialBankId,
       initialBank: initialBank,
       accountHolderNameSuggestion: accountHolderNameSuggestion,
-      onAccountAdded: () {
-        provider.loadData();
-      },
+      afterTeaching: afterTeaching,
     ),
   );
+  if (account == null) return false;
+
+  try {
+    final saved = await AccountRegistrationService().registerAccount(
+      accountNumber: account.accountNumber,
+      accountHolderName: account.holderName,
+      bankId: account.bankId,
+      syncPreviousSms: account.wantsOldPayments,
+      onSyncComplete: provider.loadData,
+    );
+    if (saved == null) {
+      say(exists);
+      return false;
+    }
+    await provider.loadData();
+    final isOnItsPage =
+        afterTeaching && account.bankId == (initialBankId ?? initialBank?.id);
+    if (account.completes) {
+      say(completed);
+    } else if (!account.wantsOldPayments) {
+      say(added);
+    } else if (!isOnItsPage) {
+      say(adding);
+    }
+    return true;
+  } catch (error) {
+    debugPrint('debug: Account not added: ${error.runtimeType}');
+    say(failed);
+    return false;
+  }
 }
 
 class _AddAccountSheet extends StatefulWidget {
   final int? initialBankId;
   final bank_model.Bank? initialBank;
   final String? accountHolderNameSuggestion;
-  final VoidCallback onAccountAdded;
+  final bool afterTeaching;
 
   const _AddAccountSheet({
     this.initialBankId,
     this.initialBank,
     this.accountHolderNameSuggestion,
-    required this.onAccountAdded,
+    this.afterTeaching = false,
   });
 
   @override
@@ -17196,14 +17294,12 @@ class _AddAccountSheet extends StatefulWidget {
 }
 
 class _AddAccountSheetState extends State<_AddAccountSheet> {
-  final _formKey = GlobalKey<FormState>();
   final _accountNumberController = TextEditingController();
   final _holderNameController = TextEditingController();
   final SmsConfigService _smsConfigService = SmsConfigService();
   List<bank_model.Bank> _banks = [];
   Set<int> _supportedBankIds = <int>{};
   int? _selectedBankId;
-  bool _isFormValid = false;
   bool _isSubmitting = false;
   bool _isLoadingBanks = true;
   bool _syncPreviousSms = true;
@@ -17211,16 +17307,42 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
   /// The bank the user just taught Totals from this sheet, if any.
   int? _taughtBankId;
 
+  /// What the messages of the selected bank tell, when the form is filled in
+  /// from them. Null for a bank the user didn't teach, and for another
+  /// account at one when the messages show no new number.
+  AccountPrefill? _prefill;
+
+  /// What the form itself put in the boxes. That makes room for what another
+  /// bank's messages tell, and what the user typed never does.
+  String _filledNumber = '';
+  String _filledName = '';
+
+  /// The bank that the boxes were last filled in for.
+  int? _filledForBankId;
+
+  /// A number that turned out to be an account already, and what to say about
+  /// it.
+  String? _existingNumber;
+  String _existing = '';
+
+  /// Runs while the user is typing: the notes under the boxes wait for it, or
+  /// they would call every number wrong until its last digit.
+  Timer? _typing;
+  (String, String) _typed = ('', '');
+
+  int? get _openedForBankId => widget.initialBankId ?? widget.initialBank?.id;
+
   @override
   void initState() {
     super.initState();
-    _accountNumberController.addListener(_validateForm);
-    _holderNameController.addListener(_validateForm);
+    _accountNumberController.addListener(_onTyped);
+    _holderNameController.addListener(_onTyped);
     _loadBanks();
   }
 
   @override
   void dispose() {
+    _typing?.cancel();
     _accountNumberController.dispose();
     _holderNameController.dispose();
     super.dispose();
@@ -17235,7 +17357,8 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
   }
 
   bool get _canSubmit {
-    return _isFormValid &&
+    return _accountNumberController.text.trim().isNotEmpty &&
+        _holderNameController.text.trim().isNotEmpty &&
         !_isSubmitting &&
         _selectedBankId != null &&
         _hasSupportedBanks;
@@ -17243,10 +17366,9 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
 
   String? get _holderNameSuggestion {
     final suggestion = widget.accountHolderNameSuggestion?.trim();
-    final suggestedBankId = widget.initialBankId ?? widget.initialBank?.id;
     if (suggestion == null ||
         suggestion.isEmpty ||
-        _selectedBankId != suggestedBankId) {
+        _selectedBankId != _openedForBankId) {
       return null;
     }
     return suggestion;
@@ -17261,7 +17383,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
         ...await FallbackSmsParser.supportedBankIds(),
       };
     } catch (e) {
-      debugPrint("debug: Error loading SMS patterns: $e");
+      debugPrint('debug: Error loading SMS patterns: ${e.runtimeType}');
       return FallbackSmsParser.supportedBankIds();
     }
   }
@@ -17279,7 +17401,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
         if (!banks.any((item) => item.id == bank.id)) banks.add(bank);
       }
     } catch (e) {
-      debugPrint("debug: Error loading banks: $e");
+      debugPrint('debug: Error loading banks: ${e.runtimeType}');
     }
     final initialBank = widget.initialBank;
     if (initialBank != null) {
@@ -17292,30 +17414,141 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
       }
     }
     final dedupedBanks = _dedupeBanksForSelection(banks);
-    if (mounted) {
-      setState(() {
-        _banks = dedupedBanks;
-        _supportedBankIds = supportedBankIds;
-        _isLoadingBanks = false;
-        if (dedupedBanks.isEmpty) {
-          _selectedBankId = null;
-          return;
-        }
-        _selectedBankId = resolveSupportedBankId(
-          banks: dedupedBanks,
-          supportedBankIds: supportedBankIds,
-          preferredBankId:
-              preferredBankId ?? widget.initialBankId ?? initialBank?.id,
-        );
-      });
+    final selectedBankId = resolveSupportedBankId(
+      banks: dedupedBanks,
+      supportedBankIds: supportedBankIds,
+      preferredBankId: preferredBankId ?? _openedForBankId,
+    );
+    // Before the form shows: it opens filled in.
+    final prefill = await _loadPrefill(selectedBankId);
+    if (!mounted) return;
+    setState(() {
+      _banks = dedupedBanks;
+      _supportedBankIds = supportedBankIds;
+      _isLoadingBanks = false;
+      _selectedBankId = selectedBankId;
+      _fillIn(prefill);
+    });
+  }
+
+  Future<AccountPrefill?> _loadPrefill(int? bankId) async {
+    if (bankId == null) return null;
+    try {
+      final prefill =
+          await CustomPatternService.instance.accountPrefill(bankId);
+      if (!prefill.isTaught) return null;
+      final isJustTaught = bankId == _taughtBankId ||
+          (widget.afterTeaching && bankId == _openedForBankId);
+      return isJustTaught ||
+              !prefill.hasAccount ||
+              prefill.accountNumber.isNotEmpty
+          ? prefill
+          : null;
+    } catch (error) {
+      // The form can be filled in by hand.
+      debugPrint('debug: Nothing to fill in: ${error.runtimeType}');
+      return null;
     }
   }
 
-  void _validateForm() {
+  void _fillIn(AccountPrefill? prefill) {
+    _filledForBankId = _selectedBankId;
+    _prefill = prefill;
+    final number = prefill?.accountNumber ?? '';
+    var name = prefill?.holderName ?? '';
+    if (prefill != null && name.isEmpty) name = _greetedNames.singleOrNull ?? '';
+    void fill(TextEditingController box, String filled, String text) {
+      if (box.text.trim().isEmpty || box.text == filled) box.text = text;
+    }
+
+    fill(_accountNumberController, _filledNumber, number);
+    fill(_holderNameController, _filledName, name);
+    _filledNumber = number;
+    _filledName = name;
+    _typing?.cancel();
+    _typing = null;
+  }
+
+  Future<void> _selectBank(int bankId) async {
+    setState(() => _selectedBankId = bankId);
+    final prefill = await _loadPrefill(bankId);
+    if (!mounted || _selectedBankId != bankId) return;
+    setState(() => _fillIn(prefill));
+  }
+
+  void _onTyped() {
+    // Also called when only the cursor moved.
+    final typed =
+        (_accountNumberController.text, _holderNameController.text);
+    if (typed == _typed) return;
+    _typed = typed;
+    _typing?.cancel();
     setState(() {
-      _isFormValid = _accountNumberController.text.trim().isNotEmpty &&
-          _holderNameController.text.trim().isNotEmpty;
+      _typing = Timer(const Duration(milliseconds: 700), () {
+        if (mounted) setState(() => _typing = null);
+      });
     });
+  }
+
+  /// What the bank calls the user in its SMS.
+  List<String> get _greetedNames {
+    final greeted = _prefill?.greetedName;
+    if (greeted != null) return [greeted];
+    return [
+      for (final name in _holderNameSuggestion?.split(' / ') ?? const [])
+        if (name.trim().isNotEmpty) name.trim(),
+    ];
+  }
+
+  /// Under "Account Number".
+  String? get _numberNote {
+    final prefill = _prefill;
+    if (prefill == null) return null;
+    final shown = prefill.accountNumber;
+    if (shown.isEmpty) {
+      return prefill.showsNumber
+          ? null
+          : context.l10nText(
+              "Your messages don't show the number. The last 4 digits are "
+              'enough.',
+            );
+    }
+    final typed = _accountNumberController.text.trim();
+    if (typed == shown) {
+      return context.l10nText(
+        isWholeAccountNumber(shown)
+            ? 'From your SMS.'
+            : 'From your SMS. You can also type the full number.',
+      );
+    }
+    final isAnother = _typing == null &&
+        typed.isNotEmpty &&
+        !isSameAccount(
+          BankConfigService.bankOrPlaceholder(_selectedBankId!),
+          shown,
+          typed,
+        );
+    // Not an error: it can be the user's second account.
+    return context.l10nFilled(
+      isAnother
+          ? 'Your SMS shows {number}. This number is different.'
+          : 'Your SMS shows {number}.',
+      {'number': shown},
+    );
+  }
+
+  /// Under "Account Holder Name", when the bank wouldn't know the user by the
+  /// name typed: its payments would go to no account.
+  String? get _nameNote {
+    final typed = _holderNameController.text.trim();
+    final greeted = _greetedNames;
+    if (_typing != null || typed.isEmpty || greeted.length != 1) return null;
+    return isGreetedAs(greeted.single, holder: typed)
+        ? null
+        : context.l10nFilled(
+            'Your bank calls you {name}.',
+            {'name': greeted.single},
+          );
   }
 
   Future<void> _openTeachFlow() async {
@@ -17324,17 +17557,17 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
         builder: (_) => const TeachSenderPickerPage(returnBankOnFinish: true),
       ),
     );
-    if (!mounted || bankId == null) return;
-    _taughtBankId = bankId;
-    await _loadBanks(preferredBankId: bankId);
+    if (!mounted) return;
+    if (bankId != null) _taughtBankId = bankId;
+    // Also when the user stopped halfway: a bank can be taught by then.
+    await _loadBanks(preferredBankId: bankId ?? _selectedBankId);
   }
 
   /// Whether to offer teaching a bank. Not when the sheet is for a bank
   /// Totals already reads, one it was opened for or one just taught from it:
   /// "Bank not supported?" under a supported bank reads as if it weren't.
   bool get _offersTeaching {
-    final bankId =
-        _taughtBankId ?? widget.initialBankId ?? widget.initialBank?.id;
+    final bankId = _taughtBankId ?? _openedForBankId;
     return bankId == null || !_supportedBankIds.contains(bankId);
   }
 
@@ -17349,7 +17582,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
           child: Row(
             children: [
               Icon(
-                AppIcons.lightbulb_outline,
+                AppIcons.school_rounded,
                 size: 18,
                 color: AppColors.accent(context),
               ),
@@ -17401,7 +17634,8 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
           Expanded(
             child: Text(
               context.l10nText(
-                'Only banks with parsing support can be selected right now. Unsupported banks stay visible in the selector but cannot be chosen.',
+                "Totals couldn't load the banks it can read. Please close "
+                'this and try again.',
               ),
               style: TextStyle(
                 color: AppColors.textPrimary(context),
@@ -17415,377 +17649,212 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
     );
   }
 
+  /// The switch for the payments in old SMS. After teaching there is none:
+  /// those payments are what the user taught the bank for.
+  Widget _buildOldPaymentsSwitch() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderColor(context)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            AppIcons.sms_outlined,
+            color: AppColors.textSecondary(context),
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.l10nText('Bring in old payments'),
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  context.l10nText('From the SMS already on this phone'),
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch.adaptive(
+            value: _syncPreviousSms,
+            onChanged: (value) {
+              setState(() => _syncPreviousSms = value);
+            },
+            activeColor: AppColors.accentFill(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The number typed, or the one from the SMS when only its stars are gone.
+  String get _accountNumber {
+    final typed = _accountNumberController.text.trim();
+    final shown = _prefill?.accountNumber ?? '';
+    final isShown = registeredAccountNumbersMatch(
+      BankConfigService.bankOrPlaceholder(_selectedBankId!),
+      typed,
+      shown,
+    );
+    return isShown && hasHiddenDigits(shown) ? shown : typed;
+  }
+
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate() || _selectedBankId == null) return;
-    final accountNumber = _accountNumberController.text.trim();
-    final accountHolderName = _holderNameController.text.trim();
-    final bankId = _selectedBankId!;
-    final messenger = ScaffoldMessenger.of(context);
-    final provider = Provider.of<TransactionProvider>(context, listen: false);
-
+    final bankId = _selectedBankId;
+    // Once: a second tap while the form closes would close the page under it.
+    if (!_canSubmit || bankId == null) return;
+    // Another bank was just picked: the number is still the one before.
+    if (_filledForBankId != bankId) return;
     setState(() => _isSubmitting = true);
-
+    final number = _accountNumber;
+    var use = AccountNumberUse.isNew;
     try {
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-
-      final service = AccountRegistrationService();
-      final account = await service.registerAccount(
-        accountNumber: accountNumber,
-        accountHolderName: accountHolderName,
-        bankId: bankId,
-        syncPreviousSms: _syncPreviousSms,
-        onSyncComplete: () {
-          provider.loadData();
-        },
-      );
-
-      if (account == null) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(context.l10nTextRead('This account already exists')),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
-      }
-
-      await provider.loadData();
-      widget.onAccountAdded();
-
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            _syncPreviousSms
-                ? context.l10nTextRead(
-                    "Adding your account. You can leave the app, we'll notify you when it's done.",
-                  )
-                : context.l10nTextRead('Account added successfully'),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${context.l10nTextRead('Error adding account')}: $e'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-      }
+      use = await AccountRegistrationService().useOf(number, bankId);
+    } catch (error) {
+      // Adding it finds out what's wrong, and says so.
+      debugPrint('debug: Account not looked up: ${error.runtimeType}');
     }
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (use == AccountNumberUse.isThere ||
+        use == AccountNumberUse.isInAnotherProfile) {
+      setState(() {
+        _isSubmitting = false;
+        _existingNumber = _accountNumberController.text;
+        _existing = use == AccountNumberUse.isThere
+            ? 'This account already exists'
+            : 'This account is in another profile on this phone.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(
+      _NewAccount(
+        bankId: bankId,
+        accountNumber: number,
+        holderName: _holderNameController.text.trim(),
+        wantsOldPayments: _prefill != null || _syncPreviousSms,
+        completes: use == AccountNumberUse.completes,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final navBarInset = MediaQuery.of(context).viewPadding.bottom;
-    final hintColor = Theme.of(context).colorScheme.onSurfaceVariant;
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-      decoration: BoxDecoration(
-        color: AppColors.background(context),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.only(bottom: bottomInset + navBarInset),
-          child: _isLoadingBanks
-              ? Padding(
-                  padding: EdgeInsets.only(
-                    top: 28,
-                    bottom: bottomInset + navBarInset + 20,
-                  ),
-                  child: const Center(child: CircularProgressIndicator()),
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        margin: const EdgeInsets.only(top: 12, bottom: 16),
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.slate400,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-
-                    // Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          context.l10nText('Add Account'),
-                          style: TextStyle(
-                            color: AppColors.textPrimary(context),
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: () => Navigator.pop(context),
-                          child: Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceColor(context),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              AppIcons.close,
-                              color: AppColors.textSecondary(context),
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Bank selector
-                    Text(
-                      context.l10nText('Bank'),
-                      style: TextStyle(
-                        color: AppColors.isDark(context)
-                            ? AppColors.darkTextSecondary
-                            : AppColors.slate700,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    InlineBankSelector(
-                      options: _bankOptions,
-                      selectedBankId: _selectedBankId,
-                      borderRadius: 12,
-                      onChanged: (bankId) {
-                        setState(() => _selectedBankId = bankId);
-                      },
-                    ),
-                    if (!_hasSupportedBanks) ...[
-                      const SizedBox(height: 12),
-                      _buildUnsupportedBankNotice(),
-                    ],
-                    if (_offersTeaching) ...[
-                      const SizedBox(height: 4),
-                      _buildTeachLink(),
-                      const SizedBox(height: 12),
-                    ] else
-                      const SizedBox(height: 20),
-
-                    TextFormField(
-                      controller: _accountNumberController,
-                      keyboardType: TextInputType.number,
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 15,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: context.l10nText('Account Number'),
-                        hintText: context.l10nText('Enter account number'),
-                        hintStyle: TextStyle(color: hintColor),
-                        labelStyle: TextStyle(color: hintColor),
-                        floatingLabelStyle: TextStyle(
-                          color: hintColor,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.surfaceColor(context),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: AppColors.borderColor(context)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: AppColors.borderColor(context)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: AppColors.accent(context)),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 14),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? context.l10nTextRead('Required')
-                          : null,
-                    ),
-                    const SizedBox(height: 20),
-
-                    TextFormField(
-                      controller: _holderNameController,
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 15,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: context.l10nText('Account Holder Name'),
-                        hintText: _holderNameSuggestion == null
-                            ? context.l10nText('Enter account holder name')
-                            : _holderNameSuggestion!,
-                        hintStyle: TextStyle(color: hintColor),
-                        labelStyle: TextStyle(color: hintColor),
-                        floatingLabelStyle: TextStyle(
-                          color: hintColor,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.surfaceColor(context),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: AppColors.borderColor(context)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: AppColors.borderColor(context)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              BorderSide(color: AppColors.accent(context)),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 14),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? context.l10nTextRead('Required')
-                          : null,
-                    ),
-                    const SizedBox(height: 20),
-
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceColor(context),
-                        borderRadius: BorderRadius.circular(12),
-                        border:
-                            Border.all(color: AppColors.borderColor(context)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            AppIcons.sms_outlined,
-                            color: AppColors.textSecondary(context),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.l10nText('Sync SMS History'),
-                                  style: TextStyle(
-                                    color: AppColors.textPrimary(context),
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  context.l10nText(
-                                      'Import past transactions for this account'),
-                                  style: TextStyle(
-                                    color: AppColors.textSecondary(context),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Switch.adaptive(
-                            value: _syncPreviousSms,
-                            onChanged: (value) {
-                              setState(() => _syncPreviousSms = value);
-                            },
-                            activeColor: AppColors.accentFill(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-
-                    // Buttons
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(context),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              side: BorderSide(
-                                  color: AppColors.borderColor(context)),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: Text(
-                              context.l10nText('Cancel'),
-                              style: TextStyle(
-                                color: AppColors.textSecondary(context),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: _canSubmit ? _submit : null,
-                            style: ElevatedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              backgroundColor: AppColors.accentFill(context),
-                              foregroundColor: AppColors.onAccent(context),
-                              elevation: 0,
-                              disabledBackgroundColor:
-                                  AppColors.mutedFill(context),
-                              disabledForegroundColor:
-                                  AppColors.textTertiary(context),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: _isSubmitting
-                                ? SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppColors.onAccent(context),
-                                    ),
-                                  )
-                                : Text(
-                                    context.l10nText('Add Account'),
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 30),
-                  ],
-                ),
+    if (_isLoadingBanks) {
+      return AccountSheet(
+        title: context.l10nText('Add Account'),
+        onClose: () => Navigator.pop(context),
+        children: const [
+          Center(
+            child: Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 28),
+              child: CircularProgressIndicator(),
+            ),
+          ),
+        ],
+      );
+    }
+    final number = _accountNumberController.text;
+    return AccountSheet(
+      title: context.l10nText('Add Account'),
+      onClose: () => Navigator.pop(context),
+      children: [
+        Text(
+          context.l10nText('Bank'),
+          style: TextStyle(
+            color: AppColors.isDark(context)
+                ? AppColors.darkTextSecondary
+                : AppColors.slate700,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      ),
+        const SizedBox(height: 8),
+        InlineBankSelector(
+          options: _bankOptions,
+          selectedBankId: _selectedBankId,
+          borderRadius: 12,
+          onChanged: _selectBank,
+        ),
+        if (!_hasSupportedBanks) ...[
+          const SizedBox(height: 12),
+          _buildUnsupportedBankNotice(),
+        ],
+        if (_offersTeaching) ...[
+          const SizedBox(height: 4),
+          _buildTeachLink(),
+          const SizedBox(height: 12),
+        ] else
+          const SizedBox(height: 20),
+        AccountField(
+          controller: _accountNumberController,
+          label: context.l10nText('Account Number'),
+          hint: context.l10nText('Enter account number'),
+          isNumber: true,
+          note: _numberNote,
+          error: _existingNumber == number && number.isNotEmpty
+              ? context.l10nText(_existing)
+              : null,
+        ),
+        const SizedBox(height: 20),
+        AccountField(
+          controller: _holderNameController,
+          label: context.l10nText('Account Holder Name'),
+          hint: _holderNameSuggestion ??
+              context.l10nText('Enter account holder name'),
+          note: _nameNote,
+        ),
+        if (_prefill == null) ...[
+          const SizedBox(height: 20),
+          _buildOldPaymentsSwitch(),
+        ],
+        const SizedBox(height: 28),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  side: BorderSide(color: AppColors.borderColor(context)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  context.l10nText('Cancel'),
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: AccountSheetButton(
+                label: context.l10nText('Add Account'),
+                isBusy: _isSubmitting,
+                onPressed: _canSubmit ? _submit : null,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

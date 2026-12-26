@@ -79,11 +79,6 @@ class InsightsService {
     // Log coverage levels for production tracking
     _logCoverageMetrics(
       categorizedCoverage: categorizedCoverage,
-      categorizedTotal: categorizedTotal,
-      totalExpense: totalExpense,
-      essential: categoryBreakdown.essential,
-      nonEssential: categoryBreakdown.nonEssential,
-      uncategorized: categoryBreakdown.uncategorized,
       essentialsRatio: essentialsRatio,
     );
 
@@ -347,13 +342,9 @@ class InsightsService {
 
   /// Log coverage metrics for production tracking
   /// This helps us understand user categorization patterns and coverage levels
+  /// Shares only: no amounts in the phone's log
   void _logCoverageMetrics({
     required double categorizedCoverage,
-    required double categorizedTotal,
-    required double totalExpense,
-    required double essential,
-    required double nonEssential,
-    required double uncategorized,
     required double essentialsRatio,
   }) {
     // Determine coverage level for logging
@@ -370,11 +361,6 @@ class InsightsService {
     print(
         '[INSIGHTS_COVERAGE] coverage: ${(categorizedCoverage * 100).toStringAsFixed(1)}%, '
         'level: $coverageLevel, '
-        'categorized: ${categorizedTotal.toStringAsFixed(2)}, '
-        'total: ${totalExpense.toStringAsFixed(2)}, '
-        'essential: ${essential.toStringAsFixed(2)}, '
-        'nonEssential: ${nonEssential.toStringAsFixed(2)}, '
-        'uncategorized: ${uncategorized.toStringAsFixed(2)}, '
         'essentialsRatio: ${(essentialsRatio * 100).toStringAsFixed(1)}%');
   }
 
