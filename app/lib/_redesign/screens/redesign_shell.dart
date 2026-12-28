@@ -7,6 +7,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/bank.dart';
@@ -282,10 +283,10 @@ class RedesignShellState extends State<RedesignShell>
   }
 
   void _preloadHomeDataWhileLocked() {
-    if (!mounted || _isAuthenticated) return;
-
+    if (!mounted) return;
     final provider = Provider.of<TransactionProvider>(context, listen: false);
-    if (provider.dataVersion > 0 || provider.isLoading) return;
+    WrappedEntry.preload(provider).ignore();
+    if (_isAuthenticated || provider.dataVersion > 0 || provider.isLoading) return;
     unawaited(provider.loadData());
   }
 

@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:totals/_redesign/screens/feature_discovery_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
 import 'package:totals/_redesign/screens/tools_page.dart';
 import 'package:totals/_redesign/screens/advanced_settings_page.dart';
 import 'package:totals/_redesign/screens/telegram_backup_page.dart';
@@ -1179,6 +1180,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                   );
                 },
               ),
+              const WrappedEntry(),
               const SizedBox(height: 24),
 
               // ── Preferences ─────────────────────────────────────────────

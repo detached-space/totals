@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:totals/_redesign/wrapped/data/wrapped_home.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/auto_categorization.dart';
 import 'package:totals/models/bank.dart';
@@ -245,6 +246,10 @@ class TransactionProvider with ChangeNotifier {
   FinancialHealthSnapshot _financialHealth =
       const FinancialHealthSnapshot.neutral();
   int _dataVersion = 0;
+  WrappedHome? _wrappedHome;
+  int _wrappedHomeVersion = -1;
+  bool _loadFailed = false;
+  bool _reimbursementsFailed = false;
   Future<void>? _activeLoadDataFuture;
   bool _reloadQueuedWhileLoading = false;
 
@@ -352,6 +357,10 @@ class TransactionProvider with ChangeNotifier {
   TransactionTrendSeries get monthTrendSeries => _monthTrendSeries;
   FinancialHealthSnapshot get financialHealth => _financialHealth;
   int get dataVersion => _dataVersion;
+  bool get hasCompleteTotals =>
+      dataVersion > 0 && !isLoading && !_loadFailed && !_reimbursementsFailed;
+  WrappedHome? get wrappedHome =>
+      hasCompleteTotals && _wrappedHomeVersion == dataVersion ? _wrappedHome : null;
   Map<int, String> get bankNamesById => _bankNamesById;
   Map<int, String> get bankShortNamesById => _bankShortNamesById;
 
@@ -902,7 +911,9 @@ class TransactionProvider with ChangeNotifier {
       _filterTransactions(_allTransactions);
       _recomputeRedesignHomeMetrics(_allTransactions);
       _dataVersion += 1;
+      _loadFailed = false;
     } catch (e) {
+      _loadFailed = true;
       debugPrint("debug: Error loading data: ${e.runtimeType}");
     } finally {
       _isLoading = false;
@@ -965,7 +976,9 @@ class TransactionProvider with ChangeNotifier {
         for (final entry in byExpense.entries)
           entry.key: List<ReimbursementAllocation>.unmodifiable(entry.value),
       });
+      _reimbursementsFailed = false;
     } catch (error) {
+      _reimbursementsFailed = true;
       if (kDebugMode) {
         debugPrint(
           'debug: Could not load reimbursements: ${error.runtimeType}',
@@ -1467,6 +1480,16 @@ class TransactionProvider with ChangeNotifier {
 
   void _recomputeRedesignHomeMetrics(List<Transaction> transactions) {
     final now = DateTime.now();
+    final wrapped = WrappedHome.start(
+      now,
+      transactions.firstOrNull?.profileId ?? _accounts.firstOrNull?.profileId,
+    );
+    final salaryId = wrapped == null
+        ? null
+        : _categories
+            .where((c) => c.builtInKey == 'income_salary')
+            .firstOrNull
+            ?.id;
     final todayStart = DateTime(now.year, now.month, now.day);
     final tomorrowStart = todayStart.add(const Duration(days: 1));
     // Rolling 7-day window (today + previous 6 days).
@@ -1510,7 +1533,18 @@ class TransactionProvider with ChangeNotifier {
 
     for (final transaction in transactions) {
       final dt = _parseTransactionTimeLocal(transaction.time);
-      if (dt == null) continue;
+      final wrappedDate = wrapped?.paymentTime(transaction, dt);
+      if (dt == null) {
+        // Numeric imports are cheap to recognize even when Home skips them.
+        // Textual legacy formats are handled later by the yielding reader.
+        if (wrapped != null && wrappedDate != null) {
+          wrapped.add(transaction, wrappedDate,
+              spent: netExpenseAmountForTransaction(transaction),
+              income: incomeAmountForTransaction(transaction),
+              salaryId: salaryId);
+        }
+        continue;
+      }
 
       final dateOnly = DateTime(dt.year, dt.month, dt.day);
       final isToday =
@@ -1531,7 +1565,11 @@ class TransactionProvider with ChangeNotifier {
       if (isMonth) {
         monthTransactions.add(transaction);
       }
-      if (isExcludedFromTotals(transaction)) continue;
+      if (isExcludedFromTotals(transaction)) {
+        // A filed-away payment is evidence of coverage even on a quiet day.
+        wrapped?.add(transaction, wrappedDate ?? dt);
+        continue;
+      }
       if (isSelfTransfer) {
         selfTransferCount += 1;
       }
@@ -1548,6 +1586,8 @@ class TransactionProvider with ChangeNotifier {
 
       final incomeAmount = incomeAmountForTransaction(transaction);
       final expenseAmount = netExpenseAmountForTransaction(transaction);
+      wrapped?.add(transaction, wrappedDate ?? dt,
+          spent: expenseAmount, income: incomeAmount, salaryId: salaryId);
       // The balance card is a cash-flow surface: reimbursements remain money
       // in and reimbursed debits remain money out. Spending analytics below
       // continue to exclude reimbursement income and use net expenses.
@@ -1622,6 +1662,8 @@ class TransactionProvider with ChangeNotifier {
       }
     }
 
+    _wrappedHome = wrapped;
+    _wrappedHomeVersion = _dataVersion + 1;
     todayEntries.sort((a, b) => b.value.compareTo(a.value));
 
     _todayTransactions =

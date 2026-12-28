@@ -2,6 +2,40 @@ import 'package:totals/models/category.dart';
 import 'package:totals/models/loan_debt_entry.dart';
 import 'package:totals/models/transaction.dart';
 
+/// The Loans page and Wrapped share the same half-cent settlement tolerance.
+class LoanDebtBalance {
+  const LoanDebtBalance(this.transaction, this.entry, this.repayments);
+
+  final Transaction transaction;
+  final LoanDebtEntry? entry;
+  final List<LoanDebtRepayment> repayments;
+
+  double get originalAmount {
+    final principal = entry?.principalAmount;
+    return principal != null && principal.isFinite
+        ? principal.abs()
+        : transaction.amount.abs();
+  }
+
+  double get repaidAmount => repayments.fold<double>(
+        0,
+        (total, repayment) => total + repayment.appliedAmount,
+      );
+
+  double get remainingAmount {
+    final remaining = originalAmount - repaidAmount;
+    return remaining <= 0.005 ? 0 : remaining;
+  }
+
+  LoanDebtStatus get status {
+    final stored = entry?.status ?? LoanDebtStatus.active;
+    if (stored == LoanDebtStatus.active && remainingAmount == 0) {
+      return LoanDebtStatus.settled;
+    }
+    return stored;
+  }
+}
+
 bool isLoanDebtCategory(Category category) {
   final key = (category.builtInKey ?? '').trim().toLowerCase();
   final name = category.name.trim().toLowerCase();

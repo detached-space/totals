@@ -8,6 +8,7 @@ import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/repositories/user_account_repository.dart';
 import 'package:totals/services/auto_categorization_service.dart';
 import 'package:totals/services/custom_pattern_service.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_covers.dart';
 
 class ClearDataSelection {
   final bool financialData;
@@ -51,6 +52,7 @@ class DataClearService {
       final bankIds = selection.bankIds;
       if (bankIds == null) {
         await TransactionRepository().clearAll();
+        await WrappedCovers.shared.clear();
         await AccountRepository().clearAll();
       } else if (bankIds.isNotEmpty) {
         await TransactionRepository().clearBanks(bankIds);

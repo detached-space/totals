@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/profile.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_covers.dart';
 
 class ProfileRepository {
   Future<List<Profile>> getProfiles() async {
@@ -92,6 +93,7 @@ class ProfileRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    await WrappedCovers.shared.clear(id);
   }
 
   Future<bool> hasAnyProfiles() async {
@@ -127,10 +129,11 @@ class ProfileRepository {
     await prefs.setInt('active_profile_id', profileId);
   }
 
-  Future<int?> getActiveProfileId() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt('active_profile_id');
-  }
+  static int? activeProfileIn(SharedPreferences prefs) =>
+      prefs.getInt('active_profile_id');
+
+  Future<int?> getActiveProfileId() async =>
+      activeProfileIn(await SharedPreferences.getInstance());
 
   Future<Profile?> getActiveProfile() async {
     final activeId = await getActiveProfileId();

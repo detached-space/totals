@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:provider/provider.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/models/summary_models.dart';
 import 'package:totals/models/transaction.dart';
@@ -345,6 +346,7 @@ class _RedesignHomePageState extends State<RedesignHomePage>
                                   thirtyDayTotals: thirtyDayTotals,
                                 ),
                               ),
+                              const WrappedEntry(home: true),
                               const SizedBox(height: 12),
                               _InsightCard(
                                 message: insightMessage,

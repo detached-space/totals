@@ -1,0 +1,238 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
+import 'package:totals/_redesign/wrapped/film/film.dart';
+import 'package:totals/_redesign/wrapped/film/wrapped_film.dart';
+
+import '../support/odd_years.dart';
+import 'long_year.dart';
+import 'probe.dart';
+import 'shots_test.dart' show loadFonts;
+
+const _beat = 60 / 95.4;
+
+WrappedYear _route(WrappedYear all, int mask) {
+  bool has(int bit) => mask & (1 << bit) != 0;
+  final days =
+      has(9) ? all.days : [for (final d in all.days) WrappedDay(date: d.date, spent: d.spent)];
+  return WrappedYear(
+      year: all.year,
+      days: days,
+      hideSmallestDay: !has(0),
+      categories: has(1) ? all.categories : const [],
+      places: has(2) ? all.places : const [],
+      openedAt: has(3) ? all.openedAt : const {},
+      person: has(4) ? all.person : null,
+      people: has(5) ? all.people : const [],
+      bills: has(6) ? all.bills : const [],
+      loans: has(7) ? all.loans : const [],
+      accounts: !has(8)
+          ? const []
+          : has(11)
+              ? all.accounts
+              : [
+                  for (final a in all.accounts)
+                    WrappedAccount(bank: a.bank, ending: a.ending, days: a.days)
+                ],
+      paydays: has(9) ? all.paydays : const [],
+      payGone: has(9) && has(10) ? all.payGone : const []);
+}
+
+void _check(WrappedYear y, List<WrappedChapter> chapters) {
+  final list = chapters.map((c) => c.scene).toList();
+  final extra = y.categories.isNotEmpty ||
+      y.places.isNotEmpty ||
+      y.openedAt.isNotEmpty ||
+      y.people.isNotEmpty ||
+      y.bills.isNotEmpty ||
+      y.accounts.isNotEmpty ||
+      y.payGone.isNotEmpty;
+  expect(list, [
+    ...WrappedScene.values.take(5),
+    if (extra &&
+        y.smallestDay != null &&
+        y.days[y.smallestDay!].spent! * 25 <= y.days[y.biggestDay!].spent!)
+      WrappedScene.smallestDay,
+    if (y.categories.isNotEmpty) WrappedScene.categories,
+    if (y.places.isNotEmpty) WrappedScene.places,
+    if (y.openedAt.isNotEmpty) WrappedScene.hour,
+    if (y.person != null) WrappedScene.person,
+    if (y.people.isNotEmpty) WrappedScene.people,
+    if (y.bills.isNotEmpty) WrappedScene.shared,
+    if (y.loans.isNotEmpty) WrappedScene.loans,
+    if (y.accounts.isNotEmpty) WrappedScene.accounts,
+    if (y.fees > 0) WrappedScene.fees,
+    if (y.cameIn > 0) WrappedScene.income,
+    if (y.payGone.isNotEmpty) WrappedScene.pay,
+    if (y.payGone.isNotEmpty && y.hasStayed) WrappedScene.stayed,
+    WrappedScene.lastPage
+  ]);
+  var t = 0.0;
+  for (final c in chapters) {
+    expect(c.start, t);
+    expect(c.end, greaterThan(c.start));
+    expect(c.stillAt, greaterThan(c.start));
+    expect(c.stillAt, lessThan(c.end));
+    expect(c.sentence.trim(), isNotEmpty);
+    if (c.scene.index >= 5) {
+      final period = _beat * (c.scene == WrappedScene.lastPage ? 4 : 2);
+      expect(c.start, closeTo((c.start / period).round() * period, .00051));
+    }
+    t = c.end;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadFonts);
+  test('A thousand routes have no gaps, every new entrance is even, and the last page starts a bar',
+      () {
+    final r = Random(125), all = longYear();
+    for (var i = 0; i < 1000; i++) {
+      final y = _route(all, r.nextInt(4096));
+      final visible = wrappedChapters(y), hidden = wrappedChapters(y, amounts: false);
+      _check(y, visible);
+      expect(hidden.map((e) => e.stillAt), visible.map((e) => e.stillAt));
+      for (final c in hidden.skip(2)) {
+        expect(c.sentence, isNot(contains('birr')));
+      }
+    }
+  });
+  test('Nineteen chapters, the original score up to the new part and a complete cover', () async {
+    final y = longYear();
+    final plan = await prepareWrappedFilm(y);
+    final f = plan.film(const WrappedFilmOptions());
+    final cc = f.chapters;
+    expect(cc.map((c) => c.scene), WrappedScene.values);
+    _check(y, cc);
+    expect(f.barsToLastPage, 46);
+    expect(f.seconds, closeTo(121.19, .01));
+    expect(cc.last.end, f.seconds);
+    expect(f.cues.map((c) => c.at), orderedEquals(f.cues.map((c) => c.at).toList()..sort()));
+    expect(f.pulses, orderedEquals([...f.pulses]..sort()));
+    for (final q in f.cues) {
+      expect(q.at, inInclusiveRange(0, f.seconds));
+    }
+    final words = cc.map((e) => e.sentence).join(' ');
+    for (final sentence in [
+      '17 March 90 birr',
+      'Groceries grew biggest. 171,800 birr',
+      'in 14 places.',
+      'Bole saw you most, on 96 days',
+      'around 6 in the evening. 4 after midnight',
+      'These five got the most leaves. 214,600 birr',
+      'You shared 23 bills with 6 friends.',
+      'your part: 4,900 birr',
+      'Four accounts fed your year. CBE on 214 days',
+      'And they kept 1,240 birr. in fees',
+      'Half your pay lasted nine days.',
+      '122,300 birr stayed with you.'
+    ]) {
+      expect(words, contains(sentence));
+    }
+    expect(wrappedMarks(f).leaves, y.leaves);
+    final old = (await prepareWrappedFilm(sampleYear())).film(const WrappedFilmOptions());
+    Set<(double, WrappedCueKind, double)> opening(WrappedFilm a) => {
+          for (final q in a.cues)
+            if (q.at < cc[5].start) (q.at, q.kind, q.level)
+        };
+    expect(opening(f), opening(old));
+    for (final scene in cc.skip(5)) {
+      final fresh = !{
+        WrappedScene.income,
+        WrappedScene.loans,
+        WrappedScene.person,
+        WrappedScene.lastPage,
+        WrappedScene.stayed
+      }.contains(scene.scene);
+      if (fresh) {
+        final notes = f.cues.where((q) => q.at >= scene.start && q.at < scene.end);
+        for (final n in notes) {
+          expect(notes.where((q) => q.at >= n.at && q.at < n.at + 1).length, lessThanOrEqualTo(8));
+        }
+      }
+    }
+    _paint(f);
+  });
+  test('Counts, ties, hidden amounts, unsupported and private names', () {
+    final y = minimalYear();
+    _check(y, wrappedChapters(y));
+    final plain = wrappedChapters(y.withoutNames(), amounts: false);
+    final words = plain.map((c) => c.sentence).join(' ');
+    for (final text in ['Hana', 'Corner 1', '0943', '8901', 'stayed with you', 'These three']) {
+      expect(words, isNot(contains(text)));
+    }
+    expect(words, contains('in three places.'));
+    expect(words, contains('their share.'));
+    expect(wrappedChapters(y).map((c) => c.sentence).join(' '), contains('CBE 0943'));
+    final tie = roughYear(4);
+    expect(wrappedChapters(tie).map((e) => e.sentence).join(' '),
+        contains('ገበያ and Rent grew biggest.'));
+    final tiny = WrappedYear(
+        year: y.year,
+        days: y.days,
+        payGone: const [1, 1, 1, 1],
+        paydays: y.paydays,
+        bills: [
+          for (final b in y.bills)
+            WrappedBill(day: b.day, birr: b.birr, mine: b.mine, others: const {'x'})
+        ]);
+    final sayings = wrappedChapters(tiny).map((e) => e.sentence).join(' ');
+    expect(sayings, contains('with one friend.'));
+    expect(sayings, contains('lasted one day.'));
+    expect(sayings, isNot(contains('stayed with you')));
+  });
+  test('Missing middle pages can be drawn and scrubbed in either direction', () async {
+    final y = longYear();
+    for (final mask in [
+      2,
+      5,
+      9,
+      17 | 8,
+      18,
+      20,
+      33 | 128,
+      64 | 512,
+      2 | 128 | 512 | 1024,
+      128 | 256 | 512,
+      256 | 2048,
+      256 | 512 | 1024 | 2048,
+      ...List.generate(9, (i) => Random(3109 + i).nextInt(4096)),
+    ]) {
+      final variant = _route(y, mask);
+      final f =
+          (await prepareWrappedFilm(variant)).film(const WrappedFilmOptions(showAmounts: false));
+      _check(variant, f.chapters);
+      _paint(f);
+      final probe = Probe(f);
+      wrappedObserve(f, probe);
+      for (final c in f.chapters) {
+        for (final t in [
+          c.start + .02,
+          c.start + .19,
+          c.start + .52,
+          c.start + 1.14,
+          c.end - .03
+        ]) {
+          probe.frame(t, const Size(320, 690));
+        }
+        probe.frame(c.stillAt, const Size(320, 690), isStill: true);
+      }
+      expect(probe.messages, isEmpty, reason: 'route $mask');
+    }
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+void _paint(WrappedFilm film) {
+  for (final c in film.chapters.skip(5).toList().reversed) {
+    for (final t in [c.stillAt, c.start, c.start + .2, c.start + .69, c.end - .01]) {
+      final rec = PictureRecorder();
+      film.paint(Canvas(rec), const Size(360, 780), t);
+      expect(film.pageColorAt(t).a, 1);
+      expect(wrappedDrawCalls(film), greaterThan(0), reason: '${c.scene} at $t');
+      rec.endRecording().dispose();
+    }
+  }
+}

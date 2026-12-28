@@ -6735,34 +6735,17 @@ class _LoanDebtItem {
     this.repayments = const <LoanDebtRepayment>[],
   });
 
-  double get originalAmount {
-    final principalAmount = entry?.principalAmount;
-    if (principalAmount != null && principalAmount.isFinite) {
-      return principalAmount.abs();
-    }
-    return transaction.amount.abs();
-  }
-
-  double get repaidAmount => repayments.fold<double>(
-        0,
-        (total, repayment) => total + repayment.appliedAmount,
-      );
-  double get remainingAmount {
-    final remaining = originalAmount - repaidAmount;
-    return remaining <= 0.005 ? 0 : remaining;
-  }
+  LoanDebtBalance get _balance =>
+      LoanDebtBalance(transaction, entry, repayments);
+  double get originalAmount => _balance.originalAmount;
+  double get repaidAmount => _balance.repaidAmount;
+  double get remainingAmount => _balance.remainingAmount;
 
   double get amount => isActive ? remainingAmount : originalAmount;
   bool get hasPerson => personName.trim().isNotEmpty;
   String get personName => entry?.personName.trim() ?? '';
   DateTime? get returnDate => _normalizeLoanDebtReturnDate(entry?.returnDate);
-  LoanDebtStatus get status {
-    final storedStatus = entry?.status ?? LoanDebtStatus.active;
-    if (storedStatus == LoanDebtStatus.active && remainingAmount <= 0.005) {
-      return LoanDebtStatus.settled;
-    }
-    return storedStatus;
-  }
+  LoanDebtStatus get status => _balance.status;
 
   bool get isActive => status == LoanDebtStatus.active;
 
