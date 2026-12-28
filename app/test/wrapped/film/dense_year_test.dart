@@ -46,10 +46,10 @@ void main() {
       final scene = film.chapters.singleWhere((c) => c.scene == WrappedScene.shared);
       final share = year.bills.fold<double>(0, (a, b) => a + b.mine).round();
       expect(scene.sentence.replaceAll(',', ''),
-          'You shared $bills bills with ${guests + 13} friends. your part: $share birr');
+          'You shared $bills bills with ${guests + 13} others. your part: $share birr');
       final hidden = plan.film(const WrappedFilmOptions(showAmounts: false));
       expect(hidden.chapters.singleWhere((c) => c.scene == WrappedScene.shared).sentence,
-          'You shared $bills bills with ${guests + 13} friends.');
+          'You shared $bills bills with ${guests + 13} others.');
 
       const size = Size(390, 844);
       final recorder = PictureRecorder();

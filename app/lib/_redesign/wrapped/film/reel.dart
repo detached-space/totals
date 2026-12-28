@@ -118,6 +118,10 @@ class _Reel {
     final old = script.chapters(amounts);
     if (!extended) return old;
     String sentence(_Cut c) {
+      // Speak the exact interval, including am/pm across noon or midnight.
+      if (c.scene == WrappedScene.hour) {
+        return '${year.peakLeaves} leaves opened from ${_clockHour(year.peakFromHour)} to ${_clockHour(year.peakToHour)}.';
+      }
       if (c.source != null &&
           c.scene != WrappedScene.stayed &&
           !(c.scene == WrappedScene.income && year.payGone.isNotEmpty)) {
@@ -143,8 +147,7 @@ class _Reel {
   late final leaders =
       branches.where((b) => !b.isRest && (b.total - biggest.total).abs() < .005).toList();
   late final frequented = year.places.reduce((a, b) => a.paid.length >= b.paid.length ? a : b);
-  late final hour = _busyHour(year.openedAt.values);
-  late final night = year.openedAt.values.where((m) => m < 360).length;
+  late final hour = (year.peakFromHour + 1) % 24;
 }
 
 @visibleForTesting

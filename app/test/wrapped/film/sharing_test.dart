@@ -29,7 +29,7 @@ Future<Uint8List> _share(WrappedFilm film, WrappedChapter? chapter) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadFonts);
-  test('The name still is the original drawing after the clock', () async {
+  test('The name still is the original drawing after the hour', () async {
     final original = (await prepareWrappedFilm(sampleYear())).film(const WrappedFilmOptions());
     final extended = (await prepareWrappedFilm(longYear())).film(const WrappedFilmOptions());
     WrappedChapter name(WrappedFilm f) =>

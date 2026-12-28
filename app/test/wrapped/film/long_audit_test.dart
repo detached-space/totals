@@ -12,7 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadFonts);
   final audit = Platform.environment['LONG_AUDIT'];
-  test('The giant bends at its foot and waiting days gather into buds and dots', () async {
+  test('The giant bends at its foot and days wait for sunrise on their stems', () async {
     final year = longYear();
     final film = (await prepareWrappedFilm(year)).film(const WrappedFilmOptions());
     final probe = Probe(film);
@@ -41,8 +41,6 @@ void main() {
     final found = probe.current[('small', year.smallestDay!)]!;
     expect(found.color, before.color);
     expect(found.p.$2, lessThan(aside.p.$2));
-    at(WrappedScene.places, 1.62);
-    expect(probe.current.keys.where((k) => k.$1 == 'bud').length, year.places.length);
     at(WrappedScene.hour, 1.4);
     expect(probe.current.keys.where((k) => k.$1 == 'bud').length, year.openedAt.length);
     expect(probe.current.keys.any((k) => k.$1 == 'blade'), isFalse);
@@ -103,7 +101,7 @@ void main() {
       expect(p.messages, isEmpty, reason: 'day $day');
     }
   });
-  test('Rough years keep the names, clock, and leaves on their own paper', () async {
+  test('Rough years keep the names, months, and leaves on their own paper', () async {
     final issues = <String>[];
     for (var i = -1; i < 8; i++) {
       final year = i < 0 ? longYear() : roughYear(i);
@@ -135,6 +133,7 @@ void main() {
         }
         p.frame(c.stillAt, size, isStill: true);
         final kind = switch (c.scene) {
+          WrappedScene.categories => 'cut',
           WrappedScene.accounts => 'root',
           WrappedScene.fees => 'nodule',
           WrappedScene.shared => 'clover',
@@ -143,7 +142,7 @@ void main() {
         };
         final marks = p.current.keys.where((v) => v.$1 == kind);
         final expected = switch (c.scene) {
-          WrappedScene.categories => year.categories.fold(0, (s, c) => s + c.paid.length),
+          WrappedScene.categories => year.categories.length,
           WrappedScene.places => year.places.fold(0, (s, c) => s + c.paid.length),
           WrappedScene.hour => year.openedAt.length,
           WrappedScene.people => year.people.fold(0, (s, c) => s + c.paid.length),

@@ -201,7 +201,7 @@ class _Recipients {
   _Selection select(Set<String> excluded, {Set<String>? checked}) {
     bool allowed(_Candidate c) => checked == null || checked.contains(c.key);
     final leaders =
-        _ranking.where((p) => !excluded.contains(p.key)).take(5).toList();
+        _ranking.where((p) => !excluded.contains(p.key)).take(6).toList();
     final top = leaders.firstOrNull;
     final winner = top != null &&
             allowed(top) &&
@@ -209,14 +209,33 @@ class _Recipients {
             (leaders.length == 1 || !top.tiedWith(leaders[1]))
         ? top
         : null;
-    final people = leaders.where(allowed).toList();
+    final count = _rankedCount(leaders, 5, (a, b) => a.tiedWith(b));
+    final shown = leaders.take(count).where(allowed).toList();
+    final people = shown.length >= 3 ? shown : <_Candidate>[];
     final peak = peakRecipient;
+    final visiblePeak =
+        peak != null && !excluded.contains(peak.key) && allowed(peak)
+            ? peak
+            : null;
+    final visible = {
+      ...people,
+      if (winner != null) winner,
+      if (visiblePeak != null) visiblePeak
+    };
+    final labels = <_Candidate, _Candidate>{};
+    for (final c in visible) {
+      final first = c.person.name;
+      final parts = c.key.split(' ');
+      if (parts.length > 1 &&
+          visible.any((v) => v != c && v.person.name == first)) {
+        labels[c] = _Candidate(c.key,
+            WrappedPerson(name: '$first ${parts[1][0]}.', paid: c.person.paid));
+      }
+    }
     return (
-      person: winner,
-      people: people.length >= 3 ? people : const <_Candidate>[],
-      peak: peak != null && !excluded.contains(peak.key) && allowed(peak)
-          ? peak
-          : null,
+      person: labels[winner] ?? winner,
+      people: [for (final c in people) labels[c] ?? c],
+      peak: labels[visiblePeak] ?? visiblePeak,
     );
   }
 
@@ -238,7 +257,7 @@ class _Candidate {
   _Candidate(this.key, this.person);
   final String key;
   final WrappedPerson person;
-  late final double total = person.total;
+  late final double total = _money(person.total);
 
   bool tiedWith(_Candidate other) =>
       person.paid.length == other.person.paid.length &&

@@ -1,14 +1,14 @@
 // Run with Node and the path to the installed Small Marks 03 source directory.
 // Instrument the original functions in memory before the exporter's keyframe pass.
 import fs from 'node:fs';
+import {calmCamera} from './calm_camera.mjs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {gzipSync} from 'node:zlib';
 
 const source = pathToFileURL(resolve(process.argv[2], 'marks.mjs'));
 const file = name => new URL(name, import.meta.url);
-const read = fs.readFileSync(source, 'utf8');
-let code = read.replaceAll("from './lib/", "from '" + new URL('./lib/', source));
+let code = calmCamera(source);
 function insert(before, statement) {
   if (!code.includes(before)) throw Error('Missing reference hook ' + before);
   code = code.replace(before, statement + before);

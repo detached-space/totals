@@ -17,30 +17,21 @@ class Shot {
   final Fn ease;
 }
 
-/// Rotation about a point in the drawing.
-class Roll {
-  Roll(this.a, this.b, this.turn, this.wx, this.wy);
-  final double a, b, wx, wy;
-  final Fn turn;
-}
-
 /// A continuous view sampled twice per frame.
 class Camera {
-  Camera(this.shots, {required double dur, required View from, this.punch, this.rolls = const []})
+  Camera(this.shots, {required double dur, required View from, this.punch})
       : _from = from,
         _n = (dur * 60).ceil() * 2 + 3 {
-    _tab = Float64List(_n * 4);
+    _tab = Float64List(_n * 3);
     for (var i = 0; i < _n; i++) {
-      final (s, x, y, r) = _raw(i / 120);
+      final (s, x, y) = _raw(i / 120);
       _tab
-        ..[i * 4] = s
-        ..[i * 4 + 1] = x
-        ..[i * 4 + 2] = y
-        ..[i * 4 + 3] = r;
+        ..[i * 3] = s
+        ..[i * 3 + 1] = x
+        ..[i * 3 + 2] = y;
     }
   }
   final List<Shot> shots;
-  final List<Roll> rolls;
   final (double, double, double) Function(double)? punch;
   final View _from;
   final int _n;
@@ -58,24 +49,13 @@ class Camera {
     return (s, a.$2 + (b.$2 - a.$2) * w, a.$3 + (b.$3 - a.$3) * w);
   }
 
-  (double, double, double, double) _raw(double t) {
+  (double, double, double) _raw(double t) {
     var c = _t(_from);
     for (final m in shots) {
       if (t < m.t0) break;
       c = _mix(c, _t(m.to(t)), t >= m.t1 ? 1 : m.ease((t - m.t0) / (m.t1 - m.t0)));
     }
     var (s, x, y) = c;
-    var r = 0.0;
-    for (final m in rolls) {
-      if (t < m.a || t > m.b) continue;
-      final g = m.turn(t);
-      if (g == 0) continue;
-      r += g;
-      final px = _cx + s * (m.wx - _cx) + x, py = _cy + s * (m.wy - _cy) + y;
-      final co = math.cos(g * deg), si = math.sin(g * deg), u = x + _cx - px, v = y + _cy - py;
-      x = co * u - si * v + px - _cx;
-      y = si * u + co * v + py - _cy;
-    }
     if (punch != null) {
       final (k, sx, sy) = punch!(t);
       if (k != 1) {
@@ -84,52 +64,49 @@ class Camera {
         y = (y + _cy - sy) * k + sy - _cy;
       }
     }
-    return (s, x, y, r);
+    return (s, x, y);
   }
 
   (double, double, double, double) state(double t) {
-    final u = clamp(t * 120, 0, _n - 2), i = u.floor(), k = u - i, a = i * 4;
-    double v(int j) => k < 1e-6 ? _tab[a + j] : _tab[a + j] + (_tab[a + 4 + j] - _tab[a + j]) * k;
-    return (v(0), v(1), v(2), v(3));
+    final u = clamp(t * 120, 0, _n - 2), i = u.floor(), k = u - i, a = i * 3;
+    double v(int j) => k < 1e-6 ? _tab[a + j] : _tab[a + j] + (_tab[a + 3 + j] - _tab[a + j]) * k;
+    return (v(0), v(1), v(2), 0);
   }
 
-  /// Ease back before a growing tip reaches the edge, then rejoin the
-  /// planned zoom. The two curves meet with zero relative velocity.
+  /// Make room for a very early giant without changing the rate of zoom.
+  /// Anticipate its excursion and release the pan over the following beat.
   void protect(double start, double stop, P? Function(double) tip) {
     final a = (start * 120).ceil(), b = (stop * 120).floor();
-    final scale = List<double>.filled(b - a + 1, 1);
+    final dx = Float64List(b - a + 1), dy = Float64List(b - a + 1);
     for (var i = a; i <= b; i++) {
       final p = tip(i / 120);
       if (p == null) continue;
       final (x, y) = see(p, i / 120);
-      final k = math.max(1.0, math.max((x - 270).abs() / 242, (y - 354).abs() / 324));
-      if (k == 1) continue;
+      final mx = clamp(x, 28, 512) - x, my = clamp(y, 30, 678) - y;
+      if (mx == 0 && my == 0) continue;
       for (var j = math.max(a, i - 38); j <= math.min(b, i + 48); j++) {
-        final u = s01((j - i).abs() / (j < i ? 38 : 48));
-        scale[j - a] = math.min(scale[j - a], mix(1 / k, 1, u));
+        final u = 1 - s01((j - i).abs() / (j < i ? 38 : 48));
+        if (dx[j - a].abs() < (mx * u).abs()) dx[j - a] = mx * u;
+        if (dy[j - a].abs() < (my * u).abs()) dy[j - a] = my * u;
       }
     }
     for (var i = a; i <= b; i++) {
-      final k = mix(1, scale[i - a], s01((i - a) / 18) * s01((b - i) / 18));
-      _tab[i * 4] *= k;
-      _tab[i * 4 + 1] *= k;
-      _tab[i * 4 + 2] = (_tab[i * 4 + 2] + 126) * k - 126;
+      final k = s01((i - a) / 18) * s01((b - i) / 18);
+      _tab[i * 3 + 1] += dx[i - a] * k;
+      _tab[i * 3 + 2] += dy[i - a] * k;
     }
   }
 
   /// From the drawing to the screen.
   P see(P p, double t) {
-    final (s, x, y, r) = state(t);
-    final c = math.cos(r * deg) * s, n = math.sin(r * deg) * s, u = p.$1 - _cx, v = p.$2 - _cy;
-    return (_cx + c * u - n * v + x, _cy + n * u + c * v + y);
+    final (s, x, y, _) = state(t);
+    return (_cx + s * (p.$1 - _cx) + x, _cy + s * (p.$2 - _cy) + y);
   }
 
   /// And back.
   P back(P q, double t) {
-    final (s, x, y, r) = state(t);
-    final c = math.cos(r * deg) / s, n = math.sin(r * deg) / s;
-    final u = q.$1 - _cx - x, v = q.$2 - _cy - y;
-    return (_cx + c * u + n * v, _cy - n * u + c * v);
+    final (s, x, y, _) = state(t);
+    return (_cx + (q.$1 - _cx - x) / s, _cy + (q.$2 - _cy - y) / s);
   }
 }
 

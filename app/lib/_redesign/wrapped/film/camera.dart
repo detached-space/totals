@@ -26,49 +26,34 @@ extension _Camera on _Story {
     final points = examples.map((d) => d.quiet ? d.coil : d.tip(coiled: true, k: .5));
     double center(Iterable<double> v) => (v.reduce(math.min) + v.reduce(math.max)) / 2;
     final x = center(points.map((p) => p.$1)), y = center(points.map((p) => p.$2));
-    final stops = <P>[
-      for (final (i, s) in const [
-        4.9,
-        3.75,
-        3.05,
-        2.55,
-        2.18,
-        1.9,
-        1.66,
-        1.46,
-        1.31,
-        1.22,
-        1.155,
-        1.105,
-        1.065,
-        1.03,
-        1.0,
-        1.0
-      ].indexed)
-        (
-          _bt(i == 0
-                  ? 19.8
-                  : i == 1
-                      ? 20.35
-                      : i == 15
-                          ? 30
-                          : 20 + i / 2) -
-              .07,
-          math.log(s)
-        )
-    ];
-    final zoom = follow((t) {
-      var i = 1;
-      while (i < stops.length - 1 && t > stops[i].$1) {
-        i++;
-      }
-      final a = stops[i - 1], b = stops[i];
-      return mix(a.$2, b.$2, clamp((t - a.$1) / (b.$1 - a.$1)));
-    }, _drop - .4, _full + 1.1, 4, 1);
+    // One pullback in log scale. In a short year the first stride
+    // can already reach the outer turns. Frame all of them up front.
+    final span = _full - _bt(19.8) + .07;
+    double travel(double t) => _pow(clamp((_full - t) / span), 2.25);
     final tipOnVine = big.tip(coiled: true);
+    final start = math.max(_drop - .08, run.sprout[big.i] - .26);
+    final reach = (tipOnVine.$1 - 270).abs();
+    // The hinge caches its first sample. Keep the framing pass independent
+    // of the original sampling order of the seven teaching leaves.
+    final firstWeek = Week(exampleCoil, weekEnd, load);
+    var range = math.log(4.9);
+    for (var i = ((_drop - .025) * 120).ceil(); i < _full * 120; i++) {
+      final t = i / 120, day = math.min(days.length - 1.0, run.reach(t + .05) + .2);
+      if (day < 6.3) continue;
+      final q = coil.q(day);
+      final p = t < _whip ? whipFrom(firstWeek, q, t) : coil.at(q);
+      final radius = _dist(p, (270, 354));
+      // While the week is still near the left margin, leave room for the
+      // pan to the spiral's centre. Later the early peak can pull it aside.
+      final across = (p.$1 - 270).abs();
+      final margin = 188 + 52 * s01((t - _drop) / .09);
+      final fit = math.min(240 / radius, margin / across);
+      final limit = t < start ? fit : math.min(fit, math.max(1.2, 432 / (reach + across)));
+      range = math.min(range, math.log(limit) / travel(t));
+    }
+    final lead = range / math.log(4.9);
     View followVine(double t) {
-      final z = math.exp(zoom(clamp(t, _drop - .4, _full + 1)));
-      final start = math.max(_drop - .08, run.sprout[big.i] - .26);
+      final z = math.exp(range * travel(t));
       final weight = s01((t - start) / .38) * adaptation;
       // Even a first-week peak can reach the far side of the next turn.
       final dx = (tipOnVine.$1 - 270) * z, dy = (tipOnVine.$2 - 354) * z;
@@ -84,22 +69,14 @@ extension _Camera on _Story {
     const id = (1.0, 270.0, 480.0, 270.0, 480.0);
     final back = script.back, hit = script.firstBack, pay = script.pay, end = script.end;
     final origin = examples.first.coil;
-    final accent = _bt(run.accent);
     final loan =
         script.lending ? standingLoans[script.loans.indexWhere((l) => l.isBack)].at : origin;
-    final tocks = <P>[
-      (_bt(23), -2),
-      (_bt(24), -1.8),
-      (_bt(25), -1.6),
-      (_bt(26), -1.6),
-      (_bt(30), 1.7),
-      if (script.income) ...[(r3(script.keep + _beat), 1.6), (r3(script.keep + 2 * _beat), -1.6)]
-    ];
     final c = big.stem;
     final shots = [
       Shot(6.5, 7.35, (_) => (5.4, x, y, 262, 352), bez(.6, 0, .25, 1)),
       Shot(11.86, 12.5, (_) => (5.85, x, y, 246, 352), bez(.4, 0, .4, 1)),
-      Shot(_drop - .03, _drop + .64, followVine, bez(.1, .62, .25, 1)),
+      Shot(_drop - .03 - .075 * (1 - lead), _drop + .13 + .22 * lead, followVine,
+          bez(.07, .8, .2, 1)),
       Shot(_full + .9, _full + 1, (_) => id, bez(.3, .3, .7, .7)),
       Shot(_big, _fill + .02, (_) => (4.4, c.$1, c.$2, 432, 512), bez(.62, 0, .22, 1)),
       // With no name scene, the next caption arrives within half a beat.
@@ -110,35 +87,8 @@ extension _Camera on _Story {
         Shot(hit + .42, script.rest - .2, (_) => id, bez(.6, 0, .25, 1)),
       ],
     ];
-    return Camera(shots, dur: script.duration, from: (
-      8.2,
-      origin.$1,
-      origin.$2,
-      230,
-      430
-    ), rolls: [
-      Roll(
-          _drop - .02,
-          _full + 2,
-          (t) =>
-              ring(t - _full, 6.4, 1.1, .42) * clamp((_full + 2 - t) / .4) +
-              ring(t - accent + .05, -6.4, .92, .27) * clamp((_bt(run.accent + 2.2) - t) / .5),
-          270,
-          354),
-      if (script.income)
-        Roll(pay, pay + 1.7,
-            (t) => ring(t - pay - .02, 4.6, 1.15, .4) * clamp((pay + 1.7 - t) / .4), 270, 354),
-      Roll(
-          reel.endInterrupted ? end : end - .34,
-          end + 1.8,
-          (t) => t < end - .02
-              ? 3.2 * s01((t - end + .33) / .26)
-              : 3.2 * (1 - step(t - end + .02, 1.05, .42)) * clamp((end + 1.8 - t) / .4),
-          270,
-          354),
-      for (final (q, a) in tocks)
-        Roll(q - .02, q + .55, (t) => kick(t - q + .02, a, .3, .09, .55), 270, 354),
-    ], punch: (t) {
+    return Camera(shots, dur: script.duration, from: (8.2, origin.$1, origin.$2, 230, 430),
+        punch: (t) {
       var k = 1.0, x = 275.0, y = 356.0;
       void punch(double q, double a, [double len = .45, double px = 270, double py = 354]) {
         if (t > q && t < q + len) {
@@ -149,9 +99,7 @@ extension _Camera on _Story {
       }
 
       punch(_bt(16) - .02, .022, .5, 300, 420);
-      punch(accent - .02, .022, .36, 76, 250);
-      punch(_drop - .01, .03, .4, 262, 352);
-      punch(_full - .02, .028);
+      punch(_drop - .01, .015, .4, 262, 352);
       punch(_shoot - .02, .014, .4, 408, 500);
       punch(_fill + .48, .03, .5, 400, 470);
       if (script.lending) punch(hit - .02, .045, .5, 392, 446);
@@ -232,5 +180,22 @@ extension _Camera on _Story {
       if (g.has(camera.see(p, i / 60), i / 60)) return i / 60;
     }
     return g.t1;
+  }
+}
+
+/// Actual screen position of the leading edge, including the hand-off
+/// between the first seven example days and the year's spiral.
+@visibleForTesting
+Iterable<({double time, double zoom, double roll, P point})> wrappedRunView(
+    WrappedFilm film) sync* {
+  final s = (film as _Film).story;
+  for (var i = ((_drop - .025) * 120).ceil(); i <= (_full + .25) * 120; i++) {
+    final t = i / 120;
+    final day = math.min(s.days.length - 1.0, s.run.reach(t + .05) + .2);
+    if (day < 6.3) continue;
+    final q = s.coil.q(day);
+    final p = t < _whip ? s.whip(q, t) : s.coil.at(q);
+    final (z, _, _, roll) = s.camera.state(t);
+    yield (time: t, zoom: z, roll: roll, point: s.camera.see(p, t));
   }
 }

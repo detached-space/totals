@@ -58,9 +58,9 @@ class _WrappedPlayerState extends State<WrappedPlayer>
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp])
         .ignore();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).ignore();
+    // The clock only needs the timing. The drawing owns the visible captions.
     _clock = WrappedClock(
-        widget.plan
-            .film(WrappedFilmOptions(showAmounts: widget.preferences.amounts)),
+        widget.plan.film(const WrappedFilmOptions(showAmounts: false)),
         widget.audio,
         _changed,
         sound: widget.preferences.sound);
@@ -171,6 +171,11 @@ class _WrappedPlayerState extends State<WrappedPlayer>
     setState(() => _error = null);
   }
 
+  void _toggleAmounts() {
+    _clearError();
+    setState(() => widget.preferences.amounts = !widget.preferences.amounts);
+  }
+
   Future<void> _share() async {
     if (!_interactive) return;
     _clearError();
@@ -265,9 +270,11 @@ class _WrappedPlayerState extends State<WrappedPlayer>
           ? EdgeInsets.zero
           : padding.copyWith(
               top: top - margin, bottom: math.max(0, padding.bottom - margin));
-      if (_drawing?.options.insets != insets) {
-        _drawing = widget.plan.film(WrappedFilmOptions(
-            showAmounts: _clock.film.options.showAmounts, insets: insets));
+      final showAmounts = widget.preferences.amounts;
+      if (_drawing?.options.insets != insets ||
+          _drawing?.options.showAmounts != showAmounts) {
+        _drawing = widget.plan
+            .film(WrappedFilmOptions(showAmounts: showAmounts, insets: insets));
       }
       final film = _drawing!;
       final chapter = film.chapters[_clock.chapter];
@@ -353,11 +360,8 @@ class _WrappedPlayerState extends State<WrappedPlayer>
                       share: _sharing ? null : _share,
                       unit: unit,
                       stills: _stills,
-                      toggleSound: () {
-                        _clearError();
-                        widget.preferences.sound = !_clock.sound;
-                        _clock.setSound(!_clock.sound);
-                      },
+                      showAmounts: showAmounts,
+                      toggleAmounts: _toggleAmounts,
                     ),
                   ),
                 ]))),

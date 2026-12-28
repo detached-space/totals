@@ -27,15 +27,16 @@ extension _Glide on _Frame {
     final tiny = small.byDay[small.focus.i]!.first;
     final dest = tiny.point(.82);
     final base = clamp(dest.$2 - 76, 165, 285);
-    final dy = amounts ? 36.0 : 0.0;
     note(copy.note, 40, base, c.start + _bt(3.86), end, _ink, max: 184);
-    note(copy.detail, 40, base + 36, c.start + _bt(4.20), end, _green,
-        size: 34, bold: true, max: 175);
-    final w = amounts
-        ? math.min(175.0, width(copy.detail, _Face.bold, 34))
-        : math.min(184.0, width(copy.note, _Face.hand, 29));
+    final start = c.start + _bt(4.20);
+    if (amounts) {
+      note(copy.detail, 40, base + 36, start, end, _green, size: 34, bold: true, max: 175);
+    } else {
+      hiddenAmount(40, base + 36, start, end, _green, scale: 1.14);
+    }
+    final w = amounts ? math.min(175.0, width(copy.detail, _Face.bold, 34)) : 96.0;
     final x = math.max(139.0, 51 + w);
-    final y = base + dy - 9;
+    final y = base + 36 - 9;
     pen(
         Path()
           ..moveTo(x, y)

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:totals/_redesign/wrapped/data/wrapped_home.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_switch.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year_builder.dart';
@@ -70,6 +71,217 @@ List<Transaction> _base({int start = 0, int count = 60}) =>
     [for (var i = start; i < start + count; i++) _tx(i)];
 
 void main() {
+  test('a one-birr day is eligible and sub-birr days cannot set the ratio', () {
+    WrappedYear story(double big) => _year([
+          _tx(0, amount: .15),
+          _tx(1, amount: .99),
+          _tx(2, amount: 1),
+          _tx(3, amount: big),
+          ..._base(start: 4),
+        ]);
+    expect(story(25).smallestDay, 2);
+    expect(story(24.99).smallestDay, isNull);
+    expect(
+        _year([for (var i = 0; i < 60; i++) _tx(i, amount: .99)]).smallestDay,
+        isNull);
+  });
+
+  test('Money rounds each payment before each leaf and category is added', () {
+    final y = _year([
+      for (var i = 0; i < 300; i++)
+        _tx(i % 60, amount: 100.004, tag: 1 + i % 3),
+      for (var i = 0; i < 60; i++) _tx(i, credit: true, amount: 100.006),
+    ]);
+    expect(y.spent, 30000);
+    expect(y.days.first.spent, 500);
+    expect(y.cameIn, closeTo(6000.60, 1e-8));
+    expect(y.categories.map((c) => c.total), [10000, 10000, 10000]);
+  });
+
+  test('category leaders and the sixth rank are decided before cutting', () {
+    WrappedYear story(List<double> amounts) => _year([
+          for (var i = 0; i < 60; i++) _tx(i, amount: 0.01),
+          for (final (i, amount) in amounts.indexed)
+            _tx(i, amount: amount, tag: i + 1),
+        ]);
+    expect(story(List.filled(7, 100)).categories, isEmpty);
+    expect(story([100, 100, 100, 100]).categories, isEmpty);
+    expect(story([100, 100, 100, 99.99]).categories.where((c) => !c.isRest),
+        hasLength(4));
+    final tied = story([70, 60, 50, 40, 30, 20, 20]);
+    expect(tied.categories.where((c) => !c.isRest), hasLength(5));
+    expect(tied.categories.last.total, closeTo(40.60, 1e-8));
+    expect(
+        story([70, 60, 50, 40, 30, 20, 19.99])
+            .categories
+            .where((c) => !c.isRest),
+        hasLength(6));
+  });
+
+  test('people keep a joint rank and namesakes get a second initial', () {
+    WrappedYear story(List<int> counts) => _year([
+          ..._base(),
+          for (final (k, count) in counts.indexed)
+            for (var i = 0; i < count; i++)
+              _tx(i,
+                  name: [
+                    'Hana Tesfa',
+                    'Hana Bekele',
+                    'Marta Abebe',
+                    'Dawit Alemu',
+                    'Liya Selam',
+                    'Bini Girma'
+                  ][k]),
+        ]);
+    expect(story(List.filled(6, 9)).people, isEmpty);
+    expect(story([9, 9, 9, 9]).people, isEmpty);
+    expect(story([9, 9, 9, 8]).people, hasLength(4));
+    final tied = story([11, 10, 9, 8, 7, 7]);
+    expect(tied.people.map((p) => p.name),
+        ['Hana T.', 'Hana B.', 'Marta', 'Dawit']);
+    expect(tied.person, same(tied.people.first));
+    expect(story([11, 10, 9, 8, 7, 6]).people, hasLength(5));
+  });
+
+  test('fees include unassigned payments in reporting and coverage', () {
+    WrappedYear story(int missing, {double fee = 0}) => _year([
+          for (var i = 0; i < 60; i++)
+            _tx(i, fee: 1, number: i.isEven ? '001234' : '005678'),
+          for (var i = 0; i < missing; i++)
+            _tx(i, bank: 2, number: null, fee: i == 0 ? fee : 0),
+        ]);
+    expect(story(15).fees, 60);
+    expect(story(16).fees, 0);
+    expect(story(120, fee: 100).fees, 0);
+    expect(story(15, fee: 1).fees, 60);
+    expect(story(15, fee: 1.01).fees, 0);
+    expect(story(15, fee: 1.01).accounts, hasLength(2));
+  });
+
+  test('non-outgoing rows affect only the comparison with Money', () {
+    WrappedYear story(double creditFee) => _year([
+          for (var i = 0; i < 60; i++)
+            _tx(i, fee: 1, number: i.isEven ? '001234' : '005678'),
+          _tx(0, credit: true, fee: creditFee),
+          _tx(0, bank: 100, fee: .25),
+        ]);
+    expect(story(.75).fees, 60);
+    expect(story(.76).fees, 0);
+  });
+
+  test('fees on the ninth account can only be missing up to one birr', () {
+    WrappedYear story(double last) => _year([
+          for (var i = 0; i < 60; i++) _tx(i, fee: 1),
+          for (var b = 2; b <= 8; b++)
+            for (var i = 0; i < 3; i++) _tx(i, bank: b, fee: 1),
+          _tx(0, bank: 9, fee: last),
+        ]);
+    expect(story(1).accounts, hasLength(8));
+    expect(story(1).fees, 81);
+    expect(story(1.01).fees, 0);
+    expect(story(120).fees, 0);
+  });
+
+  test('only a real two-hour peak counts, including across midnight', () {
+    WrappedYear story(List<int> hours) => _year([
+          for (final (i, hour) in hours.indexed)
+            _tx(i, hour: hour, minute: 15, source: 'sms')
+        ]);
+    expect(story([for (var i = 0; i < 72; i++) i % 24]).openedAt, isEmpty);
+    expect(story([for (var i = 0; i < 60; i++) i.isEven ? 6 : 12]).openedAt,
+        isEmpty);
+    WrappedYear border(int n) => story([
+          for (var i = 0; i < n; i++) i.isEven ? 23 : 0,
+          for (var i = n; i < 100; i++) 2 + i % 20,
+        ]);
+    expect(border(17).openedAt, isEmpty);
+    final y = border(18);
+    expect(y.openedAt, hasLength(100));
+    expect((y.peakFromHour, y.peakToHour, y.peakLeaves), (23, 1, 18));
+    expect(y.withoutNames().peakLeaves, 18);
+    expect(const WrappedSwitch(hiddenScenes: {'hour'}).apply(y)!.peakLeaves, 0);
+    final sameHour = story(List.filled(60, 0));
+    expect((sameHour.peakFromHour, sameHour.peakToHour, sameHour.peakLeaves),
+        (23, 1, 60));
+  });
+
+  test(
+      'only strictly later debits count on payday, and day three is the minimum',
+      () {
+    WrappedYear story(int hour, int after) => _year([
+          for (var i = 0; i < 90; i++) _tx(i, amount: 1, credit: true),
+          for (var i = 0; i < 20; i++) _tx(5 + i),
+          for (final day in [0, 31, 60]) ...[
+            _tx(day, amount: 550, hour: hour),
+            _tx(day + after, amount: 500),
+            _tx(day, credit: true, amount: 1000, tag: 11, hour: 20),
+          ],
+        ]);
+    expect(story(8, 2).payGone, [3, 3, 3, 3]);
+    expect(story(20, 2).payGone, [3, 3, 3, 3]);
+    expect(story(21, 2).payGone, isEmpty);
+    expect(story(8, 1).payGone, isEmpty);
+  });
+
+  test('salary instalments combine through day ten, including across months',
+      () {
+    WrappedYear story(int gap) => _year([
+          ..._base(count: 125),
+          for (final day in [27, 56, 86]) ...[
+            _tx(day + gap, credit: true, amount: 60, tag: 11, hour: 8),
+            _tx(day, credit: true, amount: 60, tag: 11, hour: 8),
+          ],
+        ]);
+    final y = story(10);
+    expect(y.paydays, [27, 56, 86]);
+    expect(y.salaryByDay.values, [120, 120, 120]);
+    expect(y.payGone, [2, 3, 5, 6]);
+    expect(story(11).paydays, hasLength(6));
+    expect(story(11).payGone.last, 3);
+  });
+
+  test('pay cycles use only the salary split and exclude unrelated income', () {
+    final payments = [
+      ..._base(count: 90),
+      for (final day in [0, 31, 60]) ...[
+        _tx(day, amount: 1000, credit: true, hour: 8)
+            .copyWith(categorySplits: const [
+          TransactionCategorySplit(categoryId: 11, amountMinor: 10000),
+          TransactionCategorySplit(categoryId: 1, amountMinor: 90000),
+        ]),
+        _tx(day, amount: 600, credit: true),
+      ],
+    ];
+    final y = _year(payments);
+    final home = WrappedHome(profile: 1, year: 2026, today: DateTime(2027));
+    for (final tx in payments) {
+      home.add(tx.copyWith(profileId: 1), DateTime.parse(tx.time!),
+          spent: tx.type == 'DEBIT' ? tx.amount : 0,
+          income: tx.type == 'CREDIT' ? tx.amount : 0,
+          salaryId: 11);
+    }
+    expect(home.cover!.salaryByDay, y.salaryByDay);
+    expect(y.cameIn, 4800);
+    expect(y.salaryByDay, {0: 100, 31: 100, 60: 100});
+    expect(y.payGone, [2, 3, 4, 5]);
+    expect(y.withoutNames().salaryByDay, y.salaryByDay);
+    expect(const WrappedSwitch(hiddenScenes: {'income'}).apply(y)!.salaryByDay,
+        isEmpty);
+  });
+
+  test('an incomplete third cycle cannot send the first petal backwards', () {
+    final y = _year([
+      for (var i = 0; i < 90; i++) _tx(i, credit: true),
+      for (final day in [0, 31, 60])
+        _tx(day, credit: true, tag: 11, amount: 800, hour: 8),
+      for (var i = 0; i < 20; i++) _tx(10 + i, amount: 1),
+      _tx(0, amount: 400),
+      _tx(39, amount: 400),
+      _tx(70, amount: 100),
+    ]);
+    expect(y.payGone, [5, 5, 5, 5]);
+  });
+
   test('the first smallest leaf must be at most a twenty-fifth of the peak',
       () {
     WrappedYear story(double peak) => _year([
@@ -119,7 +331,7 @@ void main() {
     expect(byName['Category 1']![0], closeTo(58.41, 1e-8));
     expect(byName['Category 2']![0], closeTo(25.04, 1e-8));
     expect(byName['Fees & VAT']![1], 100);
-    expect(y.categories.last.paid[2], 1.234);
+    expect(y.categories.last.paid[2], 1.23);
     final totals = y.categories.take(6).map((c) => c.total).toList();
     expect(totals, [...totals]..sort((a, b) => b.compareTo(a)));
     expect(y.categories.fold<double>(0, (s, c) => s + c.total),
@@ -226,7 +438,7 @@ void main() {
   test('fees need 20% reporting per bank, 80% coverage, and 50 birr', () {
     WrappedYear story({int first = 40, int reported = 8, double extra = 2}) =>
         _year([
-          for (var i = 0; i < 60; i++) _tx(i, credit: true, fee: 7),
+          for (var i = 0; i < 60; i++) _tx(i, credit: true),
           for (var i = 0; i < 50; i++)
             _tx(i ~/ 2,
                 bank: i < first ? 1 : 2,
@@ -234,7 +446,7 @@ void main() {
                 fee: i < reported ? 5 : 0,
                 vat: i < reported ? 1 : 0,
                 tag: i == 0 ? 9 : null),
-          _tx(0, bank: 100, fee: 1000),
+          _tx(0, bank: 100),
           _tx(0, bank: 2, fee: extra, ref: 'remaining'),
           _tx(-1, fee: 100),
           _tx(365, fee: 100),
@@ -292,7 +504,7 @@ void main() {
           for (var i = 0; i < 90; i++) _tx(154 + i),
           for (var i = 0; i < 3; i++) ...[
             _tx(154 + 30 * i,
-                credit: true, tag: 11, amount: i < reached ? 80 : 602),
+                credit: true, tag: 11, hour: 8, amount: i < reached ? 80 : 602),
             _tx(154 + 30 * i, credit: true, amount: 10000),
           ],
         ], today: DateTime(2026, 1, 154 + 90));
@@ -316,14 +528,14 @@ void main() {
     WrappedYear story(int secondPay) => _year([
           ..._base(count: 25),
           ..._base(start: 61, count: 50),
-          _tx(0, credit: true, amount: 560, tag: 11),
-          _tx(65, credit: true, amount: secondPay.toDouble(), tag: 11),
-          _tx(95, credit: true, amount: 80, tag: 11),
+          _tx(0, credit: true, amount: 560, tag: 11, hour: 8),
+          _tx(65, credit: true, amount: secondPay.toDouble(), tag: 11, hour: 8),
+          _tx(95, credit: true, amount: 80, tag: 11, hour: 8),
         ], today: DateTime(2026, 1, 99));
     final y = story(140);
     expect(y.days[30].spent, isNull);
     expect(y.days[99].spent, isNull);
-    expect(y.payGone, [2, 4, 6, 6]);
+    expect(y.payGone, [2, 3, 5, 6]);
     expect(story(800).payGone, isEmpty);
   });
 

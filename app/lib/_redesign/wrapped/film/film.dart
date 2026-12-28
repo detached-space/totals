@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show visibleForTesting, LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 
 import 'ink.dart';
@@ -41,14 +42,18 @@ part 'labels.dart';
 part 'passages.dart';
 part 'detail.dart';
 part 'smallest.dart';
+part 'cutouts.dart';
+part 'nesting.dart';
 part 'categories.dart';
-part 'geography.dart';
+part 'scroll.dart';
 part 'places.dart';
-part 'runner.dart';
-part 'clock.dart';
+part 'daylight.dart';
 part 'hour.dart';
 part 'sprigs.dart';
-part 'bunches.dart';
+part 'decorous.dart';
+part 'handwriting.dart';
+part 'signatures.dart';
+part 'people.dart';
 part 'clovers.dart';
 part 'meadow.dart';
 part 'roots.dart';
@@ -60,6 +65,7 @@ part 'regrow.dart';
 
 /// Simulates the springs once, off the UI thread. No canvas objects cross isolates.
 Future<WrappedFilmPlan> prepareWrappedFilm(WrappedYear year) async {
+  _registerDecorous();
   final story = await Isolate.run(() => _Story(year));
   final plan = _Plan(story, year);
   await plan.art.prepare();

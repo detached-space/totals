@@ -12,7 +12,11 @@ import 'wrapped_year.dart';
 Future<List<WrappedBill>> readWrappedBills(DateTime first, DateTime today,
     {FlutterSecureStorage storage = const FlutterSecureStorage()}) async {
   final db = await DatabaseHelper.instance.database;
-  final rows = await db.query('shared_expense_groups', columns: ['payload']);
+  // These rows are device-wide. There is no way to assign them to a profile.
+  final rows = await db.rawQuery('''
+    SELECT payload FROM shared_expense_groups
+    WHERE (SELECT COUNT(*) FROM profiles) <= 1
+  ''');
   if (rows.isEmpty) return const [];
   final me = await storage.read(key: 'shared_expense_device_public_key');
   if (me == null || me.isEmpty) return const [];
@@ -42,6 +46,7 @@ List<WrappedBill> _bills((List<String>, String, DateTime, DateTime) input) {
     for (final expense in latest.values) {
       if (expense.deleted ||
           expense.kind != 'expense' ||
+          expense.currency.trim().toUpperCase() != 'ETB' ||
           !expense.amount.isFinite ||
           expense.amount <= 0 ||
           expense.paidBy.isEmpty ||
@@ -49,9 +54,7 @@ List<WrappedBill> _bills((List<String>, String, DateTime, DateTime) input) {
         continue;
       }
       final date = DateTime.fromMillisecondsSinceEpoch(expense.timestamp);
-      if (date.year != first.year ||
-          date.isBefore(first) ||
-          !date.isBefore(end)) {
+      if (date.year != first.year || !date.isBefore(end)) {
         continue;
       }
       // The detail page counts the split, and balances divide by its size.

@@ -205,7 +205,7 @@ void main() {
     expect(tester.widget<WrappedPlayer>(find.byType(WrappedPlayer)).audio,
         same(audio));
     expect(audio.disposed, isFalse);
-    expect(find.byTooltip('Mute'), findsOneWidget);
+    expect(find.byTooltip('Hide amounts'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 20));
     expect(audio.seeks, [0.0]);
     expect(audio.playing, isTrue);
@@ -394,13 +394,68 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
-    expect(find.byTooltip('Sound unavailable'), findsOneWidget);
+    expect(
+        tester.widget<WrappedPlayer>(find.byType(WrappedPlayer)).audio, isNull);
+    expect(find.byTooltip('Hide amounts'), findsOneWidget);
     final lateAudio = TestAudio();
     pending.complete(lateAudio);
     await tester.pump();
     expect(lateAudio.disposed, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets(
+      'a silent Watch skips the mix and sound can be restored before watching',
+      (tester) async {
+    phone(tester);
+    final prefs = await preferences()
+      ..sound = false;
+    final source = TestSource(year: tinyYear())..hasQuestion = false;
+    final library = source.library();
+    final pending = Completer<WrappedAudio?>();
+    var mixes = 0;
+    Future<void> open() async {
+      await tester.pumpWidget(host(WrappedIntro(
+          year: source.year!,
+          history: library.season.history(4),
+          source: source,
+          prepare: library.prepare,
+          preferences: prefs,
+          soundtrack: (_) {
+            mixes++;
+            return pending.future;
+          })));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await tester.tap(find.text('Watch'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(mixes, 0);
+    expect(find.byType(WrappedPlayer), findsOneWidget);
+    await open();
+    await tester.tap(find.text('Play sound'));
+    await tester.pump();
+    expect(mixes, 1);
+    expect(prefs.sound, isTrue);
+    await tester.tap(find.text('Watch'));
+    await tester.pump();
+    expect(find.text('Getting ready'), findsOneWidget);
+    await tester.tap(find.text('Play sound'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(prefs.sound, isFalse);
+    expect(
+        tester.widget<WrappedPlayer>(find.byType(WrappedPlayer)).audio, isNull);
+    final lateAudio = TestAudio();
+    pending.complete(lateAudio);
+    await tester.pump();
+    expect(lateAudio.disposed, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('one deferred load, dismissal persists on Home, You stays',
       (tester) async {
     phone(tester);
@@ -479,8 +534,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(WrappedPlayer), findsOneWidget);
-      expect(find.byTooltip('Show amounts'), findsNothing);
+      expect(find.byTooltip('Show amounts'), findsOneWidget);
       expect(find.bySemanticsLabel('Chapter 0'), findsOneWidget);
+      await tester.tap(find.byTooltip('Show amounts'));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Chapter 0 10 birr'), findsOneWidget);
+      expect(prefs.names, isFalse);
       expect(await library.season.history(4).watched, isTrue);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

@@ -1,11 +1,12 @@
 /// One person's year, worked out on the phone each time the film opens.
 ///
 /// Nothing in here is stored: a corrected transaction corrects the film.
-/// Amounts are in birr and unrounded. Every total, count and month is derived
-/// from the lists of days, people, loans and so on, so two scenes can never
-/// disagree. A list is only filled when it is true and says enough: a scene
-/// whose list is empty is not in the film.
+/// Payment totals are in birr, rounded to cents per payment. Totals, counts and
+/// months come from the lists of days, people and loans. An empty list means
+/// there is too little evidence to show its scene.
 library;
+
+import 'wrapped_peak.dart';
 
 /// The year as the film tells it.
 class WrappedYear {
@@ -16,6 +17,7 @@ class WrappedYear {
     this.person,
     this.loans = const [],
     this.paydays = const [],
+    this.salaryByDay = const {},
     this.stillOwed = 0,
     this.complete = true,
     this.categories = const [],
@@ -49,6 +51,9 @@ class WrappedYear {
   /// Places in [days] on which a tagged salary came in, in order.
   final List<int> paydays;
 
+  /// The salary share of each payday, including nearby instalments.
+  final Map<int, double> salaryByDay;
+
   /// Borrowed this year and not paid back by its end. It is part of [cameIn],
   /// as in the Money tab, but it cannot be said to have stayed.
   final double stillOwed;
@@ -63,9 +68,29 @@ class WrappedYear {
   /// Where payments were made, in the order of the first visit.
   final List<WrappedPlace> places;
 
+  /// First recorded map visit when the map misses over a month of the year.
+  late final DateTime? mappedSince = () {
+    int? first;
+    for (final place in places) {
+      for (final day in place.paid.keys) {
+        if (first == null || day < first) first = day;
+      }
+    }
+    if (first == null) return null;
+    final date = days[first].date;
+    return date.isAfter(DateTime(year, 1, 31)) ? date : null;
+  }();
+
   /// When a leaf opened: place in [days] to the minute of the day at which its
   /// largest payment was made. A day without a known time is missing.
   final Map<int, int> openedAt;
+
+  /// The busiest two clock hours, start inclusive and end exclusive, local time.
+  /// A window can wrap around midnight. Empty scenes have no peak.
+  late final _peak = wrappedPeak(openedAt.values);
+  int get peakFromHour => _peak.from;
+  int get peakToHour => peakLeaves == 0 ? 0 : (_peak.from + 2) % 24;
+  int get peakLeaves => _peak.count;
 
   /// The people paid on the most days, at most five, [person] first.
   final List<WrappedPerson> people;
@@ -85,12 +110,12 @@ class WrappedYear {
   late final int quietDays = days.where((d) => d.spent == 0).length;
   late final double spent = days.fold(0, (sum, d) => sum + (d.spent ?? 0));
   late final double cameIn = days.fold(0, (sum, d) => sum + d.cameIn);
-  double get stayed => cameIn - spent;
+  double get stayed => cameIn - spent - stillOwed;
 
   /// A missing loan ledger cannot establish that incoming money was kept.
   final bool hideStayed;
   bool get hasStayed =>
-      !hideStayed && stillOwed <= 0 && stayed > 0 && stayed >= cameIn * .01;
+      !hideStayed && stayed > 0 && stayed + 1e-8 >= cameIn * .01;
 
   /// Whether the days start on 1 January.
   bool get isWholeYear =>
@@ -110,13 +135,13 @@ class WrappedYear {
   /// Unlike the optional lists, this scene cannot be hidden by clearing data.
   final bool hideSmallestDay;
 
-  /// The first day with the least positive spending, unless the scene is off.
+  /// The least spending day of at least one birr, earlier on a tie.
   late final int? smallestDay = () {
     if (hideSmallestDay) return null;
     int? best;
     for (var i = 0; i < days.length; i++) {
       final spent = days[i].spent ?? 0;
-      if (spent > 0 && (best == null || spent < days[best].spent!)) best = i;
+      if (spent >= 1 && (best == null || spent < days[best].spent!)) best = i;
     }
     return best;
   }();
@@ -154,6 +179,7 @@ class WrappedYear {
         days: days,
         loans: loans,
         paydays: paydays,
+        salaryByDay: salaryByDay,
         stillOwed: stillOwed,
         complete: complete,
         categories: categories,
@@ -287,6 +313,7 @@ class WrappedPlace {
     for (final p in places) {
       (areas[p.area] ??= []).add(p);
     }
+    if (areas.length < 3) return const [];
     return [
       for (final MapEntry(key: area, value: spots) in areas.entries)
         () {
@@ -320,7 +347,7 @@ class WrappedBill {
     required this.others,
   });
 
-  /// Place in [WrappedYear.days].
+  /// Days from the first bank record in the story. Earlier bills are negative.
   final int day;
 
   /// The whole bill, and this person's part of it.

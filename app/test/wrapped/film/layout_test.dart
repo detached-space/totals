@@ -254,7 +254,7 @@ void main() {
                     ? 3000
                     : 0)
     ]);
-    expect(y.stayed, 1300);
+    expect(y.stayed, -1700);
     expect(y.hasStayed, isFalse);
     final plan = await prepareWrappedFilm(y);
     for (final amounts in [true, false]) {

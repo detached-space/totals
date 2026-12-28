@@ -192,14 +192,14 @@ void main() {
     final y = _build([..._base(), _tx(0, amount: 50).copyWith(time: time)])!;
     expect(y.biggestDay, 8);
   });
-  test('no early rounding of money, but floating point residue is quiet', () {
+  test('payments are rounded to cents and floating point residue is quiet', () {
     final y = _build([
       ..._base(),
       _tx(60, amount: 1e-12),
       _tx(61, amount: -.0001),
       _tx(62, amount: 1.234)
     ])!;
-    expect(y.days.skip(60).take(3).map((d) => d.spent), [0, 0, 1.234]);
+    expect(y.days.skip(60).take(3).map((d) => d.spent), [0, 0, 1.23]);
   });
   test('a leap year includes February 29 and December 31', () {
     final builder = WrappedYearBuilder(
@@ -397,8 +397,8 @@ void main() {
       _tx(70, tag: 5, credit: true)
     ];
     expect(_build(txs)!.paydays, isEmpty);
-    expect(_build([...txs, _tx(70, tag: 1, credit: true)])!.paydays,
-        [1, 2, 40, 70]);
+    expect(
+        _build([...txs, _tx(70, tag: 1, credit: true)])!.paydays, [1, 40, 70]);
   });
   test('debt and linked or tagged repayments all count towards income', () {
     final y = _build([
@@ -482,7 +482,7 @@ void main() {
       _tx(1, ref: 'debt', credit: true, tag: 2, amount: 1000),
       _tx(2, ref: 'pay', credit: true, tag: 1, amount: 610),
     ])!;
-    expect(y.stayed, 1010);
+    expect(y.stayed, 10);
     for (final copy in [
       y,
       y.withoutNames(),

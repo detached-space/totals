@@ -204,6 +204,40 @@ void main() {
   Future<void> save(String ref, String body) => messages
       .upsert(TransactionSourceSms(transactionReference: ref, body: body));
 
+  test('partial receipts count as evidence, failed batches clear no names',
+      () async {
+    await provider.ensureDataLoaded();
+    await save('purchase0', 'Transfer sent to Hana Tesfaye');
+    final partial = (await source.load(2026))!;
+    expect(partial.person?.name, 'Hana');
+    await save('purchase3', 'Payment for fuel');
+    expect((await source.load(2026))!.person, isNull);
+    await db.delete('transaction_source_sms',
+        where: 'transactionReference = ?', whereArgs: ['purchase3']);
+    messages.beforeRead = () async => throw StateError('Unavailable');
+    final failed = (await source.load(2026))!;
+    expect(failed.person, isNull);
+    expect(failed.biggestDayTo, isNull);
+    expect(failed.spent, partial.spent);
+    expect((await source.load(2026))!.person?.name, 'Hana');
+  });
+
+  test('a refresh failure during the last read invalidates the in-flight story',
+      () async {
+    await provider.ensureDataLoaded();
+    final version = provider.dataVersion;
+    messages.beforeRead = () async {
+      await db.execute('ALTER TABLE accounts RENAME TO unavailable');
+      await provider.loadData();
+    };
+    await expectLater(source.load(2026), throwsStateError);
+    expect(provider.dataVersion, version);
+    expect(provider.hasCompleteTotals, isFalse);
+    await db.execute('ALTER TABLE unavailable RENAME TO accounts');
+    await provider.loadData();
+    expect(await source.load(2026), isNotNull);
+  });
+
   test('one batch checks every finalist, including both people called Hana',
       () async {
     await db.update('transactions', {'receiver': 'W/ro HANA'},
@@ -709,7 +743,7 @@ void main() {
     expect(income, 12 * 18000 + 1300);
     expect(year.cameIn, closeTo(income, 1e-6));
     expect(year.spent, closeTo(expense, 1e-6));
-    expect(year.stayed, closeTo(income - expense, 1e-6));
+    expect(year.stayed, closeTo(income - expense - 775, 1e-6));
     expect(year.stillOwed, 775);
     expect(year.loansBack, 1);
   });

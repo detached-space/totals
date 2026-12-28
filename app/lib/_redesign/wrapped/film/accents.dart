@@ -42,31 +42,30 @@ extension _Accents on _Story {
                 heavy: b == reel.biggest, pan: i.isEven ? -.2 : .2);
           }
         case WrappedScene.places:
-          for (final spot in garden.stops) {
-            if (spot.main || spot.far || spot.index % math.max(1, year.places.length ~/ 9) == 0) {
-              land(
-                  spot.open,
-                  spot.main
-                      ? 58
-                      : spot.far
-                          ? 84
-                          : 72,
-                  heavy: spot.main,
-                  pan: (spot.center.$1 - 270) / 700);
+          for (final spot in scroll.stops) {
+            if (spot.main || spot.index % math.max(1, year.places.length ~/ 9) == 0) {
+              land(1 + (spot.open - 1) / scroll.speed, spot.main ? 58 : 72,
+                  heavy: spot.main, pan: (spot.x - 270) / 700);
             }
           }
         case WrappedScene.hour:
           land(1, 58);
-          for (var i = 0; i < 8; i++) {
-            if (year.openedAt.values.any((m) => m ~/ 180 == i)) {
-              land(1.5 + .5 * i, 77, pan: math.sin(i * math.pi / 4) * -.24);
-            }
+          final simultaneous = <int, int>{};
+          for (final m in year.openedAt.values) {
+            simultaneous[m] = (simultaneous[m] ?? 0) + 1;
           }
-          land(6, 65, heavy: true);
+          for (final b in daylight.blades) {
+            final n = simultaneous[year.openedAt[b.day]]!;
+            cues.add(WrappedCue(
+                at: _bt(c.beat + b.land),
+                kind: WrappedCueKind.tick,
+                level: -23 - 20 * math.log(n) / math.ln10,
+                pan: (b.p.$1 - 270) / 550));
+          }
+          land(8, 65, heavy: true);
         case WrappedScene.people:
-          land(1.5, 65, heavy: true);
-          for (var i = 1; i < year.people.length; i++) {
-            land(2.0 + i, 70);
+          for (var i = 0; i < year.people.length; i++) {
+            land(2.0 + i, i == 0 ? 65 : 70, heavy: i == 0);
           }
         case WrappedScene.shared:
           land(1, 72);

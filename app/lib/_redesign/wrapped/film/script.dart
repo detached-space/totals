@@ -56,7 +56,7 @@ class _Script {
     final p = year.person;
     if (p != null &&
         p.paid.isNotEmpty &&
-        RegExp(r"^[A-Za-z]+(?:[ '-][A-Za-z]+)*$").hasMatch(p.name) &&
+        RegExp(r"^[A-Za-z]+(?:[ '-][A-Za-z]+)*(?: [A-Z]\.)?$").hasMatch(p.name) &&
         _fitsLine(p.name)) {
       person = p;
       paid = p.paid.keys.toList()..sort();
@@ -76,7 +76,8 @@ class _Script {
     }
     if (salary) flowers.addAll(year.paydays);
     if (savings && salary) {
-      final sorted = flowers.map((i) => year.days[i].cameIn).toList()..sort();
+      final sorted = flowers.map((i) => year.salaryByDay[i] ?? year.days[i].cameIn).toList()
+        ..sort();
       final median = (sorted[(sorted.length - 1) ~/ 2] + sorted[sorted.length ~/ 2]) / 2;
       if (median > 0) worth = (year.stayed / median).round();
     }
@@ -196,8 +197,9 @@ class _Script {
     add(WrappedScene.biggestDay, _big, _blue, 28.6,
         ['$peakLine $dayLine', _date(d.date), note(d.spent!, ''), recipient]);
     if (named) {
+      final recipientName = name.endsWith('.') ? name : '$name.';
       add(WrappedScene.person, _blue, raspberry, 35.6, [
-        paid.length == 1 ? '1 leaf was for $name.' : '${paid.length} leaves were for $name.',
+        '${paid.length} ${paid.length == 1 ? "leaf was" : "leaves were"} for $recipientName',
         note(person!.total)
       ]);
     }

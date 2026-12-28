@@ -38,7 +38,60 @@ P _rotate(P p, P about, double a, [double k = 1]) {
   return _offset(about, x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a));
 }
 
+// A sprig takes the place of a sum. Its width, leaf count and timing never
+// depend on the digits. The finished drawing is reused on every page.
+class _AmountSprig with _PathTransform {
+  final stem = Path()
+    ..moveTo(1, 2)
+    ..cubicTo(21, -5, 43, 5, 66, -1);
+  late final metric = stem.computeMetrics().first;
+  static const tips = [
+    // Distance along the stem, turn, length, width and curl.
+    (.12, 42, 16.0, 8.6, -.16),
+    (.19, 132, 15.0, 8.0, .12),
+    (.37, 47, 18.0, 9.5, -.13),
+    (.46, 128, 16.0, 8.6, .08),
+    (.64, 43, 17.0, 9.0, -.16),
+    (.73, 122, 15.0, 8.2, .09),
+    (.96, 83, 20.0, 10.0, -.17),
+  ];
+  late final leaves = [
+    for (final (i, (at, turn, len, w, bend)) in tips.indexed)
+      (
+        metric.getTangentForOffset(metric.length * at)!.position,
+        turn * deg,
+        _path(leaf(len, w, bend, 31 + i)..add(slit(len, bend, .79)))
+      )
+  ];
+  late final grown = unfold(1);
+
+  Path unfold(double u) {
+    final path = Path();
+    for (final (i, (p, angle, blade)) in leaves.indexed) {
+      final k = s01((u - tips[i].$1 * .58) / .42);
+      if (k == 0) break;
+      add(path, blade, (p.dx, p.dy), mix(1.48, angle, k), k, k);
+    }
+    return path;
+  }
+}
+
+final _amountSprig = _AmountSprig();
+
 extension _Sprigs on _Frame {
+  void hiddenAmount(double x, double y, double start, double end, Color color, {double scale = 1}) {
+    if (t <= start || t >= end + .2) return;
+    final out = exit(end);
+    final ink = _fade(color, 1 - out);
+    final sprig = _amountSprig, u = clamp((t - start) / .4);
+    canvas.save();
+    canvas.translate(x, y - 8 * scale - 6 * out);
+    canvas.scale(scale);
+    drawPath(_trim(sprig.stem, 0, clamp(u / .58), sprig.metric), ink, 1.9);
+    drawPath(u == 1 ? sprig.grown : sprig.unfold(u), ink);
+    canvas.restore();
+  }
+
   void groundLine(double k, Color ink) {
     if (k <= 0) return;
     canvas.save();

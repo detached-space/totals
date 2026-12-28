@@ -30,7 +30,9 @@ class _Art {
   int backdropShapes = 0;
   final type = _Type();
   final tags = <_Order, List<_Label>>{};
-  final resting = <_Order, Map<Color, Path>>{};
+  late final horizon = _Horizon();
+  late final disc = _path(_disc()), sunrise = _path(_rising());
+  late final cutNames = inscriptions();
   Path path(Shape shape) => cache[shape] ??= _path(shape);
   Path cached(Object key, Shape Function() make) => cache[key] ??= _path(make());
   late final coil = path(s.coil.line);

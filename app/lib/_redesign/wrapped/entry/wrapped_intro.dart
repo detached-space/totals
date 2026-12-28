@@ -78,6 +78,7 @@ class _WrappedIntroState extends State<WrappedIntro>
   int _asked = 0;
   String? _error;
   WrappedPreferences get _prefs => widget.preferences;
+  bool get _canWatch => _plan != null && (!_prefs.sound || _ready);
 
   @override
   void initState() {
@@ -177,7 +178,8 @@ class _WrappedIntroState extends State<WrappedIntro>
 
   // Coalesce option changes while the previous mix is still running.
   Future<void> _mix() async {
-    if (_mixing ||
+    if (!_prefs.sound ||
+        _mixing ||
         _ready ||
         !_foreground ||
         _watching ||
@@ -200,6 +202,7 @@ class _WrappedIntroState extends State<WrappedIntro>
     }
     _mixing = false;
     if (!mounted ||
+        _watching ||
         !_foreground ||
         revision != _revision ||
         _error != null ||
@@ -285,7 +288,7 @@ class _WrappedIntroState extends State<WrappedIntro>
         ModalRoute.isCurrentOf(context) == false) {
       return;
     }
-    if (_question == null && (_busy || !_ready)) {
+    if (_question == null && (_busy || !_canWatch)) {
       setState(() => _waiting = true);
       _continue();
       return;
@@ -325,13 +328,13 @@ class _WrappedIntroState extends State<WrappedIntro>
         return;
       }
     }
-    final player =
-        WrappedPlayer(plan: _plan!, preferences: _prefs, audio: _audio);
+    final player = WrappedPlayer(
+        plan: _plan!, preferences: _prefs, audio: _prefs.sound ? _audio : null);
     widget.history.markWatched().ignore();
     Navigator.of(context).pushReplacement(WrappedPlayerRoute(
       builder: (_) {
         // Until the new route is built we still own the player on a quick close.
-        _audio = null;
+        if (player.audio != null) _audio = null;
         return player;
       },
     ));
@@ -343,7 +346,7 @@ class _WrappedIntroState extends State<WrappedIntro>
       setState(() => _waiting = false);
       return;
     }
-    if (_question == null && !_ready) {
+    if (_question == null && !_canWatch) {
       if (_plan != null) {
         _soundLimit ??= Timer(const Duration(seconds: 12), () {
           _ready = true;
@@ -482,6 +485,14 @@ class _WrappedIntroState extends State<WrappedIntro>
                 toggle: (value) {
                   setState(() => _prefs.names = value);
                   _prepare();
+                }),
+            PaperSwitch(
+                label: context.l10nText('Play sound'),
+                value: _prefs.sound,
+                toggle: (value) {
+                  setState(() => _prefs.sound = value);
+                  _mix();
+                  _continue();
                 }),
           ],
         ]);

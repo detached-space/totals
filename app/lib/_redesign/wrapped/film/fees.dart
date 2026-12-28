@@ -112,6 +112,8 @@ extension _Charges on _Frame {
           size: 57, max: 340, strength: .04);
       line('birr.', 756, c.start + _bt(1), end, _paper, x: 47 + limit);
     }
-    note(copy.note, 35, 802, c.start + _bt(5.26), end, _paper);
+    final start = c.start + _bt(5.26);
+    if (!amounts) hiddenAmount(35, 802, start, end, _sun);
+    note(copy.note, amounts ? 35 : 130, 802, start, end, _paper);
   }
 }

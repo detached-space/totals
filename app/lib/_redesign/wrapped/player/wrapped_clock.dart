@@ -27,7 +27,7 @@ class WrappedClock extends ChangeNotifier {
   late final Ticker _ticker = Ticker(_tick);
   double time = 0;
   int chapter = 0;
-  bool sound;
+  final bool sound;
   _Playback _playback = _Playback.paused;
   WrappedHold? _hold;
   bool _disposed = false;
@@ -181,13 +181,6 @@ class WrappedClock extends ChangeNotifier {
     } catch (_) {
       _silence();
     }
-  }
-
-  void setSound(bool enabled) {
-    if (_disposed || !available || sound == enabled) return;
-    sound = enabled;
-    _sync();
-    changed();
   }
 
   void play() {

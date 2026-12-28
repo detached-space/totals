@@ -57,7 +57,7 @@ class WrappedCalendar {
   // Transactions normally arrive newest first, with several on one day.
   int? _lastDate, _lastIndex;
   void record(DateTime date,
-      {double spent = 0, double income = 0, bool salary = false}) {
+      {double spent = 0, double income = 0, double salary = 0}) {
     final key = date.year * 10000 + date.month * 100 + date.day;
     if (key != _lastDate) {
       _lastDate = key;
@@ -65,10 +65,11 @@ class WrappedCalendar {
     }
     final day = _observe(_lastIndex!);
     if (day == null) return;
-    if (_positive(spent)) day.spent += spent;
-    if (income.isFinite && income > 0) {
-      day.income += income;
-      if (salary) day.salary += income;
+    day.spent += _money(spent);
+    final credit = _money(income);
+    if (credit > 0) {
+      day.income += credit;
+      day.salary += _money(salary);
     }
   }
 
@@ -111,6 +112,7 @@ class WrappedCalendar {
       year: year,
       days: timeline.days,
       paydays: timeline.paydays,
+      salaryByDay: timeline.salaryByDay,
       complete: _now >= _days.length,
     );
   }();
@@ -122,26 +124,10 @@ class _Day {
   double spent = 0;
   double largest = 0;
   Transaction? payment;
-  int? minute;
   double income = 0;
   double salary = 0;
-}
-
-int? _messageMinute(Transaction tx, DateTime date) {
-  if (tx.bankId == CashConstants.bankId ||
-      isManuallyAddedTransaction(tx) ||
-      !TransactionSmsSourceService.hasSmsSource(tx)) {
-    return null;
-  }
-  // Older date-only imports put exactly midnight in the time field.
-  if (date.hour == 0 &&
-      date.minute == 0 &&
-      date.second == 0 &&
-      date.millisecond == 0 &&
-      date.microsecond == 0) {
-    return null;
-  }
-  return date.hour * 60 + date.minute;
+  DateTime? paidAt;
+  List<(DateTime, double)>? debits;
 }
 
 class _Timeline {
@@ -152,8 +138,8 @@ class _Timeline {
     required this.biggest,
     required this.hideSmallestDay,
     required this.biggestPayment,
-    required this.paydays,
-    required this.openedAt,
+    required this.salaryByDay,
+    required this.leaves,
   });
   final int first;
   final List<WrappedDay> days;
@@ -161,8 +147,9 @@ class _Timeline {
   final double biggest;
   final bool hideSmallestDay;
   final Transaction? biggestPayment;
-  final List<int> paydays;
-  final Map<int, int> openedAt;
+  final Map<int, double> salaryByDay;
+  List<int> get paydays => salaryByDay.keys.toList();
+  final int leaves;
 }
 
 typedef _Coverage = ({int first, int leaves});
@@ -195,29 +182,34 @@ _Timeline _makeTimeline(
     List<_Day> days, int year, int now, _Coverage coverage) {
   final (:first, :leaves) = coverage;
   final timeline = <WrappedDay>[];
-  final paydays = <int>[];
+  final salaryByDay = <int, double>{};
   final months = <int>{};
-  final openedAt = <int, int>{};
+  int? lastPart;
+  var payday = 0;
   var biggest = 0.0;
   var smallest = double.infinity;
   var peak = 0;
   for (var i = first; i < days.length; i++) {
     final day = days[i];
     final date = DateTime(year, 1, i + 1);
+    day.spent = _money(day.spent);
     final isKnown = i <= now && !day.unknown;
     timeline.add(WrappedDay(
-        date: date, spent: isKnown ? day.spent : null, cameIn: day.income));
-    if (day.spent > 0) {
-      smallest = math.min(smallest, day.spent);
-    }
-    if (day.minute != null) openedAt[i - first] = day.minute!;
+        date: date,
+        spent: isKnown ? day.spent : null,
+        cameIn: _money(day.income)));
+    if (day.spent >= 1) smallest = math.min(smallest, day.spent);
     if (day.spent > biggest) {
       biggest = day.spent;
       peak = i - first;
     }
     if (day.salary > 0) {
-      paydays.add(i - first);
-      months.add(date.month);
+      if (lastPart == null || i - lastPart > 10) {
+        payday = i - first;
+        months.add(date.month);
+      }
+      salaryByDay[payday] = _money((salaryByDay[payday] ?? 0) + day.salary);
+      lastPart = i;
     }
   }
   final best = days[peak + first];
@@ -228,7 +220,7 @@ _Timeline _makeTimeline(
     biggest: biggest,
     hideSmallestDay: smallest * 25 > biggest + 1e-8,
     biggestPayment: best.largest * 2 + 1e-8 >= biggest ? best.payment : null,
-    paydays: months.length >= 3 ? paydays : const [],
-    openedAt: openedAt.length * 4 >= leaves * 3 ? openedAt : const {},
+    salaryByDay: months.length >= 3 ? salaryByDay : const {},
+    leaves: leaves,
   );
 }

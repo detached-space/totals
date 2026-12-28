@@ -17,21 +17,31 @@ class _YearAccounts {
   final Map<int, String> bankNames;
   final _uses = <(int, String), _AccountUse>{};
   final _banks = <int, _BankCoverage>{};
+  double _totalFees = 0;
+  double _moneyFees = 0;
 
   void add(Transaction tx, int day) {
+    if (owner == null) return;
+    // Money adds reported fees even on unusual rows such as a charged credit.
+    final reported = transactionFeeAmount(tx);
+    _moneyFees += reported;
     final bank = tx.bankId;
-    if (owner == null || bank == null || bank == CashConstants.bankId) return;
-    final fee = tx.type == 'DEBIT' ? transactionFeeAmount(tx) : 0.0;
+    if (bank == null || bank == CashConstants.bankId) return;
+    final fee = tx.type == 'DEBIT' ? reported : 0.0;
     if (!_positive(tx.amount.abs()) && !_positive(fee)) return;
+    if (tx.type == 'DEBIT') {
+      final coverage = _banks[bank] ??= _BankCoverage();
+      coverage.outgoing++;
+      if (_positive(fee)) {
+        coverage.withFee++;
+        _totalFees += fee;
+      }
+    }
     final number = owner!(tx);
     if (number == null || number.isEmpty) return;
     final use = _uses[(bank, number)] ??= _AccountUse();
     use.days.add(day);
-    if (tx.type != 'DEBIT') return;
-    final coverage = _banks[bank] ??= _BankCoverage();
-    coverage.outgoing++;
     if (_positive(fee)) {
-      coverage.withFee++;
       use.fees[day] = (use.fees[day] ?? 0) + fee;
     }
   }
@@ -46,7 +56,7 @@ class _YearAccounts {
     final total = accounts
         .expand((a) => a.fees.values)
         .fold<double>(0, (sum, fee) => sum + fee);
-    return total + 1e-8 >= 50;
+    return _totalFees + 1e-8 >= 50 && (_moneyFees - total).abs() <= 1 + 1e-8;
   }
 
   List<WrappedAccount> finish(int first) {

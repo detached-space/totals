@@ -57,7 +57,7 @@ void main() {
                   Radius.circular(size.height / 2)));
         }
         expect(tester.renderObject(tracks), bars);
-        for (final action in ['Mute', 'Share this page']) {
+        for (final action in ['Hide amounts', 'Share this page']) {
           expect(tester.getSize(find.byTooltip(action)) * zoom,
               const Size.square(48));
         }
@@ -83,10 +83,10 @@ void main() {
         .evaluate()
         .where((e) => e.size?.height == 3);
     expect(tracks.single.size, const Size(246, 3));
-    for (final action in ['Pause', 'Play', 'Hide amounts', 'Close']) {
+    for (final action in ['Pause', 'Play', 'Mute', 'Unmute', 'Close']) {
       expect(find.byTooltip(action), findsNothing);
     }
-    for (final action in ['Sound unavailable', 'Share this page']) {
+    for (final action in ['Hide amounts', 'Share this page']) {
       expect(tester.getSize(find.byTooltip(action)), const Size.square(48));
     }
     final inset = plan.painted!.insets;
@@ -162,7 +162,6 @@ void main() {
     audio.positionResult.complete(8);
     clock.seek(2);
     clock.play();
-    clock.setSound(true);
     await tester.pump();
     expect(audio.interrupted, isNull);
     expect(audio.disposed, isTrue);
@@ -185,7 +184,10 @@ void main() {
     await tester.pump(beat);
     expect(plan.frames.last, greaterThan(0));
     expect(audio.disposed, isTrue);
-    expect(find.byTooltip('Sound unavailable'), findsOneWidget);
+    expect(find.byTooltip('Hide amounts').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide amounts'));
+    await tester.pump();
+    expect(plan.painted!.showAmounts, isFalse);
     audio.started.complete();
     await tester.pump();
     expect(audio.playing, isFalse);
@@ -219,7 +221,8 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('edge taps, hold, manual pause, sound, end and replay',
+  testWidgets(
+      'edge taps, hold, manual pause, amount visibility, end and replay',
       (tester) async {
     phone(tester);
     final prefs = await preferences();
@@ -240,7 +243,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 650));
     expect(audio.playing, isFalse);
     await tester.pump(const Duration(milliseconds: 150));
-    expect(find.byTooltip('Mute').hitTestable(), findsNothing);
+    expect(find.byTooltip('Hide amounts').hitTestable(), findsNothing);
     expect(find.byIcon(PhosphorIconsFill.pause), findsNothing);
     final frozen = plan.frames.last;
     await tester.pump(beat);
@@ -248,12 +251,17 @@ void main() {
     await hold.up();
     await tester.pump();
     expect(audio.playing, isTrue);
-    await tester.tap(find.byTooltip('Mute'));
+    final seeks = audio.seeks.length;
+    expect(find.byIcon(PhosphorIconsRegular.eye), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide amounts'));
     await tester.pump();
-    expect(audio.playing, isFalse);
-    expect(prefs.sound, isFalse);
-    expect(plan.painted!.showAmounts, isTrue);
-    expect(prefs.amounts, isTrue);
+    expect(audio.playing, isTrue);
+    expect(audio.seeks, hasLength(seeks));
+    expect(prefs.sound, isTrue);
+    expect(plan.painted!.showAmounts, isFalse);
+    expect(prefs.amounts, isFalse);
+    expect(find.byIcon(PhosphorIconsRegular.eyeSlash), findsOneWidget);
+    expect(find.bySemanticsLabel('Chapter 0'), findsOneWidget);
     await tester.tapAt(const Offset(195, 380));
     await tester.pump();
     await tester.pump(beat);
@@ -264,6 +272,7 @@ void main() {
     await tester.pump();
     await tester.pump(beat);
     expect(plan.frames.last, 3);
+    expect(plan.painted!.showAmounts, isFalse);
     await tester.tapAt(const Offset(195, 380));
     await tester.pump();
     await tester.pump(beat);
@@ -281,9 +290,50 @@ void main() {
     await tester.tap(find.text('Watch again'));
     await tester.pump();
     expect(plan.frames.last, 0);
-    expect(audio.playing, isFalse);
+    expect(plan.painted!.showAmounts, isFalse);
+    expect(audio.playing, isTrue);
     await tester.pumpWidget(const SizedBox());
     expect(audio.disposed, isTrue);
+  });
+
+  testWidgets(
+      'the eye repaints a paused frame in place and remembers the choice',
+      (tester) async {
+    phone(tester);
+    final prefs = await preferences()
+      ..amounts = false;
+    final plan = TestPlan(tinyYear());
+    final audio = TestAudio();
+    await tester.pumpWidget(
+        host(WrappedPlayer(plan: plan, preferences: prefs, audio: audio)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 4250));
+    await tester.tapAt(const Offset(195, 380));
+    await tester.pumpAndSettle();
+    final at = plan.frames.last;
+    final inset = plan.painted!.insets;
+    expect(at, closeTo(4.25, .01));
+    expect(find.bySemanticsLabel('Chapter 1'), findsOneWidget);
+    for (final visible in [true, false, true]) {
+      await tester
+          .tap(find.byTooltip(visible ? 'Show amounts' : 'Hide amounts'));
+      await tester.pumpAndSettle();
+      expect(plan.frames.last, at);
+      expect(plan.painted!.insets, inset);
+      expect(plan.painted!.showAmounts, visible);
+      expect(prefs.amounts, visible);
+      expect(prefs.names, isTrue);
+      expect(audio.playing, isFalse);
+      expect(audio.seeks, [0.0]);
+      expect(find.bySemanticsLabel('Chapter 1 10 birr'),
+          visible ? findsOneWidget : findsNothing);
+    }
+    await tester
+        .pumpWidget(host(WrappedPlayer(plan: plan, preferences: prefs)));
+    await tester.pump();
+    expect(find.byTooltip('Hide amounts'), findsOneWidget);
+    expect(plan.painted!.showAmounts, isTrue);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('phone, focus, opaque route and dialog leave the film paused',
@@ -369,11 +419,17 @@ void main() {
       expect(find.text('Chapter 1 10 birr'), findsOneWidget);
       expect(plan.frames, contains(4.5));
       expect(find.byTooltip('Sound unavailable'), findsNothing);
+      await tester.tap(find.byTooltip('Hide amounts'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chapter 1'), findsOneWidget);
+      expect(find.textContaining('birr'), findsNothing);
+      expect(find.byTooltip('Show amounts'), findsOneWidget);
       expect(find.byTooltip('Share this page'), findsOneWidget);
       await tester.tap(find.text('Play film'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(plan.frames.last, closeTo(1, .01));
+      expect(plan.painted!.showAmounts, isFalse);
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -400,7 +456,8 @@ void main() {
     await tester.pump(beat);
     await tester.pump(beat);
     expect(plan.frames.last, greaterThan(3));
-    expect(find.byTooltip('Sound unavailable'), findsOneWidget);
+    expect(audio.disposed, isTrue);
+    expect(find.byTooltip('Hide amounts').hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -470,8 +527,8 @@ void main() {
                   w is CustomPaint && (w.size.height * zoom - 3).abs() < .01));
           expect(tester.getCenter(tracks).dy, closeTo(padding.top + 18, .01));
           for (final label in am
-              ? ['ድምፁን አጥፋ', 'ይህን ገጽ አጋራ']
-              : ['Mute', 'Share this page']) {
+              ? ['መጠኑን ደብቅ', 'ይህን ገጽ አጋራ']
+              : ['Hide amounts', 'Share this page']) {
             final button = find.byTooltip(label);
             final icon =
                 find.descendant(of: button, matching: find.byType(Icon));

@@ -3,11 +3,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:totals/_redesign/wrapped/data/wrapped_payment_time.dart';
+import 'package:totals/_redesign/wrapped/data/wrapped_peak.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/models/category.dart';
 import 'package:totals/models/loan_debt_entry.dart';
 import 'package:totals/models/transaction.dart';
+import 'package:totals/models/transaction_category_split.dart';
 import 'package:totals/services/transaction_sms_source_service.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
 import 'package:totals/utils/manual_transaction_selection.dart';
@@ -16,6 +18,7 @@ import 'package:totals/utils/transaction_amounts.dart';
 part 'wrapped_accounts.dart';
 part 'wrapped_categories.dart';
 part 'wrapped_loans.dart';
+part 'wrapped_openings.dart';
 part 'wrapped_pay.dart';
 part 'wrapped_people.dart';
 part 'wrapped_timeline.dart';
@@ -35,6 +38,7 @@ class WrappedYearBuilder {
     String? Function(Transaction)? accountNumber,
     Map<int, String> bankShortNames = const {},
     this.trackPlaces = false,
+    this.isExcludedFromTotals,
     this.loans = const [],
     this.repayments = const [],
   })  : _calendar = WrappedCalendar(year: year, today: today),
@@ -62,6 +66,8 @@ class WrappedYearBuilder {
   final _YearCategories _categories;
   final _YearAccounts _accounts;
   final bool trackPlaces;
+  final bool Function(Transaction)? isExcludedFromTotals;
+  final _openings = _Openings();
   final _payments = <String, ({int day, int time, double amount})>{};
   final _salary = <int>{};
   // Multi-part transfers and imported rows often share a timestamp.
@@ -82,25 +88,25 @@ class WrappedYearBuilder {
     final (:day, :date) = stamp;
     final bucket = _calendar._observe(day);
     if (bucket == null) return;
-    _accounts.add(tx, day);
+    if (isExcludedFromTotals?.call(tx) != true) _accounts.add(tx, day);
     if (tx.type == 'CREDIT') {
       _ledger.add(tx, day);
-      final amount = incomeAmountForTransaction(tx);
-      if (!amount.isFinite || amount <= 0) return;
+      final amount = _money(incomeAmountForTransaction(tx));
+      if (amount <= 0) return;
       bucket.income += amount;
-      if (tx.selectedCategoryIds.any(_salary.contains)) {
-        bucket.salary += amount;
+      final salary = wrappedSalaryShare(tx, amount, _salary);
+      if (salary > 0) {
+        bucket.salary += salary;
+        if (bucket.paidAt == null || date.isBefore(bucket.paidAt!)) {
+          bucket.paidAt = date;
+        }
       }
       return;
     }
 
     final own = isSelfTransfer(tx);
     _ledger.add(tx, day, own: own);
-    final expense = netExpenseAmountForTransaction(tx);
-    if (!_positive(expense)) return;
-    bucket.spent += expense;
-    _categories.add(tx, day, expense, own);
-    if (trackPlaces && !own && _positive(tx.amount.abs())) {
+    if (trackPlaces && _positive(tx.amount.abs())) {
       // The map uses the debit's face value, before reimbursements and fees.
       _payments[tx.reference] = (
         day: day,
@@ -108,10 +114,15 @@ class WrappedYearBuilder {
         amount: tx.amount.abs()
       );
     }
+    final expense = _money(netExpenseAmountForTransaction(tx));
+    if (expense <= 0) return;
+    bucket.spent += expense;
+    if (_salary.isNotEmpty) (bucket.debits ??= []).add((date, expense));
+    _categories.add(tx, day, expense, own);
     if (expense > bucket.largest) {
       bucket.largest = expense;
       bucket.payment = tx;
-      bucket.minute = _messageMinute(tx, date);
+      _openings.record(day, tx, date);
     }
     if (own ||
         tx.bankId == CashConstants.bankId ||
@@ -120,7 +131,7 @@ class WrappedYearBuilder {
       return;
     }
     // A bank's fee grows the leaf but never goes to the person.
-    final paid = expense - transactionFeeAmount(tx);
+    final paid = _money(expense - transactionFeeAmount(tx));
     if (_positive(paid)) {
       _recipients.add(resolvePrimaryCounterparty(tx), day, paid, tx.reference);
     }
@@ -155,6 +166,10 @@ class WrappedYearBuilder {
   }
 
   Iterable<String> referencesFor(String key) => _recipients.referencesFor(key);
+
+  Iterable<String> get openingReferences =>
+      _openings.references(_timeline!.leaves);
+  void readOpening(TransactionSourceSms sms) => _openings.read(sms);
 
   Iterable<void> preparePeople() sync* {
     final t = _timeline;
@@ -192,13 +207,14 @@ class WrappedYearBuilder {
       person: names.person?.person,
       people: [for (final candidate in names.people) candidate.person],
       paydays: t.paydays,
+      salaryByDay: t.salaryByDay,
       loans: balances.lent,
       stillOwed: balances.owed,
       hideStayed: hideStayed,
       categories: _categories.finish(t.first, t.days),
       accounts: _accounts.finish(t.first),
-      openedAt: t.openedAt,
-      payGone: _payGone(days, t.first, t.paydays, through),
+      openedAt: _openings.finish(t.first, t.leaves),
+      payGone: _payGone(days, t.first, t.salaryByDay, through),
       places: places,
       bills: bills,
     );
@@ -206,6 +222,20 @@ class WrappedYearBuilder {
 }
 
 bool _positive(double amount) => amount.isFinite && amount > 1e-8;
+
+double _money(double amount) =>
+    amount > 0 ? TransactionCategorySplit.toMinorUnits(amount) / 100 : 0;
+
+// Look one place beyond the limit so a shared rank is never cut in half.
+int _rankedCount<T>(List<T> ranked, int limit, bool Function(T, T) tied) {
+  if (ranked.length >= 4 && tied(ranked.first, ranked[3])) return 0;
+  if (ranked.length <= limit) return ranked.length;
+  var count = limit;
+  while (count > 0 && tied(ranked[count - 1], ranked[limit])) {
+    count--;
+  }
+  return count;
+}
 
 Map<int, double> _shift(Map<int, double> days, int first) => {
       for (final entry in days.entries) entry.key - first: entry.value,

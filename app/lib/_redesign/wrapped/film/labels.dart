@@ -12,13 +12,7 @@ class _Label {
 }
 
 class _Labels {
-  _Labels(this.type, _Order order) {
-    for (final b in order.blades) {
-      for (final (u, w) in _profile) {
-        dot(b.point(u), b.width * w + 2.2);
-      }
-    }
-  }
+  _Labels(this.type);
   final _Type type;
   // Only test obstacles in the strips that the proposed label touches.
   final strips = List.generate(21, (_) => <Rect>[]);
@@ -41,48 +35,74 @@ class _Labels {
   }
 
   final labels = <_Label>[];
-  void dot(P p, double r) => reserve(Rect.fromCircle(center: Offset(p.$1, p.$2), radius: r));
+  final paper = <(_CutLeaf, P, double)>[];
+  void dot(_CutLeaf owner, P p, double r) {
+    reserve(Rect.fromCircle(center: Offset(p.$1, p.$2), radius: r));
+    paper.add((owner, p, r));
+  }
 
-  bool place(String value, P preferred, Color ink, double at,
-      {bool bold = false,
-      double size = 29,
-      double max = 202,
-      double reach = 92,
-      bool required = true}) {
-    final face = bold ? _Face.bold : _Face.hand;
-    final w = type.width(value, face, size);
-    for (final factor in [1.0, .92, .8, .7]) {
-      final em = size * factor;
+  // A note must point to this leaf, even with two much larger neighbours.
+  bool clear(_CutLeaf owner, P a, P b) {
+    final dx = b.$1 - a.$1, dy = b.$2 - a.$2, d = math.max(1, dx * dx + dy * dy);
+    for (final (leaf, p, r) in paper) {
+      if (leaf == owner) continue;
+      final u = clamp(((p.$1 - a.$1) * dx + (p.$2 - a.$2) * dy) / d);
+      if (_dist(p, _lerp(a, b, u)) < r + 3) return false;
+    }
+    return true;
+  }
+
+  // Search outward from the leaf, using the width of the actual label.
+  // Even a very small leaf wedged between two large ones gets a margin note.
+  P? place(_CutLeaf owner, String value, P here, double at) {
+    P? fallback;
+    (Rect, _Label)? nearest;
+    for (final (em, maxWidth, reach) in const [
+      (24.0, 176.0, 120),
+      (21.0, 145.0, 164),
+      (19.0, 121.0, 226),
+      (18.0, 92.0, 360),
+      (17.0, 70.0, 680)
+    ]) {
       var label = value;
-      var width = w * factor;
-      if (width > max) {
-        if (factor > .8) continue;
-        var letters = value.runes.toList();
-        while (letters.length > 1 && width > max) {
-          letters.removeLast();
-          label = '${String.fromCharCodes(letters)}…';
-          width = type.width(label, face, em);
-        }
+      var w = type.width(label, _Face.hand, em);
+      final chars = value.runes.take(28).toList();
+      while (w > maxWidth && chars.length > 1) {
+        chars.removeLast();
+        label = '${String.fromCharCodes(chars)}…';
+        w = type.width(label, _Face.hand, em);
       }
-      final x0 = clamp(preferred.$1, 27, 512 - width), y0 = clamp(preferred.$2, 93 + em * .7, 616);
-      for (var radius = 0; radius <= reach; radius += 6) {
-        final samples = math.max(1, radius);
-        for (var i = 0; i < samples; i++) {
-          final (x, y) = _polar((x0, y0), i * 2 * math.pi / samples, radius.toDouble());
-          final box = Rect.fromLTRB(x - 2, y - .77 * em, x + width + 2, y + .21 * em);
-          if (box.left < 22 || box.right > 518 || box.top < 84 || box.bottom > 629) continue;
-          if (blocked(box)) continue;
-          labels.add(_Label(label, (x, y), em, bold, ink, at));
+      for (var radius = 6; radius <= reach; radius += 6) {
+        for (var j = 0; j < radius; j++) {
+          final (x, y) = _polar(here, _tau * j / radius, radius.toDouble());
+          final box = Rect.fromCenter(center: Offset(x, y), width: w + 6, height: em + 3);
+          if (box.left < 22 ||
+              box.right > 518 ||
+              box.top < 84 ||
+              box.bottom > 636 ||
+              blocked(box)) {
+            continue;
+          }
+          final end = (clamp(here.$1, box.left, box.right), clamp(here.$2, box.top, box.bottom));
+          final note = _Label(label, (box.left + 3, y + em * .28), em, false, _ink, at);
+          if (!clear(owner, here, end)) {
+            if (fallback == null || _dist(here, end) < _dist(here, fallback)) {
+              fallback = end;
+              nearest = (box, note);
+            }
+            continue;
+          }
+          labels.add(note);
           reserve(box.inflate(5));
-          return true;
+          return end;
         }
       }
     }
-    if (required && reach < 180) {
-      return place(value, preferred, ink, at,
-          bold: bold, size: size * .84, max: math.min(max, 126), reach: 186, required: false);
+    if (nearest != null) {
+      labels.add(nearest.$2);
+      reserve(nearest.$1.inflate(5));
     }
-    return false;
+    return fallback;
   }
 }
 

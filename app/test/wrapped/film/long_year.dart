@@ -121,8 +121,11 @@ WrappedYear _roughBase(int n) {
                       ? 43.56
                       : (j * 97 % 350) - 175.0,
           paid: {
-            for (var i = j; i < days.length; i += count) i: days[i].spent!,
-            if (j == 0)
+            for (var i = j; i < (n == 7 && j == 0 ? 300 : days.length); i += count)
+              i: days[i].spent!,
+            if (j == 0 && n == 7)
+              for (var i = 0; i < 300; i++) i: days[i].spent!
+            else if (j == 0)
               for (var i = 5; i < days.length; i += 11) i: days[i].spent!
           })
   ], openedAt: {
@@ -152,9 +155,20 @@ WrappedYear roughYear(int n) {
   final people = [
     for (var j = 0; j < count; j++)
       WrappedPerson(
-          name: const ['ሀና', 'Firstname with many letters', 'መሮን', 'Sam', 'Eyob'][j],
+          name: switch (n) {
+            4 => const ['A', 'እዮብ', 'Wondemagegnehu', 'Al'][j],
+            7 => const ['Wubnesh', 'ሀና', 'Abayneh', 'Kidist', 'Erejeb'][j],
+            _ => const ['ሀና', 'Firstname with many letters', 'መሮን', 'Sam', 'Eyob'][j],
+          },
           paid: {
-            for (var i = 0; i < (n == 3 ? 3 : 90 - j * 17); i++)
+            for (var i = 0;
+                i <
+                    (n == 3
+                        ? 3
+                        : n == 7
+                            ? 366 - 65 * j
+                            : 90 - j * 17);
+                i++)
               (i * 19 + j) % days.length: 40.0 + (i + j) * 3
           })
   ];

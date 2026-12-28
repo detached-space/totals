@@ -62,7 +62,8 @@ class Probe implements FilmProbe {
       if (length * z < 1.2) issue('speck', '$kind $i $length at zoom $z');
       if (kind == 'nearLeaf' || kind == 'nearDot') return;
     }
-    if (const {'blade', 'bud', 'dayDot', 'clover', 'nodule', 'petal', 'root'}.contains(kind)) {
+    if (const {'blade', 'bud', 'dayDot', 'cut', 'quiet', 'clover', 'nodule', 'petal', 'root'}
+        .contains(kind)) {
       if (length < 1.2) issue('speck', '$kind $i $length');
       if (still && kind == 'bud') issue('unplaced', '$kind $i');
     }
@@ -92,7 +93,8 @@ class Probe implements FilmProbe {
         (switch (kind) {
           'root' => width * .5,
           'petal' => width * .45,
-          'nodule' || 'bud' => length * .5,
+          'nodule' || 'bud' || 'quiet' => length * .5,
+          'cut' => width * .42,
           'clover' => width * .42,
           _ => leaf ? width * .45 : length
         });
@@ -210,6 +212,8 @@ class Probe implements FilmProbe {
         }.contains(scene)) {
       final allowed = switch (scene) {
         'smallestDay' => const {'small', 'giant'},
+        'categories' => const {'cut'},
+        'hour' => const {'blade', 'quiet'},
         'shared' => const {'clover'},
         'accounts' => const {'root'},
         'fees' => const {'root', 'nodule'},

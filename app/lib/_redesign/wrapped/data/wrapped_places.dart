@@ -59,7 +59,7 @@ List<WrappedPlace> _places((List<_Visit>, String) input) {
   final (visits, json) = input;
   final gazetteer = OfflinePlaceGazetteer.fromJson(json);
   final areas = <(double, double), String>{};
-  final byName = <String, _Spot>{};
+  final byName = <(String, String), _Spot>{};
   final byArea = <String, _Spot>{};
   visits.sort((a, b) => a.time.compareTo(b.time));
   for (final visit in visits) {
@@ -72,12 +72,12 @@ List<WrappedPlace> _places((List<_Visit>, String) input) {
     );
     final name = visit.name ?? area;
     // The map folds case and whitespace while retaining the display spelling.
-    (byName[name.toLowerCase()] ??= _Spot(name, area)).add(visit);
+    (byName[(area, name.toLowerCase())] ??= _Spot(name, area)).add(visit);
     (byArea[area] ??= _Spot(area, area)).add(visit);
   }
-  final spots = byName.length > 24 ? byArea : byName;
+  final spots = byName.length > 24 ? byArea.values : byName.values;
   if (spots.length < 3) return const [];
-  return [for (final spot in spots.values) spot.finish()];
+  return [for (final spot in spots) spot.finish()];
 }
 
 class _Spot {

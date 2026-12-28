@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
 
@@ -17,7 +16,8 @@ class WrappedControls extends StatelessWidget {
       required this.failed,
       required this.ink,
       required this.share,
-      required this.toggleSound,
+      required this.showAmounts,
+      required this.toggleAmounts,
       required this.stills,
       required this.unit});
 
@@ -26,7 +26,8 @@ class WrappedControls extends StatelessWidget {
   final bool failed;
   final Color ink;
   final VoidCallback? share;
-  final VoidCallback toggleSound;
+  final bool showAmounts;
+  final VoidCallback toggleAmounts;
   final bool stills;
   final double unit;
 
@@ -101,7 +102,6 @@ class WrappedControls extends StatelessWidget {
             ),
           ),
         );
-    final audible = clock.sound && clock.available;
     return Material(
       type: MaterialType.transparency,
       child: Row(children: [
@@ -117,20 +117,13 @@ class WrappedControls extends StatelessWidget {
             ),
           ),
         ),
-        if (!stills)
-          button(
-              !clock.available
-                  ? 'Sound unavailable'
-                  : audible
-                      ? 'Mute'
-                      : 'Unmute',
-              audible
-                  ? PhosphorIconsRegular.speakerHigh
-                  : PhosphorIconsRegular.speakerSlash,
-              clock.available ? toggleSound : null,
-              offset: 5)
-        else
-          SizedBox(width: 4 * unit),
+        button(
+            showAmounts ? 'Hide amounts' : 'Show amounts',
+            showAmounts
+                ? AppIcons.visibility_outlined
+                : AppIcons.visibility_off_outlined,
+            toggleAmounts,
+            offset: 5),
         button('Share this page', AppIcons.share_outline, share),
       ]),
     );

@@ -3,18 +3,17 @@ part of 'film.dart';
 extension _Passages on _Story {
   _CloseUp closeBefore(_Cut c) => c.before?.scene == WrappedScene.smallestDay ? small : large;
   _Order orderBefore(_Cut c) => switch (c.before?.scene) {
-        WrappedScene.categories => tree,
-        WrappedScene.places => garden,
-        WrappedScene.hour => clock,
+        WrappedScene.categories => collage,
+        WrappedScene.places => scroll,
+        WrappedScene.hour => daylight,
         _ => standing,
       };
-  _Flight flight(_Cut c, _Order to) => flights.putIfAbsent(c, () => _Flight(orderBefore(c), to));
 
   P originOf(_Cut c) => switch (c.before?.scene) {
         null => large.origin,
         WrappedScene.smallestDay => small.origin,
         WrappedScene.person => writing!.origin,
-        WrappedScene.people => bunches.first.knot,
+        WrappedScene.people => signatures.last.end,
         WrappedScene.shared => meadow.origin,
         WrappedScene.accounts || WrappedScene.fees => roots.origin,
         WrappedScene.loans => standingLoans[script.loans.lastIndexWhere((l) => l.isBack)].at,
@@ -41,13 +40,15 @@ extension _Passages on _Story {
           _green,
         WrappedScene.person || WrappedScene.people => _blueInk,
         WrappedScene.loans => _rasp,
+        WrappedScene.hour => daylight.light(10).top,
         _ => _paper,
       };
   Color topAt(double time) {
     final c = reel.at(time);
     if (c == null) return pageAt((270, 0), time).color;
     if (c.scene == WrappedScene.hour) {
-      return c.local(time) < .05 ? background(c.before?.scene) : _paper;
+      if (time < c.start + .59 && !sheet(c).has((270, 0), time)) return background(c.before?.scene);
+      return daylight.light(c.local(time)).top;
     }
     if (c.source != null && (c.before?.source != null || c.before == null)) {
       return pageAt((270, 0), reel.sourceTime(c, time)).color;
@@ -61,13 +62,13 @@ extension _Passages on _Story {
     for (final c in reel.cuts) {
       switch (c.scene) {
         case WrappedScene.categories:
-          flight(c, tree);
+          collage;
         case WrappedScene.places:
-          flight(c, garden);
+          scroll;
         case WrappedScene.hour:
-          flight(c, clock);
+          daylight;
         case WrappedScene.people:
-          bunches;
+          signatures;
         case WrappedScene.shared:
           meadow;
         case WrappedScene.accounts:
@@ -212,6 +213,7 @@ extension _Directions on _Frame {
           if (d.quiet) put(1, art.leaves[d.i], _Page.blue.dim, d.stem, 0, .83 * weight);
         }
       }
+      if (source is _Daylight) nightStems(beat);
       final spent = <int>{};
       for (final b in source.blades) {
         final i = b.day, trip = s.marks[i]?.flight;

@@ -72,7 +72,6 @@ class _Story {
   final _Script script;
   late final reel = _Reel(script);
   final sheets = <_Cut, ColourPage>{};
-  final flights = <_Cut, _Flight>{};
   late final large = _CloseUp(this, false), small = _CloseUp(this, true);
   late final standing = _Order()
     ..blades.addAll([
@@ -80,22 +79,19 @@ class _Story {
         if (!d.quiet)
           _Blade(d.i, d.stem, d.rotStem, d.len * d.stemSize, d.width * d.stemSize, d.bend, _pale)
     ]);
-  late final tree = _Tree(this);
-  late final garden = _MapGarden(this);
+  late final collage = _Collage(this);
+  late final scroll = _Scroll(this);
   late final payFlower = _PayFlower(flowers.last);
   late final roots = _Roots(year.accounts);
   late final meadow = _Meadow(year.bills);
-  late final clock = _Clock(this);
+  late final daylight = _Daylight(this);
   late final handLeaves = _Order()
     ..blades.addAll([
       for (final (j, i) in script.paid.indexed)
         _Blade(i, writing!.leaves[j].p, writing!.leaves[j].q + math.pi / 2, writing!.leaves[j].len,
             writing!.leaves[j].len * .42 + 1, days[i].bend, _paper)
     ]);
-  late final bunches = [
-    for (final (i, p) in year.people.indexed)
-      _Bunch(p, i, year.people.length, 1800 * year.leaves / year.spent)
-  ];
+  late final signatures = _signatures(year.people);
   late final _Order? beforeName = () {
     final c = reel.cuts.where((c) => c.scene == WrappedScene.person).firstOrNull;
     return c == null || c.before == null ? null : orderBefore(c);
@@ -330,10 +326,11 @@ class _Story {
   double beadPoint(int i, double t) =>
       exampleCoil.q(0) +
       (i == 0 ? 0 : math.max(0.0, (6 * (spring(t - _hit - .03, .035, .44) - 1) + i) / 367));
-  P whip(double q, double t) {
-    final at = week.at(t);
+  P whip(double q, double t) => whipFrom(week, q, t);
+  P whipFrom(Week base, double q, double t) {
+    final at = base.at(t);
     if (q <= weekEnd) return at(q);
-    final b = at(weekEnd), c = coil.at(weekEnd), p = coil.at(q), a = week.turn(t, weekEnd);
+    final b = at(weekEnd), c = coil.at(weekEnd), p = coil.at(q), a = base.turn(t, weekEnd);
     final x = p.$1 - c.$1, y = p.$2 - c.$2;
     return _offset(b, x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a));
   }

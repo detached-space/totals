@@ -105,9 +105,9 @@ class WrappedYearSource implements WrappedStorySource {
         categories: provider.categories,
         loans: loans?.$1 ?? const [],
         repayments: loans?.$2 ?? const [],
-        accountNumber: (tx) => provider.isExcludedFromTotals(tx)
-            ? null
-            : provider.accountSummaryForTransaction(tx)?.accountNumber,
+        isExcludedFromTotals: provider.isExcludedFromTotals,
+        accountNumber: (tx) =>
+            provider.accountSummaryForTransaction(tx)?.accountNumber,
         bankShortNames: provider.bankShortNamesById,
         trackPlaces: !settings.hiddenScenes.contains('places'),
       );
@@ -188,7 +188,11 @@ class WrappedYearSource implements WrappedStorySource {
     for (var round = 0; round < 3; round++) {
       final candidates = builder.namesToCheck(excluded, settings.hiddenScenes)
         ..removeAll(checked);
-      if (candidates.isEmpty) break;
+      // Share the first batch with the clock. At most one reference per day.
+      final openings = round == 0 && !settings.hiddenScenes.contains('hour')
+          ? builder.openingReferences
+          : const <String>[];
+      if (candidates.isEmpty && openings.isEmpty) break;
 
       final owners = <String, String>{};
       for (final key in candidates) {
@@ -204,10 +208,11 @@ class WrappedYearSource implements WrappedStorySource {
           slice.reset();
         }
       }
-      final messages = await _optional(
-          () => _messages.getForTransactionReferences(owners.keys));
+      final messages = await _optional(() => _messages
+          .getForTransactionReferences(owners.keys.followedBy(openings)));
       if (messages == null || changed()) break;
       for (final sms in messages) {
+        if (round == 0) builder.readOpening(sms);
         final key = owners[sms.transactionReference];
         if (key != null &&
             !excluded.contains(key) &&
@@ -219,7 +224,9 @@ class WrappedYearSource implements WrappedStorySource {
         if (changed()) return (excluded: excluded, checked: checked);
         slice.reset();
       }
-      checked.addAll(candidates);
+      // A successful lookup can return only a subset of the receipts.
+      // A failed batch breaks above and never clears a new candidate.
+      checked.addAll(candidates.difference(excluded));
       if (!candidates.any(excluded.contains)) break;
     }
     return (excluded: excluded, checked: checked);

@@ -100,6 +100,7 @@ class WrappedSwitch {
           hiddenScenes.contains('biggestDay') ? null : year.biggestDayTo,
       loans: hiddenScenes.contains('loans') ? const [] : year.loans,
       paydays: hideIncome ? const [] : year.paydays,
+      salaryByDay: hideIncome ? const {} : year.salaryByDay,
       hideSmallestDay:
           year.hideSmallestDay || hiddenScenes.contains('smallestDay'),
       categories:

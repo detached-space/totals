@@ -14,21 +14,21 @@ String _joinNames(List<String> names) => names.length < 2
     ? names.join()
     : '${names.take(names.length - 1).join(", ")} and ${names.last}';
 
-int _busyHour(Iterable<int> times) {
-  final counts = List.filled(24, 0);
-  for (final m in times) {
-    counts[((m + 30) ~/ 60) % 24]++;
-  }
-  return counts.indexOf(counts.reduce(math.max));
-}
+String _hourNumber(int hour) => '${(hour + 11) % 12 + 1}';
+String _aroundHour(int hour) => switch (hour) {
+      0 => 'around midnight.',
+      12 => 'around noon.',
+      < 12 => 'around ${_hourNumber(hour)} in the morning.',
+      < 18 => 'around ${_hourNumber(hour)} in the afternoon.',
+      < 21 => 'around ${_hourNumber(hour)} in the evening.',
+      _ => 'around ${_hourNumber(hour)} at night.',
+    };
 
-String _sayHour(int h) => switch (h) {
+String _clockHour(int hour) => switch (hour) {
       0 => 'midnight',
       12 => 'noon',
-      < 12 => '$h in the morning',
-      < 17 => '${h - 12} in the afternoon',
-      < 21 => '${h - 12} in the evening',
-      _ => '${h - 12} at night',
+      < 12 => '$hour am',
+      _ => '${hour - 12} pm',
     };
 
 extension _Sentences on _Reel {
@@ -59,10 +59,12 @@ extension _Sentences on _Reel {
             : ties.length == 2
                 ? '${ties.first.name} and ${ties.last.name} tied at ${_days(visits)}'
                 : '${_number(ties.length)} places tied at ${_days(visits)}';
-        return _Copy('You left leaves', 'in ${_count(n)} places.', most);
+        final since = y.mappedSince;
+        return _Copy('You left leaves', 'in ${_count(n)} places.',
+            since == null ? most : '$most since ${_date(since)}');
       case WrappedScene.hour:
-        return _Copy('Most leaves opened', 'around ${_sayHour(hour)}.',
-            night == 0 ? '' : '$night after midnight');
+        return _Copy('Most leaves opened', _aroundHour(hour),
+            '${y.peakLeaves} of ${y.openedAt.length}, between ${_hourNumber(y.peakFromHour)} and ${_hourNumber(y.peakToHour)}');
       case WrappedScene.people:
         return _Copy(
             'These ${_count(y.people.length)}',
@@ -73,7 +75,7 @@ extension _Sentences on _Reel {
         final n = y.billFriends;
         return _Copy(
             'You shared ${_count(y.bills.length)} bills',
-            'with ${n == 1 ? "one friend" : "$n friends"}.',
+            'with ${n == 1 ? "one other person" : "$n others"}.',
             amounts ? 'your part: ${money(y.bills.fold<double>(0, (a, b) => a + b.mine))}' : '');
       case WrappedScene.accounts:
         final a = y.accounts.first;

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:totals/_redesign/wrapped/data/wrapped_switch.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/_redesign/wrapped/film/film.dart';
 import 'package:totals/_redesign/wrapped/film/wrapped_film.dart';
@@ -121,9 +122,9 @@ void main() {
       'Groceries grew biggest. 171,800 birr',
       'in 14 places.',
       'Bole saw you most, on 96 days',
-      'around 6 in the evening. 4 after midnight',
+      '77 leaves opened from 5 pm to 7 pm.',
       'These five got the most leaves. 214,600 birr',
-      'You shared 23 bills with 6 friends.',
+      'You shared 23 bills with 6 others.',
       'your part: 4,900 birr',
       'Four accounts fed your year. CBE on 214 days',
       'And they kept 1,240 birr. in fees',
@@ -148,13 +149,74 @@ void main() {
         WrappedScene.stayed
       }.contains(scene.scene);
       if (fresh) {
-        final notes = f.cues.where((q) => q.at >= scene.start && q.at < scene.end);
+        final notes = f.cues.where((q) =>
+            q.at >= scene.start &&
+            q.at < scene.end &&
+            (scene.scene != WrappedScene.hour || q.kind != WrappedCueKind.tick));
         for (final n in notes) {
           expect(notes.where((q) => q.at >= n.at && q.at < n.at + 1).length, lessThanOrEqualTo(8));
         }
       }
     }
     _paint(f);
+  });
+  test('stayed uses debt-free income and the salary share with and without pay', () {
+    const paydays = [0, 31, 60];
+    WrappedYear story(double debt, bool pay) => WrappedYear(
+        year: 2026,
+        days: [
+          for (var i = 0; i < 365; i++)
+            WrappedDay(
+                date: DateTime(2026, 1, i + 1),
+                spent: i < 115 ? 10 : 0,
+                cameIn: i == 1
+                    ? 10000
+                    : paydays.contains(i)
+                        ? 1000
+                        : 0)
+        ],
+        stillOwed: debt,
+        paydays: paydays,
+        salaryByDay: const {0: 400, 31: 400, 60: 400},
+        payGone: pay ? const [1, 2, 3, 4] : const []);
+    String words(WrappedYear y) => wrappedChapters(y).map((c) => c.sentence).join(' ');
+    for (final pay in [true, false]) {
+      final y = story(10000, pay);
+      expect(y.cameIn, 13000);
+      expect(y.stayed, 1850);
+      expect(words(y), contains('1,850 birr stayed with you. about five paydays’ worth'));
+      expect(words(y.withoutNames()), words(y));
+      final hidden = const WrappedSwitch(hiddenScenes: {'stayed'}).apply(y)!;
+      expect(hidden.hasStayed, isFalse);
+      expect(words(hidden), isNot(contains('stayed with you')));
+      expect(words(hidden), isNot(contains('worth')));
+      expect(story(11720, pay).hasStayed, isTrue);
+      expect(story(11720.01, pay).hasStayed, isFalse);
+    }
+  });
+  test('the first recorded map visit qualifies the note only after January', () {
+    final sample = sampleYear();
+    String note(int start) {
+      final y = WrappedYear(year: sample.year, days: sample.days, places: [
+        for (final (i, area) in ['Bole', 'Yeka', 'Hawassa'].indexed)
+          WrappedPlace(name: area, area: area, latitude: 9, longitude: 38, paid: {
+            for (var j = 0; j < (i == 0 ? 17 : 3); j++) start + i * 17 + j: 10,
+          }),
+      ]);
+      return wrappedChapters(y).singleWhere((c) => c.scene == WrappedScene.places).sentence;
+    }
+
+    expect(note(30), isNot(contains('since')));
+    expect(note(31), contains('since 1 February'));
+    expect(note(254), contains('Bole saw you most, on 17 days since 12 September'));
+  });
+  test('a distinguishing initial keeps the person and a single full stop', () {
+    final y = sampleYear();
+    final year = WrappedYear(
+        year: y.year, days: y.days, person: WrappedPerson(name: 'Hana T.', paid: y.person!.paid));
+    final text = wrappedChapters(year).singleWhere((c) => c.scene == WrappedScene.person).sentence;
+    expect(text, contains('for Hana T. '));
+    expect(text, isNot(contains('T..')));
   });
   test('Counts, ties, hidden amounts, unsupported and private names', () {
     final y = minimalYear();
@@ -180,7 +242,7 @@ void main() {
             WrappedBill(day: b.day, birr: b.birr, mine: b.mine, others: const {'x'})
         ]);
     final sayings = wrappedChapters(tiny).map((e) => e.sentence).join(' ');
-    expect(sayings, contains('with one friend.'));
+    expect(sayings, contains('with one other person.'));
     expect(sayings, contains('lasted one day.'));
     expect(sayings, isNot(contains('stayed with you')));
   });

@@ -55,8 +55,8 @@ class WrappedHome extends WrappedCalendar {
     record(time,
         spent: spent,
         income: income,
-        salary: income > 0 &&
-            salaryId != null &&
-            tx.selectedCategoryIds.contains(salaryId));
+        salary: income > 0 && salaryId != null
+            ? wrappedSalaryShare(tx, income, [salaryId])
+            : 0);
   }
 }

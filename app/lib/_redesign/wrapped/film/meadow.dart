@@ -45,10 +45,17 @@ extension _CloverField on _Frame {
     if (friends == 1) {
       line(copy.second, 756, c.start + _bt(5.78), end, _ink);
     } else {
-      withCount('with', '$friends', 'friends.', 756, c.start + _bt(5.78), end, _ink,
+      withCount('with', '$friends', 'others.', 756, c.start + _bt(5.78), end, _ink,
           accent: _green);
     }
-    note(copy.note, 35, 802, c.start + _bt(6.32), end, _ink, max: 465);
+    final start = c.start + _bt(6.32);
+    if (amounts) {
+      note(copy.note, 35, 802, start, end, _ink, max: 465);
+    } else {
+      const label = 'your part:';
+      note(label, 35, 802, start, end, _ink);
+      hiddenAmount(46 + width(label, _Face.hand, 29), 802, start + .2, end, _green);
+    }
   }
 
   (int, double) _individualClovers(_Meadow meadow, double beat, double daylight) {

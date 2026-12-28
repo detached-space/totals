@@ -74,7 +74,9 @@ extension _Caption on _Frame {
       }
       line('stayed quiet.', 756, _quiet + .5, end, _ink, x: after('${y.quietDays}'));
     }
-    note(script.runNote(amounts), 35, 802, _quiet + .72, end, _green, duration: .34);
+    final start = _quiet + .72;
+    if (!amounts) hiddenAmount(35, 802, start, end, _green);
+    note(script.runNote(amounts), amounts ? 35 : 130, 802, start, end, _green, duration: .34);
   }
 
   void monthCaption() {
@@ -82,18 +84,23 @@ extension _Caption on _Frame {
     line(script.month, 706, _shoot - .14, end + .04, _ink);
     line(script.monthLine, 756, _shoot + .18, end + .04, _ink);
     final stem = s.field.stems[s.top], p = stem.at(1);
-    if (amounts && t >= _shoot + .05) {
-      final sum = s.year.months[s.top].spent, v = s.tall(t), total = _fmt(sum);
-      final w = width('$total birr spent', _Face.bold, 30);
+    if (t >= _shoot + .05) {
+      final sum = s.year.months[s.top].spent, v = s.tall(t);
+      final total = amounts ? _fmt(sum) : '';
+      final w = amounts ? width('$total birr spent', _Face.bold, 30) : 84.0;
       final x = clamp(p.$1 - 20 - w / 2, 25, math.max(25, 515 - w)),
           y = math.min(120 + stem.h * (v > 1 ? .6 : 1) * (1 - v), art.amountCeiling);
-      final amount = t > _shoot + .36 ? sum : math.min(sum, (v * sum / 100).round() * 100.0);
-      if (v > s.low + .03) {
-        number(_fmt(amount), x + width(total, _Face.bold, 30), y, _shoot + .05, end, _green,
-            size: 30, strength: 0);
+      if (amounts) {
+        final amount = t > _shoot + .36 ? sum : math.min(sum, (v * sum / 100).round() * 100.0);
+        if (v > s.low + .03) {
+          number(_fmt(amount), x + width(total, _Face.bold, 30), y, _shoot + .05, end, _green,
+              size: 30, strength: 0);
+        }
+        note('birr spent', x + width('$total ', _Face.bold, 30), y, _shoot + .1, end, _green,
+            bold: true, size: 30, duration: .2);
+      } else {
+        hiddenAmount(x, y, _shoot + .05, end, _green);
       }
-      note('birr spent', x + width('$total ', _Face.bold, 30), y, _shoot + .1, end, _green,
-          bold: true, size: 30, duration: .2);
     }
     for (final (j, d) in s.highlights.indexed) {
       final label = _date(s.year.days[d.i].date),
@@ -120,12 +127,14 @@ extension _Caption on _Frame {
     line(script.peakLine, 706, _big + .6 + wait, end + .04, _ink);
     line(script.dayLine, 756, _big + .8 + wait, end + .04, _ink);
     note(_date(s.year.days[s.big.i].date), 40, 262, _big + .72, end, _ink, max: 192);
-    if (amounts && t >= _fill) {
+    if (!amounts) {
+      hiddenAmount(40, 298, _fill, end, _green, scale: 1.14);
+    } else if (t >= _fill) {
       final v = s.big.spent, z = s.counters.biggest.at(t).$2;
       final w = math.min(194.0, width('${_fmt(v)} birr', _Face.bold, 34));
       number('${_fmt(z)} birr', 40 + w, 298, _fill, end, _green, size: 34, max: w);
     }
-    note(script.recipient, 40, amounts ? 332 : 298, _bt(44) + .16, end, _ink, max: 186);
+    note(script.recipient, 40, 332, _bt(44) + .16, end, _ink, max: 186);
   }
 
   void personCaption() {
@@ -167,9 +176,14 @@ extension _Caption on _Frame {
         turn: -14,
         shift: 12,
         max: max);
-    line('.', 756, _lit + 1.08 + delay, end, _paper,
-        x: x + edge * scale + 5 - type.bearing('.', 46, hand: false), turn: 0);
-    if (!amounts) return;
+    if (!name.endsWith('.')) {
+      line('.', 756, _lit + 1.08 + delay, end, _paper,
+          x: x + edge * scale + 5 - type.bearing('.', 46, hand: false), turn: 0);
+    }
+    if (!amounts) {
+      hiddenAmount(35, 802, w.trips.first.$2, end, _paper);
+      return;
+    }
     final (last, sum) = s.counters.paid.at(t);
     totalNote(sum, last, script.person!.total, w.trips.first.$2, end);
   }
@@ -195,7 +209,10 @@ extension _Caption on _Frame {
     line('you lent money.', 756, script.raspberry + .52, script.back - .02, _paper);
     line('it came back.', 756, reply, end, _paper, shift: 34, turn: 0);
     if (all) note('you pick good people', 35, 802, script.rest + .5, end, _paper);
-    if (!amounts) return;
+    if (!amounts) {
+      hiddenAmount(35, 802, s.loans.first.lent, script.back - .14, _paper);
+      return;
+    }
     var sum = 0.0, last = 0.0, total = 0.0;
     for (final l in s.loans) {
       if (t >= l.lent - .5 / 60) {
@@ -226,7 +243,9 @@ extension _Caption on _Frame {
       line(script.bloom, 756, script.pay - .08, lift, _paper);
     }
     final y = s.year;
-    if (amounts && t >= script.pay - .01 && (!resuming || t >= script.lift)) {
+    if (!amounts && !resuming) {
+      hiddenAmount(35, 802, script.pay, lift, _paper);
+    } else if (amounts && t >= script.pay - .01 && (!resuming || t >= script.lift)) {
       final up = script.savings ? bez(.5, 0, .15, 1)((t - script.lift) / .32) : 0.0;
       final delta =
           (clamp((t + .5 / 60 - script.out) / (script.keep - script.out)) * 17).floor() / 17;
@@ -244,7 +263,9 @@ extension _Caption on _Frame {
       final falling = up == 1 && delta > 0;
       final interval = y.cameIn >= 10000 ? 100.0 : 1.0;
       final amount = falling
-          ? (delta == 1 ? y.stayed : ((y.cameIn - y.spent * delta) / interval).round() * interval)
+          ? (delta == 1
+              ? y.stayed
+              : ((y.cameIn - (y.cameIn - y.stayed) * delta) / interval).round() * interval)
           : sum;
       final size = mix(30, 57, up), x = mix(35, 34 - type.bearing(kept, 57), up);
       if (n > 0) {
@@ -264,6 +285,7 @@ extension _Caption on _Frame {
       note(script.comparison, 35, 802, script.keep + .24, end, _paper, duration: .32);
     } else {
       line('Some of it', 706, script.keep + .04, end, _paper);
+      hiddenAmount(35, 802, script.keep + .24, end, _sun);
     }
     line('stayed with you.', 756, script.keep + .04, end, _paper);
   }

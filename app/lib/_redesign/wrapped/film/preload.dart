@@ -71,14 +71,45 @@ extension _Preload on _Art {
         yield path(shape);
       }
     }
-    for (final order in <_Order>{
-      for (final f in s.flights.values) ...[f.from, f.to]
-    }) {
+    if (s.year.categories.isNotEmpty) {
+      yield cutNames;
+      for (final q in s.collage.leaves) {
+        yield path(q.cut.outline);
+        yield path(q.cut.cuts);
+      }
+    }
+    if (s.year.places.isNotEmpty) {
+      yield tags[s.scroll] = s.scroll.tags(type);
+      for (final q in s.scroll.stops) {
+        yield path(q.link);
+        yield path(q.coil);
+      }
+    }
+    if (s.year.openedAt.isNotEmpty) {
+      yield sunrise;
+      yield disc;
+      for (final m in s.daylight.months) {
+        yield path(m.line);
+      }
+      for (final d in s.days) {
+        yield cached(('dawn', d.i), () => dot(3.6, d.i));
+      }
+    }
+    for (final q in s.signatures) {
+      for (final l in q.lines) {
+        yield path(l.path);
+      }
+      yield path(q.ink);
+    }
+    for (final order in [
+      if (s.year.categories.isNotEmpty) ...[s.standing, s.collage],
+      if (s.year.places.isNotEmpty) s.scroll,
+      if (s.year.people.isNotEmpty && s.writing != null) s.handLeaves,
+      ...s.signatures
+    ]) {
       for (final b in order.blades) {
         yield cached(b, b.shape);
       }
-      if (order is _Tree) yield tags.putIfAbsent(order, () => order.tags(type));
-      if (order is _MapGarden) yield tags.putIfAbsent(order, () => order.tags(type));
     }
   }
 }

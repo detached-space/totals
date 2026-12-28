@@ -144,7 +144,11 @@ void main() {
     expect(audio.playing, isFalse);
     expect(find.text('Chapter 1 10 birr'), findsOneWidget);
     final share = find.byTooltip('ይህን ገጽ አጋራ');
-    expect(find.byType(IconButton), findsOneWidget);
+    expect(find.byType(IconButton), findsNWidgets(2));
+    await tester.tap(find.byTooltip('መጠኑን ደብቅ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapter 1'), findsOneWidget);
+    expect(find.byTooltip('መጠኑን አሳይ'), findsOneWidget);
     await tester.tap(share);
     await tester.pumpAndSettle();
     await tester.fling(find.byType(PageView), const Offset(-320, 0), 900);
@@ -153,7 +157,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent, [1, 2]);
     expect(audio.playing, isFalse);
-    expect(find.text('Chapter 2 10 birr'), findsOneWidget);
+    expect(find.text('Chapter 2'), findsOneWidget);
+    expect(find.textContaining('birr'), findsNothing);
   });
 
   testWidgets('closing during export cancels the platform handoff',

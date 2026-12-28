@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/_redesign/wrapped/film/film.dart';
 import 'package:totals/_redesign/wrapped/film/wrapped_film.dart';
 
@@ -120,6 +121,30 @@ void main() {
       if (issue != null) failures.add(issue);
     }
     expect(failures, isEmpty);
+  });
+
+  test('A hidden sum draws the same sprig for different digit counts', () async {
+    Future<Uint8List> sprig(double daily) async {
+      final plan = await prepareWrappedFilm(WrappedYear(year: 2026, days: [
+        for (var i = 0; i < 365; i++)
+          WrappedDay(date: DateTime(2026, 1, i + 1), spent: i.isOdd ? daily : 0),
+      ]));
+      final hidden = plan.film(const WrappedFilmOptions(showAmounts: false));
+      final at = hidden.chapters.singleWhere((c) => c.scene == WrappedScene.run).stillAt;
+      // First show the amount, then hide it at exactly the same instant.
+      await _draw(plan.film(const WrappedFilmOptions()), at);
+      final pixels = await _draw(hidden, at);
+      final ink = BytesBuilder();
+      for (var y = 778; y < 811; y++) {
+        final start = (y * 540 + 32) * 4;
+        ink.add(Uint8List.sublistView(pixels, start, start + 92 * 4));
+      }
+      return ink.toBytes();
+    }
+
+    final small = await sprig(1);
+    expect(small.toSet().length, greaterThan(10), reason: 'The sprig must be visible');
+    expect(await sprig(123456), orderedEquals(small));
   });
 
   test('One missing amount, one tiny flower or one cleared ring each fails the comparison',

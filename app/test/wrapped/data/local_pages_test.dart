@@ -373,6 +373,137 @@ void main() {
     expect(renamed.withoutNames().people, isEmpty);
   });
 
+  test('one name in different towns retains each visit after hiding names',
+      () async {
+    await seed();
+    for (var i = 0; i < 20; i++) {
+      await db.insert(
+          'transaction_locations',
+          _spot(
+              i,
+              i == 0
+                  ? 0
+                  : i < 18
+                      ? 2
+                      : 1,
+              name: i < 18 ? 'Home' : 'Market'));
+    }
+    final y = (await source.load(2026))!;
+    expect(y.places.map((p) => p.name), ['Home', 'Home', 'Market']);
+    final hidden = y.withoutNames();
+    expect(hidden.places.map((p) => p.name), ['Bole', 'Hawassa', 'Yeka']);
+    expect(hidden.places.map((p) => p.paid.length), [1, 17, 2]);
+    await db.update(
+        'transaction_locations', {'latitude': 8.997, 'longitude': 38.787});
+    for (var i = 0; i < 20; i++) {
+      await db.update('transaction_locations', {'placeName': 'Shop ${i % 3}'},
+          where: 'transactionReference = ?', whereArgs: ['p$i']);
+    }
+    final singleArea = (await source.load(2026))!;
+    expect(singleArea.places, hasLength(3));
+    expect(singleArea.withoutNames().places, isEmpty);
+  });
+
+  test('the date of the first mapped debit survives a late start and renames',
+      () async {
+    await seed(start: 254);
+    await spots(20);
+    final year = (await source.load(2026))!;
+    expect(year.mappedSince, DateTime(2026, 9, 12));
+    expect(year.withoutNames().mappedSince, year.mappedSince);
+  });
+
+  test('the mapped face value survives a full reimbursement', () async {
+    await seed();
+    await spots(20);
+    final date = DateTime(2026, 1, 4).toIso8601String();
+    await db.insert('transactions', {
+      'reference': 'refund',
+      'profileId': 1,
+      'bankId': 1,
+      'type': 'CREDIT',
+      'time': date,
+      'amount': 101.15,
+    });
+    await db.insert('reimbursement_allocations', {
+      'expenseTransactionReference': 'p0',
+      'reimbursementTransactionReference': 'refund',
+      'appliedAmount': 101.15,
+      'createdAt': date,
+      'updatedAt': date,
+    });
+    await provider.loadData();
+    final y = (await source.load(2026))!;
+    expect(y.days.first.spent, 0);
+    expect(y.places.first.paid[0], 100);
+  });
+
+  test('hours prefer the bank clock, then arrival, then the stored SMS time',
+      () async {
+    await seed();
+    for (var i = 0; i < 60; i++) {
+      final body = switch (i) {
+        0 => 'Payment made on 1/1/26 at 11:59:57 PM.',
+        1 => 'Transfer on 01-01-2026 at 12:00 AM.',
+        2 => 'Payment dated 2026/01/03 00:01:12',
+        3 => 'Transfer at 12:05 PM.',
+        4 => 'Payment sent at 25:61.',
+        5 => 'Payment sent.',
+        _ => 'Payment sent at 8:07 PM.',
+      };
+      await db.insert('transaction_source_sms', {
+        'transactionReference': 'p$i',
+        'body': body,
+        if (i != 5)
+          'receivedAt':
+              DateTime(2026, 1, i + 1, 0, 4).toUtc().toIso8601String(),
+      });
+    }
+    final y = (await source.load(2026))!;
+    expect([for (var i = 0; i < 7; i++) y.openedAt[i]],
+        [1439, 0, 1, 725, 4, 425, 1207]);
+    expect(y.peakLeaves, 54);
+    expect(y.days.first.date, DateTime(2026));
+  });
+
+  test(
+      'only one profile may see device bills, including before the first payment',
+      () async {
+    await seed(start: 154);
+    await saveGroup([_bill(1, 0), _bill(2, 153), _bill(3, 154)]);
+    for (var i = 1; i <= 2; i++) {
+      await db.insert('profiles',
+          {'id': i, 'name': 'Account $i', 'createdAt': '2025-01-01'},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+      final y = (await source.load(2026))!;
+      if (i == 1) {
+        expect(y.bills.map((b) => b.day), [-154, -1, 0]);
+      } else {
+        expect(y.bills, isEmpty);
+      }
+      expect(y.accounts, hasLength(2));
+    }
+    await db.delete('profiles', where: 'id = 2');
+    expect((await source.load(2026))!.bills, hasLength(3));
+  });
+
+  test('currency filtering precedes the three-bill gate and follows edits',
+      () async {
+    await seed();
+    final etb = [for (var i = 0; i < 3; i++) _bill(i, i)];
+    final usd = _bill(4, 4).copyWith(currency: 'USD');
+    await saveGroup([...etb.take(2), usd]);
+    expect((await source.load(2026))!.bills, isEmpty);
+    await saveGroup([...etb, usd]);
+    final y = (await source.load(2026))!;
+    expect(y.bills.map((b) => b.mine), [60, 60, 60]);
+    await saveGroup([
+      ...etb,
+      etb.last.copyWith(currency: 'USD', revisedAt: etb.last.timestamp + 1)
+    ]);
+    expect((await source.load(2026))!.bills, isEmpty);
+  });
+
   test('24 map names stay distinct and 25 merge by the English area', () async {
     await seed();
     await spots(24, named: true);
@@ -408,7 +539,7 @@ void main() {
       _bill(7, 214),
       _bill(9, -1),
       _bill(10, 365),
-      _bill(11, 153),
+      _bill(11, 153).copyWith(currency: 'USD'),
       _bill(12, 160, amount: 0),
     ];
     await saveGroup(entries);

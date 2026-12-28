@@ -25,16 +25,8 @@ class _YearCategories {
     } else if (!tx.hasCategorySplit) {
       _file(_names[tx.categoryId], day, expense);
     } else {
-      // Money assigns the remaining cents to the last part. Keep any fraction
-      // of a cent there too, so even legacy amounts still add up to the leaf.
-      final parts = tx.categoryAmounts(totalAmount: expense);
-      var remaining = expense;
-      for (final entry in parts.entries) {
-        final amount = entry.key == tx.categorySplits!.last.categoryId
-            ? remaining
-            : math.min(entry.value, remaining);
-        _file(_names[entry.key], day, amount);
-        remaining -= amount;
+      for (final entry in tx.categoryAmounts(totalAmount: expense).entries) {
+        _file(_names[entry.key], day, entry.value);
       }
     }
   }
@@ -43,7 +35,7 @@ class _YearCategories {
     if (name == null || !_positive(amount)) return;
     final days = _paid[name] ??= {};
     days[day] = (days[day] ?? 0) + amount;
-    _totals[name] = (_totals[name] ?? 0) + amount;
+    _totals[name] = _money((_totals[name] ?? 0) + amount);
   }
 
   List<WrappedCategory> finish(int first, List<WrappedDay> days) {
@@ -56,8 +48,10 @@ class _YearCategories {
         final amount = _totals[b]!.compareTo(_totals[a]!);
         return amount == 0 ? a.compareTo(b) : amount;
       });
+    final count = _rankedCount(ranked, 6, (a, b) => _totals[a] == _totals[b]);
+    if (count < 3) return const [];
     final result = [
-      for (final name in ranked.take(6))
+      for (final name in ranked.take(count))
         WrappedCategory(name: name, paid: _shift(_paid[name]!, first)),
     ];
     final rest = <int, double>{};
@@ -66,7 +60,7 @@ class _YearCategories {
       for (final category in result) {
         amount -= category.paid[i] ?? 0;
       }
-      if (_positive(amount)) rest[i] = amount;
+      if (_positive(amount)) rest[i] = _money(amount);
     }
     if (rest.isNotEmpty) {
       result.add(WrappedCategory(name: 'Other', paid: rest, isRest: true));

@@ -1,187 +1,138 @@
 part of 'film.dart';
 
-class _Stop {
-  _Stop(this.index, this.place, this.where, this.main, this.arrive, this.far, double unit)
-      : center = where {
-    final days = place.paid.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
-    final r = Rng(121 + index), sign = index % 3 == 0 ? 1 : -1;
-    final turn = main
-        ? 27 * deg
-        : far
-            ? 157 * deg
-            : math.atan2(where.$2 - 345, where.$1 - 262);
-    final amount = math.min(1.0, (days.length - 1) / 16);
-    final winding = .21 + .79 * math.sqrt(amount);
-    var area = 0.0, reach = 0.0;
-    double gaussian() =>
-        math.sqrt(-2 * math.log(math.max(.000001, r()))) * math.cos(2 * math.pi * r());
-    for (final (i, day) in days.indexed) {
-      final length = clamp(18 * _pow(day.value * unit / 1700, .41), 4, 70);
-      final a = turn + sign * (i - days.length + 1) * math.pi * (3 - math.sqrt(5));
-      final distance = math.sqrt(area / math.pi) * winding;
-      final bend = sign * (.21 + .16 * (r() - .5));
-      final q = a +
-          sign *
-              (-.19 +
-                  .15 * (2 * r() - 1) -
-                  .10 * math.sin(3 * a + index) -
-                  .06 * math.cos(a * 2) +
-                  .12 * (i / days.length - .5));
-      final wind = 1 + .021 * math.cos(2 * a + 2) + .027 * math.sin(3 * a + index + .5);
-      final p = _polar((0, 0), a + .009 * gaussian(), distance * wind * (1 + .01425 * gaussian()));
-      final b = _Blade(day.key, p, q + math.pi / 2, length, length * .415 + .8, bend,
-          main ? _paper : _Page.green.dim,
-          group: index, land: open - (1 - (i + 1) / days.length) * (main ? .86 : .21));
-      rosette.add(b);
-      reach = math.max(reach, _dist((0, 0), b.tip));
-      area += length * length * .498;
+extension _PlaceNames on _Scroll {
+  List<_Label> tags(_Type type) {
+    final boxes = <Rect>[], result = <_Label>[];
+    final ranked = [...stops]..sort((a, b) => b.days.compareTo(a.days));
+    final links = [
+      for (final z in stops)
+        for (var k = 0; k <= 6; k++) _lerp(z.from, z.foot, k / 6)
+    ];
+    for (final q in ranked.take(5)) {
+      final face = q.main ? _Face.bold : _Face.hand;
+      final chars = q.place.name.runes.take(32).toList();
+      final end = 1 + (q.open - 1) / speed;
+      for (final factor in [1.0, .87, .75, .66]) {
+        final em = (q.main ? 34 : 26) * factor;
+        var word =
+            String.fromCharCodes(chars) + (chars.length < q.place.name.runes.length ? '…' : '');
+        while (chars.length > 2 && type.width(word, face, em) > 165 * factor) {
+          chars.removeLast();
+          word = '${String.fromCharCodes(chars)}…';
+        }
+        final w = type.width(word, face, em) + 6, h = em * .8;
+        var score = -1e9;
+        Rect? winner;
+        for (var a = 0; a < 48; a++) {
+          final co = math.cos(a * _tau / 48), si = math.sin(a * _tau / 48);
+          for (final e in [
+            15,
+            22,
+            30,
+            40,
+            if (factor < 1) ...[55, 80, 110, 145]
+          ]) {
+            final x = q.x + co * (q.radius + e * scale + w * .42 * co.abs()),
+                y = q.y + si * (q.radius + e * scale + h * .5);
+            final b = Rect.fromCenter(center: Offset(x, y), width: w, height: h);
+            if (b.left < 16 || b.right > 526 || b.top < 88 || b.bottom > 636) continue;
+            double dist(double x, double y) =>
+                hypot(x - clamp(x, b.left, b.right), y - clamp(y, b.top, b.bottom));
+            var clear = 30.0;
+            for (final z in stops) {
+              clear = math.min(clear, dist(z.x, z.y) - z.radius - 10 * scale);
+              if (clear <= -2) break;
+            }
+            if (clear <= -2) continue;
+            for (final z in boxes) {
+              clear = math.min(
+                  clear,
+                  math.max(math.max(z.left - b.right, b.left - z.right),
+                      math.max(z.top - b.bottom, b.top - z.bottom)));
+            }
+            for (final p in links) {
+              clear = math.min(clear, dist(p.$1, p.$2) - 3);
+              if (clear <= -2) break;
+            }
+            final v = math.min(clear, 5.0) * 6 - e;
+            if (clear > (stops.length > 16 ? 1 : -2) && v > score) {
+              score = v;
+              winner = b;
+            }
+          }
+        }
+        if (winner != null) {
+          boxes.add(winner.inflate(4));
+          result.add(_Label(
+              word, (winner.left + 3, winner.center.dy + em * .28), em, q.main, _paper, end + .09));
+          break;
+        }
+      }
     }
-    heart = math.sqrt(area / math.pi) * winding * .75;
-    scale = math.min(1.0, (main ? 128 : 91) / math.max(1, reach));
-    radius = math.max(9, math.min(reach, math.max(heart * 1.27, reach * .73)) * scale);
-  }
-  final List<_Blade> rosette = [];
-  final int index;
-  final WrappedPlace place;
-  final P where;
-  P center;
-  final bool main, far;
-  final double arrive;
-  late final double radius, heart;
-  double scale = 1;
-  double get bud => 2.6 + .91 * math.sqrt(place.paid.length);
-  double get open => main
-      ? 8
-      : far
-          ? 11.5
-          : arrive + .5;
-  late final Shape runner;
-  void seat(_Order order) {
-    for (final b in rosette) {
-      final tip = b.tip;
-      scale = math.min(
-          scale,
-          math.min((tip.$1 < 0 ? center.$1 - 17 : 523 - center.$1) / math.max(.01, tip.$1.abs()),
-              (tip.$2 < 0 ? center.$2 - 89 : 619 - center.$2) / math.max(.01, tip.$2.abs())));
-    }
-    for (final b in rosette) {
-      order.blades.add(_Blade(b.day, _offset(center, b.p.$1 * scale, b.p.$2 * scale), b.angle,
-          math.max(1.4, b.length * scale), math.max(.77, b.width * scale), b.bend, b.color,
-          land: b.land, group: index));
-    }
+    return result;
   }
 }
 
-class _MapGarden extends _Order {
-  _MapGarden(_Story s) {
-    var spots = s.year.places, where = _mapVisits(spots);
-    if (spots.length > 16) {
-      final provisional = [
-        for (final (j, p) in spots.indexed)
-          _Stop(
-              j, p, where[j], p == s.reel.frequented, 0, false, 1800 * s.year.leaves / s.year.spent)
-      ];
-      _makeRoom(provisional);
-      final order = _itinerary([for (final p in provisional) p.center]);
-      spots = [for (final i in order) spots[i]];
-      where = [for (final i in order) provisional[i].center];
-    }
-    final main = spots.indexOf(s.reel.frequented);
-    final n = spots.length;
-    // The main bud needs 1.38 beats to unroll. If the runner reaches
-    // it late in the itinerary, shorten the gaps leading up to it.
-    final early = main / (n - 1) > (6.5 - 1.25) / 8.25;
-    for (final (i, place) in spots.indexed) {
-      final far = i == n - 1 && i != main && n <= 16;
-      final t = 1.25 + 8.25 * i / math.max(n - 1, 1);
-      // Keep first visits in order, reserving the eighth beat for the large crown.
-      final arrive = far
-          ? 11.0
-          : early
-              ? i <= main
-                  ? mix(1.25, 6.5, i / main)
-                  : mix(6.5, 10, (i - main) / (n - 1 - main))
-              : t >= 6.5
-                  ? t + .50
-                  : t;
-      stops.add(
-          _Stop(i, place, where[i], main == i, arrive, far, 1800 * s.year.leaves / s.year.spent));
-    }
-    _makeRoom(stops);
-    for (final (i, b) in stops.indexed) {
-      b.seat(this);
-      if (i == 0) continue;
-      final a = stops[i - 1].center, z = b.center;
-      final dir = math.atan2(z.$2 - a.$2, z.$1 - a.$1);
-      final r = math.min(102.0, _dist(a, z) * .59);
-      P handle(P p, double v) {
-        final inward = v > 1.8 ? math.pi : 0.0;
-        final q = _polar(p, dir + (n > 16 ? mix(inward, v, .36) : v), n > 16 ? r * .7 : r);
-        return (clamp(q.$1, 27, 509), clamp(q.$2, 99, 613));
-      }
+extension _Winding on _Frame {
+  void places(_Cut c, double beat) {
+    behind(c, beat);
+    growPage(c, beat, _green);
+    final scroll = s.scroll, time = 1 + (beat - 1) * scroll.speed;
+    final dim = _Page.green.dim, stroke = math.sqrt(scroll.scale);
 
-      final left = handle(
-          a,
-          b.far
-              ? -1.22
-              : i % 4 == 2
-                  ? -.8
-                  : 1.02);
-      final right = handle(
-          z,
-          math.pi +
-              (b.far
-                  ? -.09
-                  : i % 3 == 2
-                      ? 1.34
-                      : -1.08));
-      b.runner = Shape()
-        ..curves.add([a.$1, a.$2, left.$1, left.$2, right.$1, right.$2, z.$1, z.$2])
-        ..closed.add(false);
+    for (final q in scroll.stops) {
+      final start = q.index == 0 ? .74 : q.arrival;
+      if (time <= start) break;
+      final u = clamp((time - start) / (q.start - start));
+      drawPath(_trim(art.path(q.link), 0, u), dim, 2.5 * stroke);
+      shapes++;
     }
+    for (final q in scroll.stops) {
+      if (time <= q.start) break;
+      final dt = (time - q.open) * _beat;
+      final u = 1 - _pow(1 - clamp((time - q.start) / (q.open - q.start)), 1.85);
+      final ink = q.main && dt >= 0 ? _paper : dim;
+      final turn = q.main ? q.side * kick(dt, 3.8 * deg, .4, .08, .64) : 0.0;
+      canvas.save();
+      if (turn != 0) {
+        final p = q.foot;
+        canvas.translate(p.$1, p.$2);
+        canvas.rotate(turn);
+        canvas.translate(-p.$1, -p.$2);
+      }
+      drawPath(_trim(art.path(q.coil), 0, u), ink, (q.main ? 2.9 : 2.5) * stroke);
+      if (dt > .55 && probe == null) {
+        restingBlades(q, q.leaves, ink);
+      } else {
+        for (final b in q.leaves) {
+          if (b.land > time) break;
+          final v = (time - b.land) * _beat;
+          final k = s01(v / .093);
+          blade(b,
+              scale: k * (1 + kick(v, .26, .25, .083, .46)),
+              turn: b.angle + q.side * (1 - k) * .7,
+              color: ink);
+        }
+        flush();
+      }
+      canvas.restore();
+    }
+    signedHeader(_paper, s01((beat - .26) / .48) * (1 - s01((beat - 15.45) / .5)));
+    if (beat > 1) writeLabels(c, art.tags.putIfAbsent(scroll, () => scroll.tags(type)));
+    placeCount(c, time, scroll.stops);
   }
-  final stops = <_Stop>[];
-  late final first = stops.firstWhere((a) => a.main);
-  @override
-  late final P origin = blades.where((b) => b.group == first.index).last.tip;
 
-  List<_Label> tags(_Type type) {
-    final labels = _Labels(type, this);
-    final ranked = [...stops]..sort((a, b) => b.place.paid.length.compareTo(a.place.paid.length));
-    for (final b in stops.skip(1)) {
-      final a = b.runner.curves[0];
-      for (var i = 0; i < 40; i++) {
-        final k = i / 40;
-        double at(int j) =>
-            _pow(1 - k, 3) * a[j] +
-            3 * k * (1 - k) * (1 - k) * a[j + 2] +
-            3 * k * k * (1 - k) * a[j + 4] +
-            k * k * k * a[j + 6];
-        labels.dot((at(0), at(1)), 1.6);
-      }
-    }
-    for (final b in {...ranked.take(5), stops.last}) {
-      final (x, y) = b.center;
-      final name = b.place.name, face = b.main ? _Face.bold : _Face.hand;
-      final size = b.main ? 33.0 : 29.0, width = type.width(name, face, size);
-      final angle = b.main
-          ? .83
-          : b.far
-              ? math.pi
-              : y < 245
-                  ? x > 300
-                      ? -.49
-                      : -1.65
-                  : x > 320
-                      ? .69
-                      : x < 140
-                          ? 1.9
-                          : 1.48;
-      final p = _polar(b.center, angle, b.radius + (b.main ? 35 : 25));
-      final tag = _offset(p, -math.min(73.0, width * (b.far ? .93 : .5)), 8);
-      labels.place(name, tag, _paper, math.max(b.open + .23, 8.85 + ranked.indexOf(b) * .13),
-          bold: b.main, size: size, max: 155, reach: 72, required: b.main);
-    }
-    return labels.labels;
+  void placeCount(_Cut c, double beat, List<_Stop> stops) {
+    final end = c.end - .27;
+    line('You left leaves', 706, c.start + _bt(1.34), end, _paper);
+    final open = stops.where((p) => p.open <= beat);
+    final n = open.length;
+    if (n == 0) return;
+    final at = open.map((s) => s.open).reduce(math.max);
+    final digits = stops.length > 12, word = digits ? '$n' : _count(n);
+    withCount('in', word, n == 1 ? 'place.' : 'places.', 756, c.start + _bt(1.72), end, _paper,
+        changed: c.start + _bt(1 + (at - 1) / s.scroll.speed), handwritten: digits);
+    note(s.reel.copy(c.scene, amounts).note, 35, 802, c.start + _bt(9.04), end, _paper,
+        max: 472, duration: .62);
   }
 }
