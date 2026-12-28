@@ -52,7 +52,6 @@ class WrappedLibrary {
 
   // Start the disk read alongside Home's load. No network or film work here.
   Future<void> preload() async {
-    if (!season.showOnHome) return;
     final prefs = _prefs = await SharedPreferences.getInstance();
     final id = ProfileRepository.activeProfileIn(prefs);
     if (id == null ||
@@ -92,9 +91,7 @@ class WrappedLibrary {
     final id = ProfileRepository.activeProfileIn(prefs);
     if (id == null ||
         (onHome &&
-            (!season.showOnHome ||
-                year != season.year ||
-                season.history(id).dismissedIn(prefs)))) {
+            (year != season.year || season.history(id).dismissedIn(prefs)))) {
       return null;
     }
     final slot = covers.slot(id, year);
@@ -114,8 +111,8 @@ class WrappedLibrary {
 
   int? get currentVersion => version == null ? 1 : version!();
 
-  // A running preview gains a day even when no payment has arrived.
-  int _day(int year) => season.preview && year == season.today.year
+  // A running year gains a day even when no payment has arrived.
+  int _day(int year) => year == season.today.year
       ? season.today.month * 100 + season.today.day
       : 0;
 

@@ -260,7 +260,7 @@ void main() {
     await batch.commit(noResult: true);
   }
 
-  testWidgets('Home shows the seasonal entry on the first loaded frame',
+  testWidgets('Home shows the card on the first loaded frame, on any date',
       (tester) async {
     phone(tester);
     final now = DateTime.now();
@@ -276,57 +276,55 @@ void main() {
     await tester.runAsync(() => seed(year: season.year));
     await warming;
     expect(provider.hasCompleteTotals, isTrue);
-    expect(provider.wrappedHome?.eligible, season.showOnHome ? true : null);
+    expect(provider.wrappedHome?.eligible, isTrue);
     await tester.pumpWidget(ChangeNotifierProvider<TransactionProvider>.value(
         value: provider, child: host(const RedesignHomePage(), zoom: .9)));
     final label = find.text('Your ${season.year} is ready');
-    expect(label, season.showOnHome ? findsOneWidget : findsNothing);
-    if (season.showOnHome) {
-      final first = tester.getRect(find.byType(WrappedDoor));
-      expect(first.height, greaterThan(0));
-      final slot = WrappedCovers.shared.slot(1, season.year);
-      Future<void> expectArtwork() async {
-        // A pending zero-delay thumbnail slice need not schedule a frame.
-        for (var frame = 0; slot.value == null && frame < 40; frame++) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        expect(slot.value, isNotNull);
-        await tester.pumpAndSettle();
-        expect(tester.getRect(find.byType(WrappedDoor)), first);
+    expect(label, findsOneWidget);
+    final first = tester.getRect(find.byType(WrappedDoor));
+    expect(first.height, greaterThan(0));
+    final slot = WrappedCovers.shared.slot(1, season.year);
+    Future<void> expectArtwork() async {
+      // A pending zero-delay thumbnail slice need not schedule a frame.
+      for (var frame = 0; slot.value == null && frame < 40; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
       }
-
-      await expectArtwork();
-      // A 10-digit Unix timestamp can also parse as a six-digit ISO year.
-      final original = provider.wrappedHome!.stamp;
-      await tester.runAsync(() async {
-        final seconds =
-            DateTime(season.year, 1, 60, 12).millisecondsSinceEpoch ~/ 1000;
-        await db.update('transactions', {'time': '$seconds'},
-            where: 'reference = ?', whereArgs: ['p59']);
-        await provider.loadData();
-      });
-      expect(provider.wrappedHome!.stamp, original,
-          reason: 'Moving a payment within the same day keeps the same cover');
-      await tester.pump();
-      expect(label, findsOneWidget);
-      await tester.runAsync(() async {
-        await db.delete('transactions');
-        await provider.loadData();
-      });
-      await tester.pump();
-      expect(provider.wrappedHome?.available, isFalse);
-      expect(label, findsNothing);
-      await tester.pump(const Duration(seconds: 3));
+      expect(slot.value, isNotNull);
       await tester.pumpAndSettle();
-      expect(slot.value, isNull);
-      await tester.runAsync(() async {
-        await seed(year: season.year);
-        await provider.loadData();
-      });
-      await tester.pump();
-      expect(label, findsOneWidget);
-      await expectArtwork();
+      expect(tester.getRect(find.byType(WrappedDoor)), first);
     }
+
+    await expectArtwork();
+    // A 10-digit Unix timestamp can also parse as a six-digit ISO year.
+    final original = provider.wrappedHome!.stamp;
+    await tester.runAsync(() async {
+      final seconds =
+          DateTime(season.year, 1, 60, 12).millisecondsSinceEpoch ~/ 1000;
+      await db.update('transactions', {'time': '$seconds'},
+          where: 'reference = ?', whereArgs: ['p59']);
+      await provider.loadData();
+    });
+    expect(provider.wrappedHome!.stamp, original,
+        reason: 'Moving a payment within the same day keeps the same cover');
+    await tester.pump();
+    expect(label, findsOneWidget);
+    await tester.runAsync(() async {
+      await db.delete('transactions');
+      await provider.loadData();
+    });
+    await tester.pump();
+    expect(provider.wrappedHome?.available, isFalse);
+    expect(label, findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(slot.value, isNull);
+    await tester.runAsync(() async {
+      await seed(year: season.year);
+      await provider.loadData();
+    });
+    await tester.pump();
+    expect(label, findsOneWidget);
+    await expectArtwork();
     await tester.pumpWidget(const SizedBox());
     await WrappedCovers.shared.clear(1);
   }, timeout: const Timeout(Duration(seconds: 20)));

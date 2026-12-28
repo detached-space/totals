@@ -14,21 +14,30 @@ void main() {
   WrappedSeason season(int month, [int day = 1]) =>
       WrappedSeason(today: DateTime(2027, month, day));
 
-  test('the first film opens at local midnight on January 1', () {
-    final before = WrappedSeason(today: DateTime(2026, 12, 31, 23, 59, 59));
-    expect(before.showOnHome, isFalse);
-    expect(before.canOpen(2026), isFalse);
-    expect(season(1).year, 2026);
-    expect(season(1).showOnHome, isTrue);
-    expect(season(1).canOpen(2026), isTrue);
+  test('the film comes with the update, whatever the date', () {
+    for (final today in [
+      DateTime(2026, 12, 28),
+      DateTime(2026, 12, 31, 23, 59, 59),
+      DateTime(2027),
+      DateTime(2027, 7, 14),
+      DateTime(2027, 12, 31, 23, 59, 59),
+      // A phone with a wrong clock.
+      DateTime(2020, 5),
+    ]) {
+      final season = WrappedSeason(today: today);
+      expect(season.year, 2026, reason: '$today');
+      expect(season.canOpen(2026), isTrue);
+      expect(season.canOpen(2025), isFalse);
+      expect(season.canOpen(2027), isFalse);
+    }
   });
 
-  test('Home closes after February, You keeps the year', () {
-    expect(season(2, 28).showOnHome, isTrue);
-    expect(WrappedSeason(today: DateTime(2028, 2, 29)).showOnHome, isTrue);
-    expect(season(3).showOnHome, isFalse);
-    expect(season(12).canOpen(2026), isTrue);
-    expect(season(12).canOpen(2027), isFalse);
+  test('without a yearly update the next film opens when its year is over', () {
+    final next = WrappedSeason(today: DateTime(2028));
+    expect(next.year, 2027);
+    expect(next.canOpen(2027), isTrue);
+    expect(next.canOpen(2026), isTrue);
+    expect(next.canOpen(2028), isFalse);
   });
 
   test('preview keeps the store edition on both tabs until March', () {
@@ -36,13 +45,11 @@ void main() {
       final preview = WrappedSeason(today: today, preview: true);
       expect(preview.year, today.year - 1);
       expect(preview.history(4).year, preview.year);
-      expect(preview.showOnHome, isTrue);
       expect(preview.canOpen(today.year - 1), isTrue);
       expect(preview.canOpen(today.year), isFalse);
     }
     final march = WrappedSeason(today: DateTime(2027, 3), preview: true);
     expect(march.year, 2027);
-    expect(march.showOnHome, isTrue);
     expect(march.canOpen(2027), isTrue);
     expect(march.canOpen(2026), isTrue);
   });
@@ -50,7 +57,6 @@ void main() {
   test('preview opens this year without releasing a future year', () {
     final preview = WrappedSeason(today: DateTime(2026, 10), preview: true);
     expect(preview.year, 2026);
-    expect(preview.showOnHome, isTrue);
     expect(preview.canOpen(2026), isTrue);
     expect(preview.canOpen(2027), isFalse);
   });
@@ -91,9 +97,9 @@ void main() {
     expect(count, 2);
   });
 
-  test('no requests outside the season, even when the row stays', () async {
-    final client = MockClient((_) async => fail('Out of season'));
-    expect((await WrappedSwitch.load(season(5), client: client)).on, isTrue);
+  test('the off switch works in every month', () async {
+    final client = MockClient((_) async => http.Response('{"on":false}', 200));
+    expect((await WrappedSwitch.load(season(5), client: client)).on, isFalse);
   });
 
   test('a long configuration response stops at the first oversized chunk',

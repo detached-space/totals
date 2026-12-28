@@ -35,7 +35,6 @@ class WrappedHome extends WrappedCalendar {
   static WrappedHome? start(DateTime today, int? profile) {
     if (profile == null) return null;
     final season = WrappedSeason(today: today, preview: wrappedPreview());
-    if (!season.showOnHome) return null;
     return WrappedHome(profile: profile, year: season.year, today: today);
   }
 

@@ -100,8 +100,8 @@ class _WrappedEntryState extends State<WrappedEntry>
         WrappedEntry._library(provider, widget.now);
     final season = library.season;
     return Column(children: [
-      for (var year = season.year; year >= 2026; year--)
-        if (!widget.home || (season.showOnHome && year == season.year))
+      for (var year = season.year; year >= WrappedSeason.first; year--)
+        if (!widget.home || year == season.year)
           WrappedDoor(
               key: ValueKey(year),
               library: library,

@@ -1,19 +1,28 @@
+import 'dart:math' as math;
+
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Calendar rules for the two doors into Wrapped, in local time.
+/// Which year the two doors into Wrapped show, in local time.
 class WrappedSeason {
   WrappedSeason({required DateTime today, this.preview = false})
       : today = today.toLocal();
 
+  /// The first film there is.
+  static const first = 2026;
+
+  /// The film this version of the app brings along: it is there from the
+  /// update on, whatever the date. Raise it with the next yearly update;
+  /// without one, a year still opens as soon as it is over.
+  static const edition = 2026;
+
   final DateTime today;
   final bool preview;
 
-  /// The first edition of the new film is 2026.
-  int get year => preview && today.month > 2 ? today.year : today.year - 1;
+  int get year => preview && today.month > 2
+      ? today.year
+      : math.max(edition, today.year - 1);
 
-  bool canOpen(int filmYear) => filmYear >= 2026 && filmYear <= year;
-
-  bool get showOnHome => canOpen(year) && (preview || today.month <= 2);
+  bool canOpen(int filmYear) => filmYear >= first && filmYear <= year;
 
   WrappedHistory history(int profileId) =>
       WrappedHistory(profileId: profileId, year: year);

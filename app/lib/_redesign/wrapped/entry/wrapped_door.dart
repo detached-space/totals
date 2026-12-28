@@ -147,8 +147,7 @@ class _WrappedDoorState extends State<WrappedDoor>
     final door = widget;
     final library = door.library;
     final season = library.season;
-    if (!season.canOpen(door.year) ||
-        (door.home && (!season.showOnHome || door.year != season.year))) {
+    if (!season.canOpen(door.year) || (door.home && door.year != season.year)) {
       return;
     }
     bool current() => _active && edition == _edition;

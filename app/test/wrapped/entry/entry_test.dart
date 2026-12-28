@@ -481,7 +481,7 @@ void main() {
     expect(find.text('Your 2026'), findsOneWidget);
   });
 
-  testWidgets('out of season, too little data and corrected years',
+  testWidgets('too little data and corrected years, in any month',
       (tester) async {
     await preferences();
     final source = TestSource();
@@ -492,7 +492,7 @@ void main() {
     final may = source.library(month: 5);
     await tester.pumpWidget(host(doors(may)));
     await tester.pumpAndSettle();
-    expect(find.text('Your 2026 is ready'), findsNothing);
+    expect(find.text('Your 2026 is ready'), findsOneWidget);
     await tester.tap(find.text('Your 2026'));
     await tester.pumpAndSettle();
     source.year = null;

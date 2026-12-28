@@ -62,8 +62,7 @@ class _Tabs {
           Future<WrappedSwitch> Function(WrappedSeason)? settings}) =>
       WrappedLibrary(
         source: source,
-        season: WrappedSeason(
-            today: today ?? DateTime(2027), preview: today != null),
+        season: WrappedSeason(today: today ?? DateTime(2027)),
         profile: () async => profile,
         settings: settings,
         covers: covers,
@@ -428,11 +427,14 @@ void main() {
     }
   });
 
-  testWidgets('Home and You roll over at local midnight in January and March',
-      (tester) async {
+  testWidgets('Home and You roll over at local midnight', (tester) async {
     final preview = wrappedPreview();
-    for (final month in [1, 3]) {
-      var now = DateTime(2027, month).subtract(const Duration(seconds: 1));
+    for (final (midnight, before, after) in [
+      (DateTime(2027), 2, 2),
+      (DateTime(2027, 3), 2, preview ? 3 : 2),
+      (DateTime(2028), preview ? 3 : 2, 3),
+    ]) {
+      var now = midnight.subtract(const Duration(seconds: 1));
       await tester.pumpWidget(host(ChangeNotifierProvider<TransactionProvider>(
           create: (_) => _Idle(),
           child: Column(children: [
@@ -440,16 +442,16 @@ void main() {
               WrappedEntry(home: home, now: () => now),
           ]))));
       final doors = find.byType(WrappedDoor);
-      expect(doors, findsNWidgets(month == 1 && !preview ? 0 : 2));
+      expect(doors, findsNWidgets(before));
       now = now.add(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
-      expect(doors, findsNWidgets(month == 1 ? 2 : (preview ? 3 : 1)));
+      expect(doors, findsNWidgets(after));
       expect(tester.widget<WrappedDoor>(doors.last).home, isFalse);
     }
   });
 
   testWidgets(
-      'a preview gains a new day, then becomes the finished year in January',
+      'a running year gains a new day, then becomes the finished one in January',
       (tester) async {
     for (final date in [
       DateTime(2026, 12, 30),

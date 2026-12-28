@@ -62,7 +62,7 @@ class WrappedSwitch {
     final prefs = await SharedPreferences.getInstance();
     final cached = WrappedSwitch.cached(prefs);
     final date = season.today.toIso8601String().split('T').first;
-    if (!season.showOnHome || prefs.getString(_checked) == date) return cached;
+    if (prefs.getString(_checked) == date) return cached;
 
     // A missing file or an offline day must not trigger a retry at every open.
     await prefs.setString(_checked, date);
