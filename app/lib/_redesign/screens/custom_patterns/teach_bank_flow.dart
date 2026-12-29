@@ -24,6 +24,7 @@ Future<int?> openTeachBank(
   bool addAccountNow = false,
   bool fromAddAccount = false,
 }) async {
+  if (!CustomPatternConstants.enabled) return null;
   var bank = source.bank;
   if (bank == null) {
     final catalog = await CustomPatternService.instance.catalogBanks();

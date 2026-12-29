@@ -16,6 +16,7 @@ import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/sms_inbox.dart';
 import 'package:totals/sms_handler/telephony.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/account_identity.dart';
 import 'package:totals/utils/account_balance_refresh.dart';
 import 'package:totals/utils/account_balance_resolver.dart';
@@ -322,6 +323,15 @@ class AccountOwnershipService {
     }
     final transactions = await _transactionRepository.getTransactions();
     final updates = <TransactionOwnershipUpdate>[];
+    final protected = {
+      for (final payment in transactions)
+        if (payment.hasManualOwnerAssignment ||
+            payment.selectedCategoryIds.isNotEmpty ||
+            payment.hasCategorySplit ||
+            (payment.note?.trim().isNotEmpty ?? false) ||
+            isManuallyAddedTransaction(payment))
+          payment.reference,
+    };
     final obsoleteReferences = <String>{};
     var learnedSubscriptions = 0;
     var unresolvedTransactions = 0;
@@ -417,9 +427,28 @@ class AccountOwnershipService {
           .toList(growable: false);
       final bankTransactions = <Transaction>[];
       for (final transaction in allBankTransactions) {
+        if (isManuallyAddedTransaction(transaction)) continue;
+        final message = _sourceMessage(
+          transaction,
+          messagesById: messagesById,
+          messagesByFingerprint: messagesByFingerprint,
+          messagesByReference: messagesByReference,
+        );
+        // A reference from a different message must never overrule the source.
+        if (protected.contains(transaction.reference) ||
+            ((transaction.sourceFingerprint?.trim().isNotEmpty ?? false) &&
+                message == null)) {
+          bankTransactions.add(transaction);
+          continue;
+        }
         final transactionType = (transaction.type ?? '').trim().toUpperCase();
+        final byReference =
+            transaction.sourceFingerprint?.trim().isEmpty ?? true;
         if (bank.id == 6 &&
             transactionType == 'CREDIT' &&
+            (byReference ||
+                SmsMessageClassifier.isTelebirrAirtimeReceipt(
+                    message?.body ?? '')) &&
             obsoleteTelebirrCreditReferences.contains(
               SmsTransactionSource.canonicalReference(
                 bankId: bank.id,
@@ -431,6 +460,7 @@ class AccountOwnershipService {
         }
         if (bank.id == 6 &&
             transactionType == 'DEBIT' &&
+            byReference &&
             obsoleteTelebirrDebitReferences.contains(
               SmsTransactionSource.canonicalReference(
                 bankId: bank.id,
@@ -442,12 +472,6 @@ class AccountOwnershipService {
             ..add(CashConstants.buildAtmReference(transaction.reference));
           continue;
         }
-        final message = _sourceMessage(
-          transaction,
-          messagesById: messagesById,
-          messagesByFingerprint: messagesByFingerprint,
-          messagesByReference: messagesByReference,
-        );
         final messageBody = message?.body;
         if (bank.id == 6 &&
             messageBody != null &&
@@ -627,6 +651,7 @@ class AccountOwnershipService {
       }
     }
 
+    obsoleteReferences.removeAll(protected);
     if (obsoleteReferences.isNotEmpty) {
       await _transactionRepository.deleteTransactionsByReferences(
         obsoleteReferences,
@@ -673,16 +698,23 @@ class AccountOwnershipService {
     required Map<String, List<SmsMessage>> messagesByFingerprint,
     required Map<String, List<SmsMessage>> messagesByReference,
   }) {
+    final messageId = transaction.sourceMessageId?.trim();
     final fingerprint = transaction.sourceFingerprint?.trim();
     if (fingerprint != null && fingerprint.isNotEmpty) {
       final matches = messagesByFingerprint[fingerprint];
       if (matches?.length == 1) return matches!.single;
+      if (messageId == null || messageId.isEmpty) return null;
+      return matches?.where((m) => m.id?.toString() == messageId).firstOrNull;
     }
 
-    final messageId = transaction.sourceMessageId?.trim();
     if (messageId != null && messageId.isNotEmpty) {
       final message = messagesById[messageId];
-      if (message != null) return message;
+      // This index contains only messages from the transaction's bank.
+      if (message != null &&
+          SmsTransactionSource.containsAmount(
+              message.body, transaction.amount)) {
+        return message;
+      }
     }
 
     // Very old exports may have neither the modern source fingerprint nor a

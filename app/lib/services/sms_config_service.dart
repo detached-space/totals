@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:totals/database/database_helper.dart';
+import 'package:totals/constants/custom_patterns.dart';
+import 'package:sqflite/sqflite.dart' show Batch;
+import 'package:totals/models/bank.dart';
+import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/models/sms_pattern.dart';
 import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 
@@ -48,10 +52,12 @@ class SmsConfigService {
   /// Built-in patterns followed by the ones users taught the app, so a
   /// built-in pattern still wins when both read a message.
   Future<List<SmsPattern>> getPatterns({bool allowRemoteFetch = true}) async {
-    final custom = await _loadCustomPatterns();
     final builtIn = await _getBuiltInPatterns(
       allowRemoteFetch: allowRemoteFetch,
     );
+    final custom = await CustomPatternConstants.load()
+        ? await _loadCustomPatterns()
+        : const <SmsPattern>[];
     return [...builtIn, ...custom];
   }
 
@@ -106,13 +112,12 @@ class SmsConfigService {
       final hasInternet = await _hasInternetConnection();
       if (hasInternet) {
         try {
-          final remotePatterns = await _fetchRemotePatterns();
+          final (_, remotePatterns) = await downloadConfig();
           if (remotePatterns.isNotEmpty) {
             final patterns = _applyBundledPatternOverrides(
               remotePatterns,
               await _loadAssetPatterns(),
             );
-            await savePatterns(patterns);
             return patterns;
           }
         } catch (e) {
@@ -232,13 +237,36 @@ class SmsConfigService {
     }
   }
 
+  /// A partial download must never replace either working list.
+  Future<(List<Bank>, List<SmsPattern>)> downloadConfig() async {
+    final (response, patterns) = await (
+      http
+          .get(
+              Uri.parse('https://sms-parsing-visualizer.vercel.app/banks.json'))
+          .timeout(const Duration(seconds: 10)),
+      _fetchRemotePatterns(),
+    ).wait;
+    if (response.statusCode != 200 || patterns.isEmpty) {
+      throw const FormatException('Incomplete SMS configuration');
+    }
+    final banks = await BankConfigService().applyRemoteBanks(
+      response.body,
+      patterns: patterns,
+    );
+    if (banks.isEmpty) throw const FormatException('Empty banks list');
+    return (banks, patterns);
+  }
+
   Future<void> savePatterns(List<SmsPattern> patterns) async {
     final db = await DatabaseHelper.instance.database;
 
-    // Clear existing patterns and insert new ones
-    await db.delete('sms_patterns');
-
     final batch = db.batch();
+    replacePatterns(batch, patterns);
+    await batch.commit(noResult: true);
+  }
+
+  static void replacePatterns(Batch batch, List<SmsPattern> patterns) {
+    batch.delete('sms_patterns');
     for (var pattern in patterns) {
       batch.insert('sms_patterns', {
         'bankId': pattern.bankId,
@@ -252,8 +280,6 @@ class SmsConfigService {
             pattern.hasAccount == null ? null : (pattern.hasAccount! ? 1 : 0),
       });
     }
-    await batch.commit(noResult: true);
-    print("debug: Saved ${patterns.length} patterns to database");
   }
 
   // Method to force fetch remote config (background sync)
@@ -278,13 +304,7 @@ class SmsConfigService {
     }
 
     try {
-      final patterns = await _fetchRemotePatterns();
-      if (patterns.isNotEmpty) {
-        await savePatterns(patterns);
-        print("debug: Successfully synced remote config");
-      } else {
-        print("debug: Remote sync returned empty patterns");
-      }
+      await downloadConfig();
     } catch (e) {
       print("debug: Error syncing remote config: $e");
       if (showError) {
@@ -301,14 +321,7 @@ class SmsConfigService {
       throw Exception('No internet connection. Connect and try again.');
     }
 
-    final patterns = await _fetchRemotePatterns();
-    if (patterns.isEmpty) {
-      print(
-          "debug: Manual SMS pattern refresh failed - remote returned 0 patterns");
-      throw Exception('Could not download SMS patterns right now.');
-    }
-
-    await savePatterns(patterns);
+    final (_, patterns) = await downloadConfig();
     print(
         "debug: Manual SMS pattern refresh completed with ${patterns.length} patterns");
     return patterns.length;
@@ -334,18 +347,8 @@ class SmsConfigService {
 
     // Fetch and save patterns
     try {
-      final patterns = await _fetchRemotePatterns();
-      if (patterns.isNotEmpty) {
-        await savePatterns(patterns);
-        return false; // Success
-      } else {
-        // Fallback to asset patterns
-        final assetPatterns = await _loadAssetPatterns();
-        if (assetPatterns.isNotEmpty) {
-          await savePatterns(assetPatterns);
-        }
-        return false;
-      }
+      await downloadConfig();
+      return false;
     } catch (e) {
       print("debug: Error initializing patterns: $e");
       // Fallback to asset patterns

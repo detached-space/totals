@@ -5,6 +5,7 @@ import 'package:totals/models/transaction_source_sms.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/repositories/transaction_source_sms_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/utils/bank_sender_matcher.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
 
 export 'package:totals/models/transaction_source_sms.dart';
@@ -54,11 +55,15 @@ class TransactionSmsSourceService {
       final rows = await _query(
         SmsFilter.where(SmsColumn.ID).equals(messageId.toString()),
       );
-      final exact = _findMatch(
-        transaction,
-        rows,
-        allowMessageIdOnly: true,
-      );
+      final exact = _findMatch(transaction, rows);
+      if (exact != null && !_hasText(transaction.sourceFingerprint)) {
+        final banks =
+            await _bankConfigService.getBanks(allowRemoteFetch: false);
+        if (findBestBankForSenderAddress(exact.address, banks)?.id !=
+            transaction.bankId) {
+          return null;
+        }
+      }
       if (exact != null) return _storeMatch(transaction, exact);
     }
 
@@ -148,37 +153,32 @@ class TransactionSmsSourceService {
         }
 
         final byMessageId = <String, SmsMessage>{};
-        final byFingerprint = <String, SmsMessage>{};
+        final byFingerprint = <String, List<SmsMessage>>{};
         for (final message in messages.values) {
           final body = message.body;
           if (body == null || body.trim().isEmpty) continue;
           final messageId = message.id?.toString();
-          if (messageId != null) byMessageId[messageId] = message;
+          if (messageId != null &&
+              senderAddressMatchesBank(bank, message.address,
+                  allBanks: banks)) {
+            byMessageId[messageId] = message;
+          }
           final fingerprint = _fingerprintForMessage(entry.key, message);
           if (_hasText(fingerprint)) {
-            byFingerprint.putIfAbsent(fingerprint!, () => message);
+            byFingerprint.putIfAbsent(fingerprint!, () => []).add(message);
           }
         }
 
         for (final transaction in entry.value) {
-          SmsMessage? match;
-          final expectedFingerprint = transaction.sourceFingerprint?.trim();
-          final messageId = transaction.sourceMessageId?.trim();
-          if (_hasText(messageId)) {
-            final byId = byMessageId[messageId!];
-            if (byId != null &&
-                (!_hasText(expectedFingerprint) ||
-                    _fingerprintForMessage(entry.key, byId) ==
-                        expectedFingerprint)) {
-              match = byId;
-            }
-          }
-          if (match == null && _hasText(expectedFingerprint)) {
-            match = byFingerprint[expectedFingerprint!];
-          }
-          if (match != null) {
-            captured.add(_toSourceSms(transaction, match));
-          }
+          final fingerprint = transaction.sourceFingerprint?.trim();
+          final byId = byMessageId[transaction.sourceMessageId?.trim()];
+          final match = _findMatch(
+            transaction,
+            _hasText(fingerprint)
+                ? byFingerprint[fingerprint] ?? const <SmsMessage>[]
+                : <SmsMessage>[if (byId != null) byId],
+          );
+          if (match != null) captured.add(_toSourceSms(transaction, match));
         }
       }
 
@@ -208,32 +208,45 @@ class TransactionSmsSourceService {
     }
   }
 
+  /// The one of [messages] that [transaction] came from: the one with its
+  /// words, or the nearest in time when the bank sent those more than once.
+  ///
+  /// A payment from before Totals remembered the words only has the number
+  /// the phone gave its message. Another phone gives that number to any
+  /// message, so there the amount has to be in it too.
   SmsMessage? _findMatch(
     Transaction transaction,
-    Iterable<SmsMessage> messages, {
-    bool allowMessageIdOnly = false,
-  }) {
-    final expectedFingerprint = transaction.sourceFingerprint?.trim();
+    Iterable<SmsMessage> messages,
+  ) {
+    final fingerprint = transaction.sourceFingerprint?.trim();
+    final messageId = transaction.sourceMessageId?.trim();
+    final at =
+        DateTime.tryParse(transaction.time ?? '')?.millisecondsSinceEpoch;
+    SmsMessage? nearest;
+    var shortest = 0;
     for (final message in messages) {
-      final body = message.body?.trim();
-      if (body == null || body.isEmpty) continue;
-      final fingerprint = SmsTransactionSource.fromParts(
-        bankId: transaction.bankId!,
-        messageId: message.id,
-        senderAddress: message.address,
-        body: message.body,
-        dateMillis: message.date,
-      ).sourceFingerprint;
-      if (_hasText(expectedFingerprint)) {
-        if (fingerprint == expectedFingerprint) return message;
+      final body = message.body;
+      if (body == null || body.trim().isEmpty) continue;
+      final hasSameId = _hasText(messageId) && '${message.id}' == messageId;
+      if (!_hasText(fingerprint)) {
+        if (hasSameId &&
+            SmsTransactionSource.containsAmount(body, transaction.amount)) {
+          return message;
+        }
         continue;
       }
-      if (allowMessageIdOnly &&
-          message.id?.toString() == transaction.sourceMessageId?.trim()) {
-        return message;
+      if (_fingerprintForMessage(transaction.bankId!, message) != fingerprint) {
+        continue;
+      }
+      if (hasSameId) return message;
+      final date = message.date;
+      final away = at == null || date == null ? 0 : (date - at).abs();
+      if (nearest == null || away < shortest) {
+        nearest = message;
+        shortest = away;
       }
     }
-    return null;
+    return nearest;
   }
 
   Future<TransactionSourceSms> _storeMatch(

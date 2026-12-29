@@ -4,13 +4,16 @@
 /// aren't offered for teaching again, and failing to read them isn't
 /// reported.
 class IgnoredSmsKind {
-  const IgnoredSmsKind({
+  IgnoredSmsKind({
     this.id,
     required this.scope,
     required this.sender,
-    required this.exampleBody,
+    required String exampleBody,
     required this.createdAt,
-  });
+  }) : exampleBody = exampleBody.trim().replaceAll(_digit, '0');
+
+  static final RegExp _digit = RegExp(r'\d');
+  static final RegExp _number = RegExp(r'\d(?:[\d.,:/*-]*\d)?');
 
   final int? id;
 
@@ -21,8 +24,14 @@ class IgnoredSmsKind {
   /// sender is taught as part of a bank.
   final String sender;
 
+  /// A message of this kind, with a 0 for every digit: its words tell which
+  /// kind it is. No amount, account number or code stays of a message that is
+  /// no payment.
   final String exampleBody;
   final DateTime createdAt;
+
+  /// The example for a list: "Your loan payment of ETB … is due".
+  String get label => exampleBody.replaceAll(_number, '…');
 
   IgnoredSmsKind withId(int id) => IgnoredSmsKind(
         id: id,

@@ -95,10 +95,11 @@ void main() {
     expect(section, findsOneWidget, reason: 'On screen: ${_onScreen(tester)}');
     expect(find.text('Cooperative Bank of Oromia'), findsOneWidget);
     expect(
-      // The message as it came, with its numbers.
-      find.textContaining('your loan payment of ETB 1,250.40 is due'),
+      // Its words, without the numbers.
+      find.textContaining('your loan payment of ETB … is due'),
       findsOneWidget,
     );
+    expect(find.textContaining('1,250.40'), findsNothing);
 
     // Ask me again takes it off the list, and out of Totals' memory.
     await tester.tap(find.text('Ask me again'));

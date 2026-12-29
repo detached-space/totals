@@ -1,3 +1,4 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -1246,7 +1247,12 @@ class _HomeToolsFabMenuState extends State<_HomeToolsFabMenu> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildActions(context),
+      );
+
+  Widget _buildActions(BuildContext context) {
     const menuWidth = 280.0;
     const fabSize = 56.0;
     const itemHeight = 48.0;
@@ -1292,13 +1298,14 @@ class _HomeToolsFabMenuState extends State<_HomeToolsFabMenu> {
         label: context.l10nText('Failed Parsings'),
         onTap: widget.onFailedParsingsTap,
       ),
-      _HomeToolsFabAction(
-        item: ToolsFabItem.teachBank,
-        icon: AppIcons.school_rounded,
-        color: actionColor,
-        label: context.l10nText('Teach a bank'),
-        onTap: widget.onTeachBankTap,
-      ),
+      if (CustomPatternConstants.enabled)
+        _HomeToolsFabAction(
+          item: ToolsFabItem.teachBank,
+          icon: AppIcons.school_rounded,
+          color: actionColor,
+          label: context.l10nText('Teach a bank'),
+          onTap: widget.onTeachBankTap,
+        ),
       _HomeToolsFabAction(
         item: ToolsFabItem.dataSync,
         icon: AppIcons.cloud_download,

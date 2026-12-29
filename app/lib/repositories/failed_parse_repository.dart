@@ -1,4 +1,5 @@
 import 'package:totals/database/database_helper.dart';
+import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/models/failed_parse.dart';
 
 class FailedParseRepository {
@@ -7,7 +8,10 @@ class FailedParseRepository {
     final List<Map<String, dynamic>> maps =
         await db.query('failed_parses', orderBy: 'timestamp DESC');
 
-    return maps.map((map) {
+    return maps
+        .where((row) =>
+            !SmsMessageClassifier.isVerification(row['body'] as String))
+        .map((map) {
       return FailedParse.fromJson({
         'id': map['id'],
         'address': map['address'],
@@ -19,6 +23,7 @@ class FailedParseRepository {
   }
 
   Future<void> add(FailedParse item) async {
+    if (SmsMessageClassifier.isVerification(item.body)) return;
     final db = await DatabaseHelper.instance.database;
     await db.insert(
       'failed_parses',
@@ -29,6 +34,12 @@ class FailedParseRepository {
         'timestamp': item.timestamp,
       },
     );
+  }
+
+  Future<void> forgetMessage(String address, String body) async {
+    final db = await DatabaseHelper.instance.database;
+    await db.delete('failed_parses',
+        where: 'address = ? AND body = ?', whereArgs: [address, body]);
   }
 
   Future<void> clear() async {

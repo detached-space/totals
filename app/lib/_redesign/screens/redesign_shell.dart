@@ -255,7 +255,6 @@ class RedesignShellState extends State<RedesignShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(SmsConfigService().syncRemoteConfig());
-      unawaited(_bankConfigService.syncRemoteConfig());
       unawaited(SyncService.instance.requestDrain(reason: 'resume'));
       // Not over the first-run tutorial: its prompts come once it's closed.
       if (_isAuthenticated &&

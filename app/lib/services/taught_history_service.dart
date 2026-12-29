@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/account.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/repositories/account_repository.dart';
@@ -58,7 +59,9 @@ class TaughtHistoryService {
     required Iterable<CustomSmsPattern> saved,
     Iterable<CustomSmsPattern> replaced = const <CustomSmsPattern>[],
   }) {
-    if (saved.isEmpty) return Future.value(const PaymentsImportResult());
+    if (!CustomPatternConstants.enabled || saved.isEmpty) {
+      return Future.value(const PaymentsImportResult());
+    }
     return _tracked(bankId, () async {
       await OlderAnswers.keep(replaced);
       await UnfinishedImports.addTaught(bankId, saved: saved);
@@ -68,6 +71,7 @@ class TaughtHistoryService {
   /// Does what earlier imports couldn't finish, for one bank or for all.
   /// Quick when there's nothing left, and never throws.
   Future<void> finishUnfinished({int? bankId}) async {
+    if (!await CustomPatternConstants.load()) return;
     final Set<int> banks;
     try {
       banks = {
@@ -86,6 +90,9 @@ class TaughtHistoryService {
   /// [finishUnfinished] as a part of an import of [bankId], which has the
   /// bank's turn already. What can't be done now stays on the list.
   Future<PaymentsImportResult> finishInTurn(int bankId, int? profileId) async {
+    if (!await CustomPatternConstants.load()) {
+      return const PaymentsImportResult();
+    }
     try {
       return await _pass(bankId, profileId);
     } catch (error) {
@@ -135,6 +142,7 @@ class TaughtHistoryService {
     int? profileId, {
     int triesLeft = 5,
   }) async {
+    if (!CustomPatternConstants.enabled) return const PaymentsImportResult();
     // An earlier turn may have done this save's work along with its own.
     final jobs = [
       for (final job

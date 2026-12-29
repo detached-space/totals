@@ -1,6 +1,11 @@
 import 'dart:convert';
+import 'package:totals/constants/custom_patterns.dart';
+import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/services/sms_service.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:totals/models/sms_pattern.dart';
+import 'package:totals/services/sms_config_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:totals/database/database_helper.dart';
@@ -18,7 +23,6 @@ class BankConfigService {
     _apolloBankId: 'assets/images/apollo.png',
     _cbeBirrBankId: 'assets/images/cbe_birr.png',
   };
-  static Future<void>? _remoteConfigSyncInFlight;
   List<Bank>? _assetBanksCache;
 
   List<Bank> _filterCashBanks(List<Bank> banks) {
@@ -215,10 +219,18 @@ class BankConfigService {
     final banks = await _getOfficialBanks(allowRemoteFetch: allowRemoteFetch);
     List<Bank> merged;
     try {
-      merged = mergeCustomBanks(
-        banks,
-        await CustomSmsPatternRepository().getBanks(),
-      );
+      final custom = await CustomSmsPatternRepository().getBanks();
+      if (await CustomPatternConstants.load()) {
+        merged = mergeCustomBanks(banks, await _withObservedSenders(custom));
+      } else {
+        // Keep account labels and existing balances available while paused.
+        merged = [
+          ...banks,
+          for (final bank in custom)
+            if (!banks.any((b) => b.id == bank.id))
+              Bank.fromJson({...bank.toJson(), 'codes': <String>[]})
+        ];
+      }
     } catch (e) {
       print("debug: Error loading custom banks: ${e.runtimeType}");
       merged = banks;
@@ -245,6 +257,35 @@ class BankConfigService {
           codes: const [],
           image: '',
         );
+  }
+
+  /// Taught banks with every name they have sent a payment from. Otherwise a
+  /// bank that Totals gets to know later, under exactly that name, would take
+  /// their messages away.
+  Future<List<Bank>> _withObservedSenders(List<Bank> custom) async {
+    if (!custom.any((b) => CustomPatternConstants.isCustomBankId(b.id))) {
+      return custom;
+    }
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.rawQuery('''
+      SELECT DISTINCT t.bankId, s.senderAddress FROM transactions t
+      JOIN transaction_source_sms s ON t.reference = s.transactionReference
+      WHERE t.bankId >= ? AND s.senderAddress IS NOT NULL
+    ''', [CustomPatternConstants.firstCustomBankId]);
+    return [
+      for (final bank in custom)
+        Bank.fromJson({
+          ...bank.toJson(),
+          'codes': {
+            ...bank.codes,
+            for (final row in rows)
+              if (row['bankId'] == bank.id &&
+                  senderAddressMatchesBank(
+                      bank, row['senderAddress'] as String))
+                row['senderAddress'] as String,
+          }.toList()
+        }),
+    ];
   }
 
   static List<Bank> mergeCustomBanks(List<Bank> official, List<Bank> custom) {
@@ -325,9 +366,8 @@ class BankConfigService {
       final hasInternet = await _hasInternetConnection();
       if (hasInternet) {
         try {
-          final banks = await _fetchRemoteBanks();
+          final (banks, _) = await SmsConfigService().downloadConfig();
           if (banks.isNotEmpty) {
-            await saveBanks(banks);
             return banks;
           }
         } catch (e) {
@@ -369,7 +409,8 @@ class BankConfigService {
     }
   }
 
-  List<Bank> _parseBanksFromJson(String body) {
+  List<Bank> _parseBanksFromJson(String body,
+      {void Function(bool)? onTeaching}) {
     String normalizedBody = body.trim();
     if (normalizedBody.startsWith('export') ||
         normalizedBody.startsWith('const') ||
@@ -389,6 +430,7 @@ class BankConfigService {
           .toList();
     }
     if (jsonData is Map && jsonData.containsKey('banks')) {
+      onTeaching?.call('${jsonData['teachEnabled']}' != 'false');
       final banksList = jsonData['banks'] as List;
       return banksList
           .map((item) => Bank.fromJson(item as Map<String, dynamic>))
@@ -397,37 +439,33 @@ class BankConfigService {
     return [];
   }
 
-  Future<List<Bank>> _fetchRemoteBanks() async {
-    const String url = "https://sms-parsing-visualizer.vercel.app/banks.json";
-
-    try {
-      final response = await http.get(Uri.parse(url)).timeout(
-            const Duration(seconds: 10),
-          );
-
-      if (response.statusCode == 200) {
-        final banks = _normalizeKnownBankAliases(
-          _filterCashBanks(_parseBanksFromJson(response.body)),
-        );
-        print("debug: Fetched ${banks.length} banks from remote");
-        return banks;
-      } else {
-        print("debug: Remote fetch failed with status ${response.statusCode}");
-        return [];
-      }
-    } catch (e) {
-      print("debug: Exception fetching remote banks: $e");
-      return [];
+  /// Saves the lists from the server, both or neither, and the switch for
+  /// teaching that can stand next to the banks: when it's missing, it's on. An
+  /// empty or a broken list changes nothing.
+  ///
+  /// A single rule that doesn't work is no reason to turn all the others down:
+  /// the parser skips it.
+  Future<List<Bank>> applyRemoteBanks(String body,
+      {List<SmsPattern>? patterns}) async {
+    var enabled = true;
+    final banks = _normalizeKnownBankAliases(
+      _filterCashBanks(
+          _parseBanksFromJson(body, onTeaching: (value) => enabled = value)),
+    );
+    if (banks.isEmpty) return banks;
+    if (patterns != null && patterns.isEmpty) {
+      throw const FormatException('Empty SMS rules');
     }
+    await saveBanks(banks, patterns: patterns);
+    await CustomPatternConstants.remember(enabled);
+    return banks;
   }
 
-  Future<void> saveBanks(List<Bank> banks) async {
+  Future<void> saveBanks(List<Bank> banks, {List<SmsPattern>? patterns}) async {
     final db = await DatabaseHelper.instance.database;
 
-    // Clear existing banks and insert new ones
-    await db.delete('banks');
-
-    final batch = db.batch();
+    // One SQLite batch commits the delete and all replacements together.
+    final batch = db.batch()..delete('banks');
     for (var bank in banks) {
       batch.insert(
           'banks',
@@ -446,45 +484,10 @@ class BankConfigService {
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
+    if (patterns != null) SmsConfigService.replacePatterns(batch, patterns);
     await batch.commit(noResult: true);
+    SmsService.invalidateBankCache();
     print("debug: Saved ${banks.length} banks to database");
-  }
-
-  // Method to force fetch remote config (background sync)
-  Future<void> syncRemoteConfig({bool showError = false}) {
-    final inFlight = _remoteConfigSyncInFlight;
-    if (inFlight != null) return inFlight;
-
-    final sync = _syncRemoteConfig(showError: showError);
-    _remoteConfigSyncInFlight = sync;
-    return sync.whenComplete(() {
-      if (identical(_remoteConfigSyncInFlight, sync)) {
-        _remoteConfigSyncInFlight = null;
-      }
-    });
-  }
-
-  Future<void> _syncRemoteConfig({bool showError = false}) async {
-    final hasInternet = await _hasInternetConnection();
-    if (!hasInternet) {
-      print("debug: No internet connection, skipping remote sync");
-      return;
-    }
-
-    try {
-      final banks = await _fetchRemoteBanks();
-      if (banks.isNotEmpty) {
-        await saveBanks(banks);
-        print("debug: Successfully synced remote banks config");
-      } else {
-        print("debug: Remote sync returned empty banks");
-      }
-    } catch (e) {
-      print("debug: Error syncing remote banks config: $e");
-      if (showError) {
-        rethrow;
-      }
-    }
   }
 
   // Initialize banks on app launch
@@ -511,9 +514,8 @@ class BankConfigService {
 
     // Fetch and save banks
     try {
-      final banks = await _fetchRemoteBanks();
+      final (banks, _) = await SmsConfigService().downloadConfig();
       if (banks.isNotEmpty) {
-        await saveBanks(banks);
         return false; // Success
       } else {
         final assetBanks = await _loadAssetBanks();

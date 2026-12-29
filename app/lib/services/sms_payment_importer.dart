@@ -1,3 +1,4 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:flutter/foundation.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/account.dart';
@@ -185,11 +186,14 @@ class SmsPaymentImporter {
       ],
       allBanks: allBanks,
       starts: starts,
-      notPayments: IgnoredSmsKinds(await IgnoredSmsKindRepository().getAll()),
+      notPayments: CustomPatternConstants.enabled
+          ? IgnoredSmsKinds(await IgnoredSmsKindRepository().getAll())
+          : IgnoredSmsKinds.none,
       taught: {
-        for (final pattern
-            in await CustomSmsPatternRepository().getPatterns(bankId: bankId))
-          (pattern.type, pattern.regex): pattern,
+        if (CustomPatternConstants.enabled)
+          for (final pattern
+              in await CustomSmsPatternRepository().getPatterns(bankId: bankId))
+            (pattern.type, pattern.regex): pattern,
       },
     );
   }
@@ -306,6 +310,10 @@ class SmsPaymentImporter {
   /// Whether the user stopped something since this began: answers were deleted,
   /// or messages put away. What they are about mustn't come in any more.
   Future<bool> isOutdated() async {
+    if (!CustomPatternConstants.enabled) {
+      return patterns.any(
+          (p) => p.description.startsWith(CustomSmsPattern.descriptionPrefix));
+    }
     final now = {
       for (final pattern
           in await CustomSmsPatternRepository().getPatterns(bankId: bank.id))
@@ -507,13 +515,6 @@ class SmsPaymentImporter {
       onlyToJoin: ofSaved,
       savedPayments: known.all,
     );
-    bool keepsOut(LeftOutSms reason, SmsPayment payment) {
-      final owner = _ownerWhenSure(payment);
-      final typedIn = typed[reason.typedReference];
-      return reason.typedReference == null
-          ? reason.accountNumber == owner || !newAccounts.contains(owner)
-          : typedIn != null && _canBeSame(typedIn, payment);
-    }
 
     final outdated = <LeftOutSms>{};
     final staysOut = <SmsPayment, LeftOutSms>{};
@@ -534,8 +535,10 @@ class SmsPaymentImporter {
               when reason.typedReference != null || !_wasAboutOther(message))
             reason,
       };
-      final reason =
-          reasons.where((reason) => keepsOut(reason, payment)).firstOrNull;
+      final reason = reasons
+          .where((reason) => _keepsOut(
+              reason, payment, typed[reason.typedReference], newAccounts))
+          .firstOrNull;
       if (reason != null) {
         staysOut[payment] = reason;
       } else {
@@ -637,6 +640,36 @@ class SmsPaymentImporter {
         ),
     ]);
     return (added: added, completed: completed, corrected: corrected);
+  }
+
+  bool _keepsOut(LeftOutSms reason, SmsPayment payment, Transaction? typedIn,
+      Set<String> newAccounts) {
+    final owner = _ownerWhenSure(payment);
+    return reason.typedReference == null
+        ? reason.accountNumber == owner || !newAccounts.contains(owner)
+        : typedIn != null && _canBeSame(typedIn, payment);
+  }
+
+  /// For the daily catch-up, which reads the last messages once more: whether
+  /// the user deleted the payment of this one, or had typed it in. By the same
+  /// rules as an import, only that no account is new here.
+  static Future<bool> leftOutOnReplay(Bank bank, SmsPayment payment) async {
+    final profile = await ProfileRepository().getActiveProfileId();
+    final index = await SavedSmsPayments._exclusions(bank.id, profile);
+    final known = SavedSmsPayments._(const [], _SmsIndex<Transaction>(), index);
+    final reason = known.leftOut(payment);
+    if (reason == null) return false;
+    final ref = reason.typedReference;
+    if (ref == null) return !_wasAboutOther(payment);
+    final typed = await TransactionRepository().getTransactionByReference(ref);
+    if (typed == null ||
+        !isManuallyAddedTransaction(typed) ||
+        typed.bankId != bank.id ||
+        (profile != null && typed.profileId != profile)) {
+      return false;
+    }
+    final importer = await forBank(bank.id, profileId: profile);
+    return importer?._keepsOut(reason, payment, typed, const {}) ?? false;
   }
 
   /// Whether older answers made another payment of [message]: another amount,
@@ -1017,9 +1050,15 @@ class SavedSmsPayments {
       await _addTexts(saved, bank, fromSms, payments);
     }
 
+    final leftOut = await _exclusions(bank.id, profileId);
+    return SavedSmsPayments._(all, saved, leftOut);
+  }
+
+  static Future<_SmsIndex<LeftOutSms>> _exclusions(
+      int bankId, int? profileId) async {
     final leftOut = _SmsIndex<LeftOutSms>();
     for (final message in await LeftOutSmsRepository()
-        .getForBank(bank.id, profileId: profileId)) {
+        .getForBank(bankId, profileId: profileId)) {
       leftOut.add(
         message,
         fingerprint: message.fingerprint,
@@ -1028,7 +1067,7 @@ class SavedSmsPayments {
         at: message.receivedAt,
       );
     }
-    return SavedSmsPayments._(all, saved, leftOut);
+    return leftOut;
   }
 
   /// To the fingerprint, a long SMS that lost a space on arrival and its copy
@@ -1140,7 +1179,15 @@ class _SmsIndex<T> {
       ];
     }
     final sameNumber = _byMessageId[_text(transaction.sourceMessageId)];
-    if (sameNumber != null) return sameNumber;
+    if (sameNumber != null) {
+      return [
+        for (final value in sameNumber)
+          if (value is! Transaction ||
+              SmsTransactionSource.containsAmount(
+                  payment.sms.body, value.amount))
+            value,
+      ];
+    }
     if (_byText.isEmpty) return <T>[];
 
     final at = payment.sms.date;

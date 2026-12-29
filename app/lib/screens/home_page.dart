@@ -310,7 +310,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(SmsConfigService().syncRemoteConfig());
-      unawaited(BankConfigService().syncRemoteConfig());
       Provider.of<TransactionProvider>(context, listen: false).loadData();
       if (_isAuthenticated && !_hasInitializedSmsPermissions) {
         unawaited(_initSmsPermissions());
@@ -866,10 +865,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onRefresh: () async {
                   // Sync regex patterns from remote
                   final configService = SmsConfigService();
-                  final bankConfigService = BankConfigService();
                   try {
                     await configService.syncRemoteConfig();
-                    await bankConfigService.syncRemoteConfig();
                   } catch (e) {
                     print("debug: Error syncing patterns: $e");
                   }

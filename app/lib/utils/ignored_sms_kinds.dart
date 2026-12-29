@@ -4,6 +4,7 @@ import 'package:totals/models/bank.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/models/ignored_sms_kind.dart';
 import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/utils/sms_message_grouper.dart';
 import 'package:totals/utils/sms_template_builder.dart';
 
@@ -87,12 +88,14 @@ class IgnoredSmsKinds {
   }
 
   /// Whether the user put messages like this one away, though the answers
-  /// [taught] read it, see [keptOutAs].
+  /// [taught] read it, see [keptOutAs]. No answers make a payment of a code
+  /// either, however loosely they are worded.
   bool keepsOut({
     required CustomSmsPattern? taught,
     required String address,
     required String body,
   }) =>
+      taught != null && SmsMessageClassifier.isVerification(body) ||
       keptOutAs(taught: taught, address: address, body: body) != null;
 
   /// The kind that a message the answers [taught] read is one of all the same,

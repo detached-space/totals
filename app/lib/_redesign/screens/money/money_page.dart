@@ -15280,7 +15280,12 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildBankCards(context),
+      );
+
+  Widget _buildBankCards(BuildContext context) {
     final cards = <Widget>[
       ...widget.bankSummaries.map((bank) {
         final isCash = bank.bankId == CashConstants.bankId;
@@ -15308,10 +15313,11 @@ class _BankGridState extends State<_BankGrid> with WidgetsBindingObserver {
                   detected.accountHolderSuggestions.join(' / '),
             ),
           )),
-      ..._teachableBanks.map((teachable) => _TeachBankCard(
-            teachable: teachable,
-            onTap: () => _teach(teachable),
-          )),
+      if (CustomPatternConstants.enabled)
+        ..._teachableBanks.map((teachable) => _TeachBankCard(
+              teachable: teachable,
+              onTap: () => _teach(teachable),
+            )),
       _AddAccountCard(onTap: () => widget.onAddAccount()),
     ];
 
@@ -17567,6 +17573,7 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
   /// Totals already reads, one it was opened for or one just taught from it:
   /// "Bank not supported?" under a supported bank reads as if it weren't.
   bool get _offersTeaching {
+    if (!CustomPatternConstants.enabled) return false;
     final bankId = _taughtBankId ?? _openedForBankId;
     return bankId == null || !_supportedBankIds.contains(bankId);
   }
@@ -17752,7 +17759,12 @@ class _AddAccountSheetState extends State<_AddAccountSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildAccountForm(context),
+      );
+
+  Widget _buildAccountForm(BuildContext context) {
     if (_isLoadingBanks) {
       return AccountSheet(
         title: context.l10nText('Add Account'),

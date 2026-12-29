@@ -782,7 +782,7 @@ class _TeachKindsPageState extends State<TeachKindsPage> {
         const SizedBox(height: 8),
         for (final (kind, count) in kinds)
           TeachTile(
-            words: _wordsOf(_countText(count), kind.exampleBody, isGrey: true),
+            words: _wordsOf(_countText(count), kind.label, isGrey: true),
             action: TeachPill(
               label: context.l10nText('Ask me again'),
               filled: false,

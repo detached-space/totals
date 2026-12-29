@@ -133,10 +133,10 @@ void main() {
       {for (final other in question.siblings) other.body},
       {_type[0].body, _type[2].body},
     );
-    // Answers that read a code would be wrong too.
+    // A verification code must never reach the teaching questions.
     expect(
       {for (final other in question.unreadElsewhere) other.body},
-      {credit.body, code.body},
+      {credit.body},
     );
 
     // The SMS is gone from the phone: the question can still be asked.

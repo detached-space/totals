@@ -1,3 +1,4 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
@@ -326,9 +327,11 @@ List<Transaction> possiblePartners(
         atHand.contains(payment.sourceFingerprint)) {
       return false;
     }
+    final nearby = times[key(payment)];
+    if (nearby == null) return false;
     final time = DateTime.tryParse(payment.time ?? '');
     return time != null &&
-        (times[key(payment)] ?? const <DateTime>[]).any(
+        nearby.any(
           (other) => other.difference(time).abs() < pairedSmsWindow,
         );
   }).toList(growable: false);
@@ -500,19 +503,11 @@ Transaction paymentOfItsOwn(
 /// that tells: three people can get the same amount in one second. An old
 /// payment may not know it, and then the money has to do.
 bool _isSamePayment(Transaction left, Transaction right) {
-  final sameSms = _agree(
-        _text(left.sourceMessageId),
-        _text(right.sourceMessageId),
-        (String a, String b) => a == b,
-      ) ==
-      true;
-  if (!sameSms &&
-      _agree(
-            _text(left.sourceFingerprint),
-            _text(right.sourceFingerprint),
-            (String a, String b) => a == b,
-          ) ==
-          false) {
+  final leftFingerprint = _text(left.sourceFingerprint);
+  final rightFingerprint = _text(right.sourceFingerprint);
+  if (leftFingerprint != null &&
+      rightFingerprint != null &&
+      leftFingerprint != rightFingerprint) {
     return false;
   }
   return _sameMoney(left, right) &&
@@ -733,7 +728,7 @@ class _PairedSmsPlanner {
       }
     }
 
-    _pairUp(messages);
+    if (CustomPatternConstants.enabled) _pairUp(messages);
     for (final message in messages) {
       final partner = message.partner;
       if (message.saved != null || message.isDone) continue;
@@ -752,7 +747,8 @@ class _PairedSmsPlanner {
       final entry = _byNumber[reading.payment.reference];
       if (entry == null) {
         if (mayComeIn.contains(reading)) _addNew(reading);
-      } else if (_evidenceFor(entry, reading) != null) {
+      } else if (CustomPatternConstants.enabled &&
+          _evidenceFor(entry, reading) != null) {
         _join(entry, reading);
       } else {
         entry.messages.add(reading);
@@ -761,7 +757,7 @@ class _PairedSmsPlanner {
 
     // Last the messages that were joined before. They never become payments,
     // but theirs can have come back without what they said.
-    joinedBefore.forEach(_joinAgain);
+    if (CustomPatternConstants.enabled) joinedBefore.forEach(_joinAgain);
 
     return PairedSmsPlan(
       toSave: <Transaction>[

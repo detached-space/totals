@@ -5,6 +5,10 @@ import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/reimbursement_allocation.dart';
 import 'package:totals/models/transaction.dart';
+import 'package:totals/models/bank.dart';
+import 'package:totals/models/transaction_source_sms.dart';
+import 'package:totals/utils/account_balance_resolver.dart';
+import 'package:totals/utils/paired_sms.dart';
 import 'package:totals/repositories/left_out_sms_repository.dart';
 import 'package:totals/repositories/profile_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
@@ -66,6 +70,103 @@ class TransactionRepository {
         : await db.query('transactions', orderBy: 'time DESC, id DESC');
 
     return maps.map<Transaction>(_transactionFromMap).toList();
+  }
+
+  /// The saved payments that a new message can have to do with: the one from
+  /// this very SMS, the one with its transaction number, whenever they were,
+  /// and those of the same money at about the same time, since it can be the
+  /// second SMS about one of them. For an ATM withdrawal, [atm], also what is
+  /// in the cash wallet.
+  ///
+  /// This runs for every SMS, so not over the whole history. At Dashen (4) the
+  /// same amount with the same balance is a copy, however old it is.
+  Future<List<Transaction>> smsCandidates(SmsReading reading,
+      {required bool atm}) async {
+    final db = await DatabaseHelper.instance.database;
+    final profile = await _getActiveProfileId();
+    final p = reading.payment;
+    final time = reading.time?.toLocal();
+    final rows = await db.query('transactions',
+        where: '''
+        ${profile == null ? '' : 'profileId = ? AND '}(
+          reference = ? OR (sourceType = 'sms' AND sourceFingerprint = ?)
+          OR (sourceType = 'sms' AND bankId = ? AND sourceMessageId = ?)
+          OR (bankId = ? AND amount BETWEEN ? AND ? AND upper(trim(type)) = ?
+              AND (bankId = 4 OR time IS NULL OR ? IS NULL OR time BETWEEN ? AND ?))
+          ${atm ? 'OR bankId = ?' : ''}
+          OR reference IN (SELECT transactionReference FROM joined_sms
+            WHERE bankId = ? AND (fingerprint = ? OR textKey = ? OR number = ?))
+          OR (sourceType = 'sms' AND sourceFingerprint IN (SELECT paymentFingerprint FROM joined_sms
+            WHERE bankId = ? AND (fingerprint = ? OR textKey = ? OR number = ?)))
+        )''',
+        whereArgs: [
+          if (profile != null) profile,
+          p.reference, p.sourceFingerprint, p.bankId, p.sourceMessageId,
+          p.bankId, p.amount - 0.01, p.amount + 0.01,
+          p.type?.trim().toUpperCase(),
+          // Two days for copies with lost spaces plus a day for UTC offsets.
+          time?.toIso8601String(),
+          time?.subtract(const Duration(days: 3)).toIso8601String(),
+          time?.add(const Duration(days: 3)).toIso8601String(),
+          if (atm) CashConstants.bankId,
+          for (var i = 0; i < 2; i++) ...[
+            p.bankId,
+            p.sourceFingerprint,
+            reading.textKey,
+            p.reference
+          ],
+        ],
+        orderBy: 'time DESC, id DESC');
+    final candidates = rows.map(_transactionFromMap).toList();
+    // Without a number the reference is made from the time, and two messages
+    // can come in the same moment. Then the next free one is taken, so the
+    // payments that hold those in between belong here too.
+    if (!reading.hasNumber &&
+        candidates.any((t) => t.reference == p.reference)) {
+      final byReference = {for (final t in candidates) t.reference: t};
+      while (true) {
+        final next =
+            paymentOfItsOwn(reading, (ref) => byReference[ref]).reference;
+        if (byReference.containsKey(next)) break;
+        final hit = await db.query('transactions',
+            where: profile == null
+                ? 'reference = ?'
+                : 'reference = ? AND profileId = ?',
+            whereArgs: [next, if (profile != null) profile],
+            limit: 1);
+        if (hit.isEmpty) break;
+        final taken = _transactionFromMap(hit.single);
+        byReference[next] = taken;
+        candidates.add(taken);
+      }
+    }
+    return candidates;
+  }
+
+  /// [payment], and those that can be its other half when the user moved money
+  /// between two accounts of their own: the same amount within a day, and the
+  /// cash that came out of the ATM.
+  Future<List<Transaction>> notificationCandidates(Transaction payment) async {
+    final db = await DatabaseHelper.instance.database;
+    final profile = payment.profileId ?? await _getActiveProfileId();
+    final time = DateTime.tryParse(payment.time ?? '')?.toLocal();
+    final amount = payment.amount.abs();
+    final rows = await db.query('transactions',
+        where: '''
+        ${profile == null ? '' : 'profileId = ? AND '}
+        reference != ? AND (reference = ? OR
+          (abs(amount) BETWEEN ? AND ? AND time BETWEEN ? AND ?))''',
+        whereArgs: [
+          if (profile != null) profile,
+          payment.reference,
+          CashConstants.buildAtmReference(payment.reference),
+          amount - 0.02,
+          amount + 0.02,
+          time?.subtract(const Duration(days: 1)).toIso8601String(),
+          time?.add(const Duration(days: 1)).toIso8601String(),
+        ],
+        orderBy: 'time DESC, id DESC');
+    return [payment, ...rows.map(_transactionFromMap)];
   }
 
   Future<Transaction?> getTransactionByReference(String reference) async {
@@ -130,9 +231,20 @@ class TransactionRepository {
     });
   }
 
-  Future<void> saveTransaction(
+  /// Saves [transaction]. A payment read from an SMS comes with that message,
+  /// [sourceSms]: the two and the new balance of its account go in together, or
+  /// none of them does.
+  ///
+  /// Null when such a payment is here already. The app and its background
+  /// service can read one SMS at the same moment, and what was saved first
+  /// stays, with all that hangs on it.
+  Future<Transaction?> saveTransaction(
     Transaction transaction, {
     bool skipAutoCategorization = false,
+    TransactionSourceSms? sourceSms,
+    Account? balanceAccount,
+    Bank? bank,
+    List<Account> accounts = const [],
   }) async {
     final db = await DatabaseHelper.instance.database;
     final activeProfileId = await _getActiveProfileId();
@@ -207,11 +319,83 @@ class TransactionRepository {
     // Add profileId to dataToSave
     dataToSave['profileId'] = profileId;
 
-    await db.insert(
-      'transactions',
-      dataToSave,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    if (sourceSms == null) {
+      await db.insert('transactions', dataToSave,
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    } else {
+      double? balance;
+      final isNew = await db.transaction((txn) async {
+        final there = await txn.query('transactions',
+            columns: const ['profileId'],
+            where: 'reference = ?',
+            whereArgs: [transactionToSave.reference],
+            limit: 1);
+        if (there.isNotEmpty && there.single['profileId'] == profileId) {
+          return false;
+        }
+        // One in the user's other profile moves to this one, as it always did.
+        await txn.insert('transactions', dataToSave,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('transaction_source_sms', sourceSms.toDb(),
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        if (balanceAccount == null ||
+            bank == null ||
+            transactionToSave.currentBalance == null) {
+          return true;
+        }
+        // An SMS can be read long after it was sent, and an old one must not
+        // bring its old balance back.
+        final time = DateTime.tryParse(transactionToSave.time ?? '')?.toLocal();
+        final newer = await txn.query('transactions',
+            where:
+                'bankId = ? AND currentBalance IS NOT NULL AND reference != ? '
+                "AND (? IS NULL OR (time > ? AND time NOT LIKE '%Z') "
+                "OR (time > ? AND time LIKE '%Z')) "
+                "${profileId == null ? '' : 'AND profileId = ?'}",
+            whereArgs: [
+              bank.id,
+              transactionToSave.reference,
+              time?.toIso8601String(),
+              time?.toIso8601String(),
+              time?.toUtc().toIso8601String(),
+              if (profileId != null) profileId
+            ],
+            orderBy: 'time DESC, id DESC');
+        balance = newestOwnBalance(
+            account: balanceAccount,
+            bank: bank,
+            accounts: accounts,
+            transactions: [
+              transactionToSave,
+              ...newer.map(_transactionFromMap)
+            ]);
+        if (balance == null) return true;
+        await txn.update('accounts', {'balance': balance},
+            where: 'accountNumber = ? AND bank = ? AND profileId IS ?',
+            whereArgs: [
+              balanceAccount.accountNumber,
+              bank.id,
+              balanceAccount.profileId
+            ]);
+        return true;
+      });
+      if (!isNew) return null;
+      if (balanceAccount != null && balance != null) {
+        await SyncEnqueuer.instance.onEntityWritten(
+          entity: SyncEntity.accounts,
+          entityRef: '${balanceAccount.accountNumber}|${balanceAccount.bank}',
+          op: SyncOp.upsert,
+          row: {
+            'accountNumber': balanceAccount.accountNumber,
+            'bank': balanceAccount.bank,
+            'profileId': balanceAccount.profileId,
+            'includeInTotals': balanceAccount.includeInTotals ? 1 : 0,
+            'isDormant': balanceAccount.isDormant ? 1 : 0,
+            'isDefault': balanceAccount.isDefault ? 1 : 0
+          },
+        );
+      }
+    }
 
     await SyncEnqueuer.instance.onEntityWritten(
       entity: SyncEntity.transactions,
@@ -220,6 +404,7 @@ class TransactionRepository {
       row: Map<String, dynamic>.from(dataToSave)
         ..remove('sourceSubscriptionId'),
     );
+    return transactionToSave.copyWith(profileId: profileId);
   }
 
   Future<void> saveAllTransactions(

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ProfileDoubleTapAction {
@@ -72,6 +73,7 @@ class AdvancedSettingsService {
   Future<void> reload() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
+    await CustomPatternConstants.load();
     final raw = prefs.getString(_profileDoubleTapActionKey);
     profileDoubleTapAction.value = _fromStorage(raw);
     spendingMapEnabled.value = prefs.getBool(_spendingMapEnabledKey) ?? false;
@@ -174,6 +176,8 @@ class AdvancedSettingsService {
   }
 
   List<ToolsFabItem> get availableToolsFabItems => ToolsFabItem.values
+      .where((item) =>
+          item != ToolsFabItem.teachBank || CustomPatternConstants.enabled)
       .where(
         (item) => item != ToolsFabItem.spendingMap || spendingMapEnabled.value,
       )

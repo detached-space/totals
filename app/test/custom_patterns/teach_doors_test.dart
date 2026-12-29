@@ -4,6 +4,7 @@ import 'package:totals/_redesign/screens/custom_patterns/teach_bank_flow.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_kinds_page.dart';
 import 'package:totals/_redesign/screens/custom_patterns/which_bank_sheet.dart';
 import 'package:totals/_redesign/screens/money/money_page.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/payments_import_tracker.dart';
 import 'package:totals/utils/sms_template_builder.dart';
@@ -43,6 +44,26 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() => preparePhone('totals_teach_doors_test'));
+
+  screenTest(
+      'the server can pause and restore teaching on an open account form',
+      (tester) async {
+    await tester.runAsync(() => freshPhone());
+    await openPage(
+      tester,
+      _button((context) => showRedesignAddAccountSheet(context)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Go'));
+    final link = find.text('Bank not supported? Teach Totals to read its SMS');
+    await settle(tester, shown: link);
+    await tester.runAsync(() => CustomPatternConstants.remember(false));
+    await tester.pump();
+    expect(link, findsNothing);
+    await tester.runAsync(() => CustomPatternConstants.remember(true));
+    await tester.pump();
+    expect(link, findsOneWidget);
+  });
 
   screenTest(
       'from the Add Account form through the questions, and back to it with '

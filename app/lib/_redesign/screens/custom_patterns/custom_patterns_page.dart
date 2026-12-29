@@ -295,7 +295,7 @@ class _CustomPatternsPageState extends State<CustomPatternsPage> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  smsOnOneLine(kind.exampleBody),
+                  smsOnOneLine(kind.label),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

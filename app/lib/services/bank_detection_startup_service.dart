@@ -27,11 +27,11 @@ class BankDetectionStartupService {
       _hasRunThisLaunch = true;
       _isRunning = true;
 
+      await SmsConfigService().syncRemoteConfig();
+
       // Old payments that were still coming in when the app was closed. There
       // are seldom any, and then this takes no time.
       await TaughtHistoryService.instance.finishUnfinished();
-
-      await SmsConfigService().syncRemoteConfig();
 
       // Ensure bank configuration exists before trying to match sender IDs.
       await BankConfigService().initializeBanks();

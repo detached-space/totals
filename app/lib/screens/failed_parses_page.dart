@@ -1,3 +1,4 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -621,7 +622,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
                 color: AppColors.textTertiary(context),
               ),
             ),
-            if (_notPaymentTypes > 0) ...[
+            if (CustomPatternConstants.enabled && _notPaymentTypes > 0) ...[
               const SizedBox(height: 20),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -633,7 +634,8 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
       );
     }
 
-    final showNotPayments = _notPaymentTypes > 0;
+    final showNotPayments =
+        CustomPatternConstants.enabled && _notPaymentTypes > 0;
     return RefreshIndicator(
       onRefresh: _load,
       color: AppColors.accent(context),
@@ -878,6 +880,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   /// Teaches a pattern from [item], then retries the failed messages from the
   /// same sender with it.
   Future<void> _teach(FailedParse item) async {
+    if (!CustomPatternConstants.enabled) return;
     if (_isTeaching) return;
     _isTeaching = true;
     final int? bankId;
@@ -937,7 +940,12 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   // ── Scaffold ──────────────────────────────────────────────────────────────
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildUnread(context),
+      );
+
+  Widget _buildUnread(BuildContext context) {
     final theme = Theme.of(context);
     final selectedGroup = _selectedGroup;
     final visibleItems = _visibleItems;
@@ -1484,12 +1492,13 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  _QuickAction(
-                    label: context.l10nText('Teach Totals'),
-                    icon: AppIcons.school_rounded,
-                    color: AppColors.accent(context),
-                    onTap: widget.onTeach,
-                  ),
+                  if (CustomPatternConstants.enabled)
+                    _QuickAction(
+                      label: context.l10nText('Teach Totals'),
+                      icon: AppIcons.school_rounded,
+                      color: AppColors.accent(context),
+                      onTap: widget.onTeach,
+                    ),
                   _QuickAction(
                     label: context.l10nText('Share to Telegram'),
                     icon: Icons.share_outlined,

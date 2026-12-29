@@ -1,3 +1,4 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -93,6 +94,7 @@ class _FixPaymentRowState extends State<FixPaymentRow> {
   bool get _isOpen => mounted && (ModalRoute.of(context)?.isActive ?? true);
 
   Future<void> _load() async {
+    if (!CustomPatternConstants.enabled) return;
     final bankId = widget.transaction.bankId;
     if (bankId == null) return;
     try {
@@ -256,8 +258,15 @@ class _FixPaymentRowState extends State<FixPaymentRow> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (!_canFix) return const SizedBox.shrink();
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildFix(context),
+      );
+
+  Widget _buildFix(BuildContext context) {
+    if (!CustomPatternConstants.enabled || !_canFix) {
+      return const SizedBox.shrink();
+    }
     final style = Theme.of(context).textTheme.bodyMedium;
     final note = _note;
     return InkWell(

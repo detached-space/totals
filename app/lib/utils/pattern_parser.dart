@@ -88,8 +88,13 @@ class PatternParser {
             }
           }
 
-          if (match.groupNames.contains('reference')) {
-            extracted['reference'] = match.namedGroup('reference');
+          final captured = match.groupNames.contains('reference')
+              ? match.namedGroup('reference')?.trim()
+              : null;
+          final wordOnly = captured != null && !_digit.hasMatch(captured);
+          if (captured != null) {
+            extracted['reference'] =
+                wordOnly ? _followingReference(match, captured) : captured;
           }
           if (match.groupNames.contains('type')) {
             final rawType = match.namedGroup('type');
@@ -181,14 +186,16 @@ class PatternParser {
               transactionLink,
             );
             if ((extracted['reference']?.toString().trim().isEmpty ?? true) &&
-                linkedReference != null) {
+                linkedReference != null &&
+                _digit.hasMatch(linkedReference)) {
               extracted['reference'] = linkedReference;
             }
           }
 
           extracted[hasNumberDetail] =
               extracted['reference']?.toString().trim().isNotEmpty ?? false;
-          if (pattern.refRequired == false && extracted["reference"] == null) {
+          if ((pattern.refRequired == false || wordOnly) &&
+              extracted["reference"] == null) {
             final fallbackDate = messageDate ?? DateTime.now();
             extracted["reference"] =
                 "${pattern.bankId}_${fallbackDate.toIso8601String()}";
@@ -211,6 +218,25 @@ class PatternParser {
             continue;
           }
 
+          // CBE sometimes reports the gross debit, including the named fees.
+          // Expense totals add those fees back to the principal.
+          if (pattern.bankId == 1 &&
+              !_isTaught(pattern) &&
+              pattern.type == 'DEBIT' &&
+              _inclusive.hasMatch(match[0]!)) {
+            _assignOptionalAmount(
+                extraFees, 'levy', match, const ['disasterRecovery']);
+            int cents(Object? value) => (((value as num?) ?? 0) * 100).round();
+            final charge =
+                cents(extracted['serviceCharge']) + cents(extraFees['levy']);
+            final fees = charge + cents(extracted['vat']);
+            final gross = cents(extracted['amount']);
+            if (fees > 0 && fees <= gross) {
+              extracted['amount'] = (gross - fees) / 100;
+              extracted['serviceCharge'] = charge / 100;
+            }
+          }
+
           return extracted;
         }
       } catch (e) {
@@ -220,6 +246,25 @@ class PatternParser {
     }
 
     return null; // No match found
+  }
+
+  static final _inclusive = RegExp(
+    r'\bincluding\s+\.?(?:service\s+charge|s\.charge)\b',
+    caseSensitive: false,
+  );
+  static final _digit = RegExp(r'\d');
+
+  // Some downloaded patterns stop at "number is". Only the next token
+  // can repair that capture, never a balance or date later in the SMS.
+  static String? _followingReference(RegExpMatch match, String word) {
+    if (word.isEmpty) return null;
+    final next = RegExp(
+      r'(?:number|reference|ref|id|no\.?)\s*[:#-]?\s*\b' +
+          RegExp.escape(word) +
+          r'\b[\s:#-]+([a-z0-9@.\-]*[a-z0-9])(?=\s|[.,;!?)]|$)',
+      caseSensitive: false,
+    ).firstMatch(match.input.substring(match.start))?.group(1);
+    return next != null && _digit.hasMatch(next) ? next : null;
   }
 
   static bool _isTaught(SmsPattern pattern) =>

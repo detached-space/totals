@@ -119,9 +119,8 @@ void main() {
     expect(page.example.body, _out(9).body);
     expect(page.siblings, hasLength(4));
     expect(page.leftOver, isFalse);
-    // The other types, the codes too: a round that reads one of those is
-    // wrong.
-    expect(page.unreadElsewhere, hasLength(3));
+    // Only the two other payments. Verification codes stay out.
+    expect(page.unreadElsewhere, hasLength(2));
 
     await leaveQuestions(tester);
     await settle(tester, gone: question);
@@ -144,7 +143,7 @@ void main() {
     expect(find.text('ALREADY READ'), findsNothing);
     expect(
       find.text('Other messages, like codes and adverts'),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.textContaining('login code'), findsNothing);
 
@@ -551,7 +550,8 @@ void main() {
       tester,
       shown: find.text("You said these aren't payments."),
     );
-    expect(find.textContaining('debited with ETB 103.50'), findsOneWidget);
+    expect(find.textContaining('debited with ETB …'), findsOneWidget);
+    expect(find.textContaining('103.50'), findsNothing);
     expect(find.byType(ElevatedButton), findsNothing);
     await tester.tap(find.text('Ask me again'));
     await settle(tester, shown: bigButton('Start'));
@@ -620,7 +620,7 @@ void main() {
       // All of them, in the open.
       expect(find.textContaining('ወጪ ተደርጓል'), findsOneWidget);
       expect(find.textContaining('ገቢ ሆኗል'), findsOneWidget);
-      expect(find.textContaining('login code'), findsOneWidget);
+      expect(find.textContaining('login code'), findsNothing);
 
       await tester.tap(find.textContaining('ወጪ ተደርጓል'));
       await settle(tester, shown: question);

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:another_telephony/telephony.dart';
 import 'package:flutter/foundation.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/models/sms_pattern.dart';
 import 'package:totals/services/sms_config_service.dart';
@@ -35,7 +36,8 @@ import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/utils/bank_sender_matcher.dart';
-import 'package:totals/utils/account_balance_resolver.dart';
+import 'package:totals/services/sms_payment_importer.dart';
+import 'package:totals/services/sms_inbox.dart';
 import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:totals/utils/paired_sms.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
@@ -101,6 +103,10 @@ onBackgroundMessage(SmsMessage message) async {
   try {
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
+    if (CustomPatternConstants.enabled !=
+        await CustomPatternConstants.load(reload: true)) {
+      SmsService.invalidateBankCache();
+    }
 
     // Never print an SMS, who sent it or what was read from it, here or
     // anywhere: the phone's log can be read by others, also in a release.
@@ -547,7 +553,9 @@ class SmsService {
     Map<String, dynamic> details,
   ) async {
     final kinds = await _knownIgnoredKinds();
-    if (kinds.isEmpty) return false;
+    if (kinds.isEmpty && !SmsMessageClassifier.isVerification(body)) {
+      return false;
+    }
     final regex = details[PatternParser.patternDetail];
     final taught = await CustomSmsPatternRepository().getPatterns(
       bankId: bank.id,
@@ -562,6 +570,7 @@ class SmsService {
   /// For teaching a bank: whether a message looks like money moving, by its
   /// wording or, in any language, by its shape.
   static bool looksLikeTransactionMessage(String messageBody) {
+    if (SmsMessageClassifier.isVerification(messageBody)) return false;
     return _hasPaymentWording(messageBody) ||
         _looksLikePaymentByShape(messageBody);
   }
@@ -579,6 +588,7 @@ class SmsService {
     String messageBody, {
     required bool bankHasBuiltInPatterns,
   }) {
+    if (SmsMessageClassifier.isVerification(messageBody)) return false;
     if (_hasPaymentWording(messageBody)) return true;
     return !bankHasBuiltInPatterns && _looksLikePaymentByShape(messageBody);
   }
@@ -880,43 +890,6 @@ class SmsService {
     return null;
   }
 
-  static Future<void> _saveUpdatedAccountBalance(
-    AccountRepository accRepo,
-    Account account,
-    double newBalance,
-  ) async {
-    final updated = Account(
-      accountNumber: account.accountNumber,
-      bank: account.bank,
-      balance: newBalance,
-      accountHolderName: account.accountHolderName,
-      settledBalance: account.settledBalance,
-      pendingCredit: account.pendingCredit,
-      profileId: account.profileId,
-      smsSubscriptionId: account.smsSubscriptionId,
-    );
-    await accRepo.saveAccount(updated, onlyIfThere: true);
-  }
-
-  /// Stores the balance of [account]'s newest SMS among [payments]. A message
-  /// can be read long after it was sent, and an old one must not bring its old
-  /// balance back.
-  static Future<void> _storeNewestBalance(
-    Account account, {
-    required Bank bank,
-    required List<Account> accounts,
-    required Iterable<Transaction> payments,
-  }) async {
-    final balance = newestOwnBalance(
-      account: account,
-      bank: bank,
-      accounts: accounts,
-      transactions: payments,
-    );
-    if (balance == null) return;
-    await _saveUpdatedAccountBalance(AccountRepository(), account, balance);
-  }
-
   /// Stores the balances again after a saved payment changed: it got its
   /// balance, or it went to another account and took it along.
   static Future<void> _storeBalancesAfterChange(
@@ -1145,6 +1118,7 @@ class SmsService {
   /// The payment that was saved from this very SMS.
   static Transaction? _findSmsSourceDuplicate(
     SmsReading reading,
+    String body,
     List<Transaction> existingTransactions,
   ) {
     final own = reading.payment;
@@ -1160,7 +1134,11 @@ class SmsService {
       // Another phone gives the same id to another SMS.
       if (messageId.isNotEmpty &&
           transaction.sourceMessageId == messageId &&
-          (isSameText || fingerprint.isEmpty || saved.isEmpty)) {
+          transaction.bankId == own.bankId &&
+          (isSameText ||
+              (saved.isEmpty &&
+                  SmsTransactionSource.containsAmount(
+                      body, transaction.amount)))) {
         return transaction;
       }
       if (isSameText) sameWords.add(transaction);
@@ -1325,6 +1303,13 @@ class SmsService {
   }) async {
     final repository = JoinedSmsRepository();
     final rows = await repository.find(reading);
+    if (!CustomPatternConstants.enabled) {
+      // A second SMS already accounted for must not reappear as a payment.
+      return rows.isEmpty
+          ? null
+          : const ParseResult(
+              status: ParseStatus.duplicate, reason: 'Previously joined SMS');
+    }
 
     Transaction? payment;
     SmsReading? own;
@@ -1437,7 +1422,8 @@ class SmsService {
     Transaction transaction,
   ) async {
     try {
-      final transactions = await TransactionRepository().getTransactions();
+      final transactions =
+          await TransactionRepository().notificationCandidates(transaction);
       final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
       final accounts = await AccountRepository().getAccounts();
       final categories = await CategoryRepository().getCategories();
@@ -1598,6 +1584,10 @@ class SmsService {
     int? sourceMessageId,
     int? sourceSubscriptionId,
   }) async {
+    final enabledBefore = CustomPatternConstants.enabled;
+    if (enabledBefore != await CustomPatternConstants.load()) {
+      invalidateBankCache();
+    }
     // This message keeps the list of banks it was matched against: the
     // cached one can be dropped before the parser gets to it.
     final (bank, banks) = await _relevantBankAmong(
@@ -1701,7 +1691,9 @@ class SmsService {
             bankHasBuiltInPatterns: bankHasBuiltInPatterns,
           ) &&
           !await _isIgnoredKind(bank, senderAddress, messageBody)) {
-        if (notifyUser && await _canAskAboutUnread()) {
+        if (notifyUser &&
+            CustomPatternConstants.enabled &&
+            await _canAskAboutUnread()) {
           final reviewId =
               await FailedParseReviewService.instance.storeCandidate(
             bank: bank,
@@ -1743,7 +1735,8 @@ class SmsService {
       );
     }
 
-    if (await _isPutAway(bank, senderAddress, messageBody, details)) {
+    if (CustomPatternConstants.enabled &&
+        await _isPutAway(bank, senderAddress, messageBody, details)) {
       return const ParseResult(
         status: ParseStatus.noPattern,
         reason: 'Not a payment',
@@ -1894,10 +1887,28 @@ class SmsService {
   }) async {
     // 3. Check duplicate transaction
     TransactionRepository txRepo = TransactionRepository();
-    List<Transaction> existingTx = await txRepo.getTransactions();
+    if (!recordFailure &&
+        await SmsPaymentImporter.leftOutOnReplay(
+          bank,
+          SmsPayment(
+              reading: reading,
+              sms: InboxSms(
+                id: sourceMessageId,
+                address: senderAddress,
+                body: messageBody,
+                date: messageDate,
+              )),
+        )) {
+      return const ParseResult(
+          status: ParseStatus.duplicate, reason: 'Left out by user');
+    }
+    final isAtmWithdrawal = _isAtmWithdrawal(details, messageBody);
+    final existingTx =
+        await txRepo.smsCandidates(reading, atm: isAtmWithdrawal);
 
-    final smsSourceDuplicate = _findSmsSourceDuplicate(reading, existingTx) ??
-        await _findCopyWithLostSpace(reading, existingTx);
+    final smsSourceDuplicate =
+        _findSmsSourceDuplicate(reading, messageBody, existingTx) ??
+            await _findCopyWithLostSpace(reading, existingTx);
     if (smsSourceDuplicate != null) {
       if (owner != null) {
         await _assignAfterReadingAgain(
@@ -1921,7 +1932,6 @@ class SmsService {
       );
     }
 
-    final isAtmWithdrawal = _isAtmWithdrawal(details, messageBody);
     final joined = await _joinToSavedPayment(
       reading,
       existingTransactions: existingTx,
@@ -2018,29 +2028,26 @@ class SmsService {
           bank: bank,
           accounts: accounts,
         );
-    if (account != null && newTx.currentBalance != null) {
-      await _storeNewestBalance(
-        account,
-        bank: bank,
-        accounts: accounts,
-        payments: <Transaction>[newTx, ...existingTx],
-      );
-    }
-
-    // 5. Save Transaction
-    await txRepo.saveTransaction(
+    final savedTx = await txRepo.saveTransaction(
       newTx,
       skipAutoCategorization: skipAutoCategorization,
+      bank: bank,
+      accounts: accounts,
+      balanceAccount: account,
+      sourceSms: TransactionSourceSms(
+        transactionReference: newTx.reference,
+        body: messageBody,
+        senderAddress: senderAddress.trim(),
+        receivedAt: messageDate,
+        messageId: sourceMessageId?.toString(),
+      ),
     );
-    final savedTx =
-        await txRepo.getTransactionByReference(newTx.reference) ?? newTx;
-    await _captureTransactionSourceSms(
-      transactionReference: savedTx.reference,
-      body: messageBody,
-      senderAddress: senderAddress,
-      receivedAt: messageDate,
-      messageId: sourceMessageId,
-    );
+    if (savedTx == null) {
+      return const ParseResult(
+        status: ParseStatus.duplicate,
+        reason: 'Saved in the meantime',
+      );
+    }
 
     if (isAtmWithdrawal) {
       try {

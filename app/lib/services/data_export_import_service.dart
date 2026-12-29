@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/constants/custom_patterns.dart';
@@ -19,6 +21,7 @@ import 'package:totals/models/failed_parse.dart';
 import 'package:totals/models/loan_debt_entry.dart';
 import 'package:totals/models/reimbursement_allocation.dart';
 import 'package:totals/models/saved_location.dart';
+import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/models/sms_pattern.dart';
 import 'package:totals/models/user_account.dart';
 import 'package:totals/repositories/account_repository.dart';
@@ -306,6 +309,23 @@ class DataExportImportService {
     }).toList(growable: false);
   }
 
+  /// Tells this phone's own backups from those of another phone. Each phone
+  /// numbers its messages itself, so the numbers in another one's backup are
+  /// other messages here.
+  ///
+  /// When Android moves Totals to a new phone, this comes along, and so do the
+  /// old numbers. That's why nothing may go by such a number alone.
+  static Future<String> _inboxId() async {
+    const key = 'local_sms_inbox_id';
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(key);
+    if (existing != null) return existing;
+    final random = Random.secure();
+    final id = base64Url.encode(List.generate(16, (_) => random.nextInt(256)));
+    await prefs.setString(key, id);
+    return id;
+  }
+
   /// Export data to JSON. Defaults remain a full backup for compatibility.
   Future<String> exportAllData({
     DataExportOptions options = const DataExportOptions(),
@@ -408,6 +428,7 @@ class DataExportImportService {
             );
 
       final exportData = {
+        'inboxId': await _inboxId(),
         'schemaVersion': currentSchemaVersion,
         'version': '1.0',
         'exportDate': DateTime.now().toIso8601String(),
@@ -520,6 +541,21 @@ class DataExportImportService {
   }) async {
     try {
       final data = prepareImportPayload(jsonData, options: options);
+      if (data['inboxId'] != await _inboxId()) {
+        for (final key in [
+          'transactions',
+          'transactionSourceSms',
+          'joinedSms',
+          'leftOutSms'
+        ]) {
+          data[key] = [
+            for (final row in _asMapList(data[key]))
+              row
+                ..remove(
+                    key == 'transactions' ? 'sourceMessageId' : 'messageId'),
+          ];
+        }
+      }
       final db = await DatabaseHelper.instance.database;
       await _moveClashingCustomBanks(data);
 
@@ -1284,6 +1320,10 @@ class DataExportImportService {
       if (failedParsesRaw.isNotEmpty) {
         final batch = db.batch();
         for (final json in failedParsesRaw) {
+          if (SmsMessageClassifier.isVerification(
+              json['body']?.toString() ?? '')) {
+            continue;
+          }
           final failedParse = FailedParse.fromJson(json);
           batch.insert('failed_parses', {
             'address': failedParse.address,
@@ -1343,6 +1383,7 @@ class DataExportImportService {
     return {
       'schemaVersion': schemaVersion,
       'version': raw['version'],
+      'inboxId': raw['inboxId'],
       'exportDate': raw['exportDate'],
       'exportOptions': raw['exportOptions'] is Map
           ? Map<String, dynamic>.from(

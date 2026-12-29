@@ -50,6 +50,16 @@ class SmsTransactionSource {
     );
   }
 
+  static final _amounts = RegExp(r'(?<![\d.,])\d+(?:,\d{3})*(?:\.\d+)?(?!\d)');
+
+  /// Whether [body] names [amount], as a number of its own: 630 isn't in
+  /// "ETB 6,630.00".
+  static bool containsAmount(String? body, double amount) =>
+      _amounts.allMatches(body ?? '').any((match) {
+        final value = double.tryParse(match[0]!.replaceAll(',', ''));
+        return value != null && (value - amount).abs() < 0.005;
+      });
+
   bool get hasIdentity =>
       _hasText(sourceMessageId) || _hasText(sourceFingerprint);
 

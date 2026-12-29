@@ -88,7 +88,7 @@ void main() {
       // The bank writes more often from its usual name.
       final own = [
         for (var day = 9; day >= 1; day--)
-          sms('DashenBank', 'Dear customer, your code is ${4000 + day}.',
+          sms('DashenBank', 'Dear customer, our branch opens at 9 on day $day.',
               _at(day, 7)),
       ];
       await freshPhone([...sent, ...cameIn, ...own]);

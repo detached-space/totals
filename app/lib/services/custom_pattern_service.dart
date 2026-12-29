@@ -11,6 +11,7 @@ import 'package:totals/models/ignored_sms_kind.dart';
 import 'package:totals/models/joined_sms.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/custom_sms_pattern_repository.dart';
+import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/repositories/ignored_sms_kind_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/repositories/transaction_source_sms_repository.dart';
@@ -27,6 +28,7 @@ import 'package:totals/utils/paired_sms.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:totals/utils/sms_hint_cues.dart';
+import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/utils/sms_message_grouper.dart';
 import 'package:totals/utils/sms_template_builder.dart';
 
@@ -157,6 +159,7 @@ List<TeachSource> buildTeachSources(TeachSourcesInput input) {
   final bankByAddress = <String, Bank?>{};
   final builders = <String, _SourceBuilder>{};
   for (final sms in input.inbox) {
+    if (SmsMessageClassifier.isVerification(sms.body)) continue;
     final normalized = normalizeBankSenderToken(sms.address);
     if (normalized.isEmpty) continue;
     final bank = bankByAddress.putIfAbsent(
@@ -363,6 +366,7 @@ class CustomPatternService {
 
   /// Banks and other senders in the inbox, see [buildTeachSources].
   Future<List<TeachSource>> loadSources({bool force = false}) {
+    if (!CustomPatternConstants.enabled) return Future.value(const []);
     final cached = _sources;
     if (!force && cached != null && hasSources) return Future.value(cached);
     // One read of the inbox at a time, whoever asks.
@@ -372,12 +376,14 @@ class CustomPatternService {
 
   Future<List<TeachSource>> _scanSources() async {
     // Not kept: the sources hold what's needed of it.
+    if (!await CustomPatternConstants.load()) return const [];
     final inbox = await SmsInbox.instance.all();
     while (true) {
       final generation = _sourcesGeneration;
       final sources = await _sortBySender(inbox);
       // Whoever asked after that change gets this read too.
       if (generation != _sourcesGeneration) continue;
+      if (!CustomPatternConstants.enabled) return const [];
       _sources = sources;
       _sourcesLoadedAt = DateTime.now();
       return sources;
@@ -417,6 +423,7 @@ class CustomPatternService {
   /// nothing recent is known or when [force]d. Remembered banks come
   /// without their messages: see [sourceFor].
   Future<List<TeachableBank>> detectTeachableBanks({bool force = false}) async {
+    if (!await CustomPatternConstants.load()) return const [];
     var found = force ? null : await _rememberedTeachable();
     if (found == null) {
       final sources = await loadSources(force: force);
@@ -783,6 +790,7 @@ class CustomPatternService {
     required String body,
     DateTime? date,
   }) async {
+    if (!CustomPatternConstants.enabled) return null;
     final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
     final bank = banks.where((bank) => bank.id == bankId).firstOrNull;
     if (bank == null) return null;
@@ -859,6 +867,7 @@ class CustomPatternService {
   /// Its sender may not be the bank's by now, when what was taught from it is
   /// deleted. Then all messages are looked through.
   Future<InboxSms?> findOnPhone(JoinedSms joined) async {
+    if (!CustomPatternConstants.enabled) return null;
     final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
     final bank = banks.where((bank) => bank.id == joined.bankId).firstOrNull;
     if (bank == null) return null;
@@ -1080,6 +1089,9 @@ class CustomPatternService {
     String exampleBody,
     List<InboxSms> typeMessages,
   ) async {
+    if (!await CustomPatternConstants.load()) {
+      throw StateError('Teaching paused');
+    }
     final account = result.values[SmsTemplateField.account];
     // A bank can write from more than one name.
     final sender = [...typeMessages, ...source.messages]
@@ -1360,6 +1372,7 @@ class CustomPatternService {
   /// number the user has no account for yet. When it greets nobody by name,
   /// the name of the user's other accounts.
   Future<AccountPrefill> accountPrefill(int bankId) async {
+    if (!CustomPatternConstants.enabled) return const AccountPrefill();
     final patterns = [...await _repository.getPatterns(bankId: bankId)]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final bank = BankConfigService.bankOrPlaceholder(bankId);
@@ -1662,6 +1675,7 @@ class CustomPatternService {
   /// a "No" on a notification is saved from another isolate when the app
   /// isn't open, and nothing here would hear of it.
   Future<IgnoredSmsKinds> ignoredKinds() async {
+    if (!CustomPatternConstants.enabled) return IgnoredSmsKinds.none;
     try {
       return IgnoredSmsKinds(await _ignoredRepository.getAll());
     } catch (error) {
@@ -1682,10 +1696,11 @@ class CustomPatternService {
     final kind = IgnoredSmsKind(
       scope: source.key,
       sender: normalizeBankSenderToken(example.address),
-      exampleBody: example.body.trim(),
+      exampleBody: example.body,
       createdAt: DateTime.now(),
     );
     final id = await _ignoredRepository.insert(kind);
+    await FailedParseRepository().forgetMessage(example.address, example.body);
     await _afterIgnoredChange();
     return kind.withId(id);
   }
@@ -1707,11 +1722,12 @@ class CustomPatternService {
       address: address,
       body: body,
     );
+    await FailedParseRepository().forgetMessage(address, body);
     if (known != null) return (known, false);
     final kind = IgnoredSmsKind(
       scope: scope,
       sender: normalizeBankSenderToken(address),
-      exampleBody: body.trim(),
+      exampleBody: body,
       createdAt: DateTime.now(),
     );
     final id = await _ignoredRepository.insert(kind);
