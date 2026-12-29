@@ -16,7 +16,7 @@ enum WrappedHold { press, pull }
 
 /// A monotonic picture clock. Only deliberate chapter seeks can go backwards.
 class WrappedClock extends ChangeNotifier {
-  WrappedClock(this.film, this.audio, this.changed, {required this.sound}) {
+  WrappedClock(this.film, this.audio, this.changed) {
     audio?.interrupted = interrupt;
     SchedulerBinding.instance.addTimingsCallback(_measure);
   }
@@ -27,7 +27,6 @@ class WrappedClock extends ChangeNotifier {
   late final Ticker _ticker = Ticker(_tick);
   double time = 0;
   int chapter = 0;
-  final bool sound;
   _Playback _playback = _Playback.paused;
   WrappedHold? _hold;
   bool _disposed = false;
@@ -54,7 +53,7 @@ class WrappedClock extends ChangeNotifier {
   bool get pressing => _hold == WrappedHold.press;
   bool get lightInk => film.pageColorAt(time).computeLuminance() < .35;
   bool get available => audio != null && !_failed;
-  bool get _audible => playing && sound && available;
+  bool get _audible => playing && available;
 
   void _measure(List<FrameTiming> frames) {
     if (_disposed || !playing || _fps == 30 || _frames >= 150) return;

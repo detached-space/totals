@@ -9,10 +9,11 @@ import 'package:totals/l10n/app_localizations.dart';
 import '../data/wrapped_season.dart';
 import '../look/paper.dart';
 import '../player/wrapped_preferences.dart';
+import '../player/wrapped_route.dart';
 import 'wrapped_cover.dart';
 import 'wrapped_covers.dart';
-import 'wrapped_intro.dart';
 import 'wrapped_library.dart';
+import 'wrapped_opening.dart';
 
 export 'wrapped_library.dart';
 
@@ -40,6 +41,7 @@ class _WrappedDoorState extends State<WrappedDoor>
   Timer? _quiet;
   WrappedCoverSlot? _slot;
   WrappedHistory? _history;
+  Offset? _finger;
   int _edition = 0;
   bool _current = false;
   bool _foreground = WidgetsBinding.instance.lifecycleState == null ||
@@ -256,6 +258,8 @@ class _WrappedDoorState extends State<WrappedDoor>
   }
 
   Future<void> _open() async {
+    final finger = _finger;
+    _finger = null;
     final library = widget.library;
     final slot = _slot;
     if (library.opening || slot == null || !_available) return;
@@ -271,25 +275,21 @@ class _WrappedDoorState extends State<WrappedDoor>
           id != history.profileId) {
         return;
       }
-      late final loading = library.open(slot);
-      await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => FutureBuilder(
-              future: loading,
-              builder: (_, snapshot) => WrappedIntro(
-                  year: snapshot.data,
-                  loading: snapshot.connectionState != ConnectionState.done,
-                  loadFailed: snapshot.hasError,
-                  cover: slot.value,
-                  history: history,
-                  source: library.source,
-                  reload: () => library.open(slot),
-                  prepare: library.prepare,
-                  preferences: prefs,
-                  soundtrack: library.soundtrack),
-            ),
-          ));
+      final navigator = Navigator.of(context);
+      final screen =
+          navigator.overlay!.context.findRenderObject()! as RenderBox;
+      final card = context.findRenderObject()! as RenderBox;
+      final from = screen.globalToLocal(
+          finger ?? card.localToGlobal(card.size.center(Offset.zero)));
+      await navigator.push(WrappedOpeningRoute(
+          reduced: Paper.still(context),
+          builder: (_) => WrappedOpening(
+              from: from,
+              load: () => library.open(slot),
+              prepare: library.prepare,
+              soundtrack: library.soundtrack,
+              history: history,
+              preferences: prefs)));
     } catch (_) {
       // Leave the door available if profile or preference storage failed.
     } finally {
@@ -336,6 +336,7 @@ class _WrappedDoorState extends State<WrappedDoor>
               overlayColor: home
                   ? WidgetStatePropertyAll(Paper.green.withValues(alpha: .12))
                   : null,
+              onTapUp: (tap) => _finger = tap.globalPosition,
               onTap: _open,
               child: LayoutBuilder(builder: (context, box) {
                 final compact = box.maxWidth < 230;

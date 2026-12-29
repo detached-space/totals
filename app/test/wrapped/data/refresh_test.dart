@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_door.dart';
-import 'package:totals/_redesign/wrapped/entry/wrapped_intro.dart';
+import 'package:totals/_redesign/wrapped/player/wrapped_player.dart';
 
 import '../entry/fixture.dart';
 import '../player/fixture.dart';
@@ -13,7 +13,7 @@ void main() {
       (tester) async {
     phone(tester);
     await preferences();
-    final source = TestSource(year: minimalYear())..hasQuestion = false;
+    final source = TestSource(year: minimalYear());
     final fixture = source.library();
     final library = WrappedLibrary(
       source: source,
@@ -30,11 +30,13 @@ void main() {
     final changed = fullYear();
     source.year = changed;
     await tester.tap(find.text('Your 2026 is ready'));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
     expect(source.loads, 2);
-    final intro = tester.widget<WrappedIntro>(find.byType(WrappedIntro));
-    expect(intro.year, same(changed));
     expect(source.prepared.last, same(changed));
-    expect(intro.initialPlan, isNull);
+    final film = tester.widget<WrappedPlayer>(find.byType(WrappedPlayer));
+    expect((film.plan as TestPlan).year, same(changed));
+    await tester.pumpWidget(const SizedBox());
   });
 }

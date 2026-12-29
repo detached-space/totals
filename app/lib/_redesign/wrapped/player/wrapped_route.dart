@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart';
 
-/// The intro has already painted the first page when this route takes over.
+/// The film's first page grows over the page it is opened from.
+class WrappedOpeningRoute extends PageRouteBuilder<void> {
+  WrappedOpeningRoute({required WidgetBuilder builder, required bool reduced})
+      : super(
+          fullscreenDialog: true,
+          transitionDuration:
+              reduced ? Duration.zero : const Duration(milliseconds: 560),
+          reverseTransitionDuration:
+              reduced ? Duration.zero : const Duration(milliseconds: 260),
+          pageBuilder: (context, _, __) => builder(context),
+        );
+}
+
+/// The first page already covers the screen when this route takes over.
 class WrappedPlayerRoute extends PageRouteBuilder<void> {
   WrappedPlayerRoute({required WidgetBuilder builder})
       : super(

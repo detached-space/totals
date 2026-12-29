@@ -123,7 +123,6 @@ class _Day {
   bool unknown = false;
   double spent = 0;
   double largest = 0;
-  Transaction? payment;
   double income = 0;
   double salary = 0;
   DateTime? paidAt;
@@ -137,7 +136,6 @@ class _Timeline {
     required this.peak,
     required this.biggest,
     required this.hideSmallestDay,
-    required this.biggestPayment,
     required this.salaryByDay,
     required this.leaves,
   });
@@ -146,7 +144,6 @@ class _Timeline {
   final int peak;
   final double biggest;
   final bool hideSmallestDay;
-  final Transaction? biggestPayment;
   final Map<int, double> salaryByDay;
   List<int> get paydays => salaryByDay.keys.toList();
   final int leaves;
@@ -212,14 +209,12 @@ _Timeline _makeTimeline(
       lastPart = i;
     }
   }
-  final best = days[peak + first];
   return _Timeline(
     first: first,
     days: timeline,
     peak: peak,
     biggest: biggest,
     hideSmallestDay: smallest * 25 > biggest + 1e-8,
-    biggestPayment: best.largest * 2 + 1e-8 >= biggest ? best.payment : null,
     salaryByDay: months.length >= 3 ? salaryByDay : const {},
     leaves: leaves,
   );

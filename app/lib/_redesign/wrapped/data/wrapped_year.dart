@@ -6,6 +6,8 @@
 /// there is too little evidence to show its scene.
 library;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'wrapped_peak.dart';
 
 /// The year as the film tells it.
@@ -172,8 +174,9 @@ class WrappedYear {
 
   int get loansBack => loans.where((l) => l.isBack).length;
 
-  /// The same year without anybody's name in it, for watching it with others.
-  /// Places lose the names this person gave them and go back to their area.
+  /// The same year when no bank said a name. Places lose the names this person
+  /// gave them and go back to their area.
+  @visibleForTesting
   WrappedYear withoutNames() => WrappedYear(
         year: year,
         days: days,

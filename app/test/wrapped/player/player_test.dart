@@ -257,7 +257,6 @@ void main() {
     await tester.pump();
     expect(audio.playing, isTrue);
     expect(audio.seeks, hasLength(seeks));
-    expect(prefs.sound, isTrue);
     expect(plan.painted!.showAmounts, isFalse);
     expect(prefs.amounts, isFalse);
     expect(find.byIcon(PhosphorIconsRegular.eyeSlash), findsOneWidget);
@@ -322,7 +321,6 @@ void main() {
       expect(plan.painted!.insets, inset);
       expect(plan.painted!.showAmounts, visible);
       expect(prefs.amounts, visible);
-      expect(prefs.names, isTrue);
       expect(audio.playing, isFalse);
       expect(audio.seeks, [0.0]);
       expect(find.bySemanticsLabel('Chapter 1 10 birr'),

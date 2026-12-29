@@ -13,7 +13,6 @@ import 'package:totals/models/transaction.dart';
 import 'package:totals/models/transaction_source_sms.dart';
 import 'package:totals/providers/transaction_provider.dart';
 import 'package:totals/repositories/custom_sms_pattern_repository.dart';
-import 'package:totals/repositories/profile_repository.dart';
 import 'package:totals/repositories/transaction_source_sms_repository.dart';
 import 'package:totals/services/data_sync/data_sync_settings_service.dart';
 
@@ -404,50 +403,17 @@ void main() {
     }
     expect(y.spent, closeTo(expenses.values.reduce((a, b) => a + b), 1e-6));
     expect(y.cameIn, income.values.reduce((a, b) => a + b));
-    final q = (await source.question(y))!;
-    expect(q.reference, 'big');
-    expect(q.to, 'Ato Dawit');
-    expect(q.birr, 38002);
-    await source.answer(q, wasSpending: false);
-    await provider.loadData();
-    final tx =
+    // Filed under Self on its own page, it leaves the film like it leaves Money.
+    await provider.createCategory(
+        name: 'Self', essential: false, flow: 'expense');
+    final self = provider.categories.singleWhere((c) => c.name == 'Self').id!;
+    final big =
         provider.allTransactions.singleWhere((t) => t.reference == 'big');
-    expect(provider.isSelfTransfer(tx), isTrue);
-    expect(provider.netExpenseAmountForTransaction(tx), 2);
+    await provider.updateCategoriesForTransaction(big, categoryIds: [self]);
+    await provider.loadData();
     final corrected = (await source.load(2026))!;
     expect(corrected.spent, closeTo(y.spent - 38000, 1e-6));
     expect(corrected.biggestDay, isNot(y.biggestDay));
-    expect(await source.question(y), isNull);
-  });
-
-  test('yes survives reopening, changes no amount and stays with the profile',
-      () async {
-    await provider.ensureDataLoaded();
-    final y = (await source.load(2026))!;
-    final q = (await source.question(y))!;
-    await source.answer(q, wasSpending: true);
-    final reopened = WrappedYearSource(provider,
-        now: () => DateTime(2027, 4), config: const WrappedSwitch());
-    expect(await reopened.question(y), isNull);
-    expect((await reopened.load(2026))!.spent, y.spent);
-    await ProfileRepository().setActiveProfile(2);
-    expect(await reopened.load(2026), isNull);
-    await expectLater(reopened.answer(q, wasSpending: false), throwsStateError);
-  });
-
-  test('nothing is asked when three payments share the biggest day', () async {
-    for (final ref in ['second', 'third']) {
-      await db.insert('transactions', {
-        'reference': ref,
-        'profileId': 1,
-        'bankId': 1,
-        'type': 'DEBIT',
-        'time': DateTime(2026, 3, 14).toIso8601String(),
-        'amount': 24000,
-      });
-    }
-    await provider.ensureDataLoaded();
-    expect(await source.question((await source.load(2026))!), isNull);
   });
 
   test('the Home scan gives input a turn before all 20000 payments finish',
@@ -459,7 +425,6 @@ void main() {
     final year = (await source.load(2026))!;
     expect(year.spent, 20000);
     expect(busy.firstBreak, inInclusiveRange(1, 19999));
-    await source.question(year);
     expect(busy.scanned, 20000);
   });
 
@@ -585,60 +550,6 @@ void main() {
         .fold<double>(
             0, (sum, tx) => sum + provider.netExpenseAmountForTransaction(tx));
     expect(march.spent, closeTo(expected, 1e-8));
-    final question = (await source.question(year))!;
-    expect(question.reference, 'big');
-    await source.answer(question, wasSpending: false);
-    expect((await source.load(2026))!.spent, closeTo(year.spent - 38000, 1e-8));
-  });
-
-  test(
-      'a stale Self answer cannot overwrite a payment moved to another profile',
-      () async {
-    await provider.ensureDataLoaded();
-    final question = (await source.question((await source.load(2026))!))!;
-    await db.update('transactions', {'profileId': 2},
-        where: 'reference = ?', whereArgs: ['big']);
-    await expectLater(
-        source.answer(question, wasSpending: false), throwsStateError);
-    final row = (await db
-            .query('transactions', where: 'reference = ?', whereArgs: ['big']))
-        .single;
-    expect(row['profileId'], 2);
-    expect(row['categoryId'], isNull);
-  });
-
-  test('new category choices made after the question survive a stale answer',
-      () async {
-    await provider.ensureDataLoaded();
-    final question = (await source.question((await source.load(2026))!))!;
-    final loan = (await db.query('categories',
-            where: 'builtInKey = ?', whereArgs: ['expense_loan']))
-        .single;
-    await db.update('transactions', {'categoryId': loan['id']},
-        where: 'reference = ?', whereArgs: ['big']);
-    await provider.loadData();
-    await expectLater(
-        source.answer(question, wasSpending: false), throwsStateError);
-    expect(
-        (await db.query('transactions',
-                where: 'reference = ?', whereArgs: ['big']))
-            .single['categoryId'],
-        loan['id']);
-  });
-
-  test('a payment reassigned to a different account needs a new answer',
-      () async {
-    await provider.ensureDataLoaded();
-    final question = (await source.question((await source.load(2026))!))!;
-    await db.update('transactions', {'ownerAccountNumber': '000002'},
-        where: 'reference = ?', whereArgs: ['big']);
-    await expectLater(
-        source.answer(question, wasSpending: false), throwsStateError);
-    final row = (await db
-            .query('transactions', where: 'reference = ?', whereArgs: ['big']))
-        .single;
-    expect(row['ownerAccountNumber'], '000002');
-    expect(row['categoryId'], isNull);
   });
 
   test('loan rows join only the active profile and returned money comes in',
@@ -746,22 +657,6 @@ void main() {
     expect(year.stayed, closeTo(income - expense - 775, 1e-6));
     expect(year.stillOwed, 775);
     expect(year.loansBack, 1);
-  });
-
-  test('a payment that accounts for exactly half the day qualifies', () async {
-    await db.delete('transactions', where: 'reference = ?', whereArgs: ['big']);
-    for (final ref in ['half1', 'half2']) {
-      await db.insert('transactions', {
-        'reference': ref,
-        'profileId': 1,
-        'bankId': 1,
-        'type': 'DEBIT',
-        'time': DateTime(2026, 1, 5).toIso8601String(),
-        'amount': 24000,
-      });
-    }
-    await provider.ensureDataLoaded();
-    expect((await source.question((await source.load(2026))!))!.birr, 24000);
   });
 
   test('a running year needs preview, and the switch applies before display',

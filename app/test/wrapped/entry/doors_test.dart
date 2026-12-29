@@ -13,7 +13,7 @@ import 'package:totals/_redesign/wrapped/entry/wrapped_cover.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_covers.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_door.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
-import 'package:totals/_redesign/wrapped/entry/wrapped_intro.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_opening.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_preview.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_thumbnail.dart';
 import 'package:totals/providers/transaction_provider.dart';
@@ -145,7 +145,7 @@ void main() {
     final pending = tabs.source.loading = Completer<void>();
     await tester.tap(card);
     await tester.pumpAndSettle();
-    expect(find.byType(WrappedIntro), findsOneWidget);
+    expect(find.byType(WrappedOpening), findsOneWidget);
     expect(tabs.source.loads, 1);
     pending.complete();
     folder.completeError(const FileSystemException('No saved cover'));

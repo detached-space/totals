@@ -23,7 +23,7 @@ part 'wrapped_pay.dart';
 part 'wrapped_people.dart';
 part 'wrapped_timeline.dart';
 
-/// Accumulates one profile a few transactions at a time while the intro opens.
+/// Accumulates one profile a few transactions at a time while the film opens.
 class WrappedYearBuilder {
   WrappedYearBuilder({
     required this.year,
@@ -121,7 +121,6 @@ class WrappedYearBuilder {
     _categories.add(tx, day, expense, own);
     if (expense > bucket.largest) {
       bucket.largest = expense;
-      bucket.payment = tx;
       _openings.record(day, tx, date);
     }
     if (own ||
@@ -139,7 +138,6 @@ class WrappedYearBuilder {
 
   // The SMS rounds reuse the same dates and ranking.
   _Timeline? get _timeline => _calendar._timeline;
-  Transaction? get biggestPayment => _timeline?.biggestPayment;
   DateTime? get firstDate => _timeline?.days.first.date;
 
   ({int day, int time, double amount})? paymentAt(String reference) {

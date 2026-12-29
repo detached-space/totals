@@ -113,7 +113,6 @@ void main() {
     expect(kept.stamp, token);
     expect(source.loads, 1);
     expect(source.prepared, isEmpty);
-    expect(source.questions, 0);
     final renamed = WrappedYear(
         year: year.year,
         days: year.days,

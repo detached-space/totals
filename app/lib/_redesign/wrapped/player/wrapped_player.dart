@@ -62,8 +62,7 @@ class _WrappedPlayerState extends State<WrappedPlayer>
     _clock = WrappedClock(
         widget.plan.film(const WrappedFilmOptions(showAmounts: false)),
         widget.audio,
-        _changed,
-        sound: widget.preferences.sound);
+        _changed);
   }
 
   @override

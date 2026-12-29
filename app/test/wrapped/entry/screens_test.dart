@@ -15,7 +15,7 @@ import 'package:totals/_redesign/screens/settings_page.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_covers.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_door.dart';
-import 'package:totals/_redesign/wrapped/entry/wrapped_intro.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_opening.dart';
 import 'package:totals/_redesign/wrapped/film/film.dart';
 import 'package:totals/_redesign/wrapped/film/wrapped_film.dart';
 import 'package:totals/_redesign/wrapped/player/wrapped_controls.dart';
@@ -147,56 +147,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Your 2026'), findsOneWidget);
     await shot('18-you');
-    WrappedIntro intro({PrepareAudio? soundtrack}) => WrappedIntro(
-        year: year,
-        history: library.season.history(4),
-        source: source,
-        prepare: library.prepare,
-        soundtrack: soundtrack ?? library.soundtrack,
-        preferences: prefs,
-        initialPlan: plan);
-
-    await show(intro());
+    await show(const RedesignHomePage());
     await tester.pumpAndSettle();
-    await shot('02-question');
-    await tester.tap(find.text('Yes'));
-    await tester.pumpAndSettle();
-    await shot('03-answered');
-    final press =
-        await tester.startGesture(tester.getCenter(find.text('Watch')));
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.pump();
-    await shot('13-pressed');
-    await press.up();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 110));
-    await shot('14-opening');
-    await tester.pump(const Duration(milliseconds: 90));
-    await shot('15-opening');
-    await tester.pump(const Duration(milliseconds: 80));
-    await shot('16-opening');
+    await tester.tap(find.text('Your 2026 is ready'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    for (final (i, wait) in [130, 80, 80, 80].indexed) {
+      await tester.pump(Duration(milliseconds: wait));
+      await shot('${13 + i}-opening');
+    }
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
     expect(find.byType(WrappedPlayer), findsOneWidget);
-    final loading = Completer<WrappedAudio?>();
-    source.hasQuestion = false;
-    await show(intro(soundtrack: (_) => loading.future), dark: true, am: true);
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byType(TextButton).last);
-    await tester.pump();
-    expect(find.text('በመዘጋጀት ላይ'), findsOneWidget);
-    await shot('04-preparing');
-    loading.complete(null);
-    await tester.pump();
-    final english = Completer<WrappedAudio?>();
-    await show(intro(soundtrack: (_) => english.future));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.text('Watch'));
-    await tester.pump();
-    expect(find.text('Getting ready'), findsOneWidget);
-    await shot('19-getting-ready');
-    english.complete(null);
-    await tester.pump();
+    // Longer waits: the dot at three moments of its hop, then with words.
+    for (final am in [false, true]) {
+      final loading = Completer<WrappedAudio?>();
+      await show(
+          WrappedOpening(
+              load: () async => year,
+              prepare: library.prepare,
+              soundtrack: (_) => loading.future,
+              history: library.season.history(4),
+              preferences: prefs),
+          dark: am,
+          am: am);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 630));
+      if (!am) {
+        for (final (i, wait) in [60, 120, 160].indexed) {
+          await tester.pump(Duration(milliseconds: wait));
+          await shot('0${2 + i}-dot');
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(find.text(am ? 'በመዘጋጀት ላይ' : 'Getting ready'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      await shot(am ? '09-amharic' : '19-getting-ready');
+      await tester.pumpWidget(const SizedBox());
+      loading.complete(null);
+      await tester.pump();
+    }
     await show(
         WrappedPlayer(plan: plan, preferences: prefs, audio: TestAudio()),
         reduced: true);
@@ -239,19 +232,6 @@ void main() {
               : '07-end');
     }
 
-    source.hasQuestion = true;
-    await show(intro(), dark: true, am: true);
-    await tester.pumpAndSettle();
-    await shot('09-amharic');
-    await show(intro(), size: const Size(440, 1000));
-    await tester.pumpAndSettle();
-    await shot('10-tall');
-    await show(intro(),
-        size: const Size(320, 568), scale: 2, zoom: 1, am: true, dark: true);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('ይመልከቱ'));
-    await tester.pumpAndSettle();
-    await shot('11-small-question');
     await tester.runAsync(() async {
       final film = plan.film(const WrappedFilmOptions());
       final png = await wrappedPagePng(plan, film.chapters.length - 1);
@@ -429,7 +409,7 @@ Future<void> _longSheet(WidgetTester tester, String folder) async {
   phone(tester);
   dotenv.loadFromString(
       envString: 'SHARED_EXPENSES_URL=https://offline.invalid');
-  final source = TestSource(year: longYear())..hasQuestion = false;
+  final source = TestSource(year: longYear());
   final frame = GlobalKey();
   final result = _Sheet(1998, 1712);
   final prefs = await preferences();
@@ -552,19 +532,15 @@ Future<void> _longSheet(WidgetTester tester, String folder) async {
     expect(find.text('Your 2026 is ready'), findsOneWidget);
     await shot(dark ? 8 : 7);
   }
-  await show(WrappedIntro(
-    year: source.year,
-    history: library.season.history(4),
-    cover: library.covers.slot(4, 2026).value,
-    source: source,
-    prepare: library.prepare,
-    initialPlan: plan,
-    soundtrack: (_) => loading.future,
-    preferences: prefs,
-  ));
-  await tester.tap(find.text('Watch'));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 600));
+  await show(WrappedOpening(
+      load: () async => source.year,
+      prepare: (_) async => plan,
+      soundtrack: (_) => loading.future,
+      history: library.season.history(4),
+      preferences: prefs));
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pump(const Duration(milliseconds: 1600));
+  await tester.pump(const Duration(milliseconds: 100));
   expect(find.text('Getting ready'), findsOneWidget);
   await shot(9);
   await tester.pumpWidget(const SizedBox());
