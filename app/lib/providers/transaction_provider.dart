@@ -1410,6 +1410,26 @@ class TransactionProvider with ChangeNotifier {
     return previous;
   }
 
+  /// [_replaceTransactionLocally] for many at once. Returns them as they were.
+  List<Transaction> _replaceTransactionsLocally(Iterable<Transaction> updates) {
+    final byReference = <String, Transaction>{
+      for (final updated in updates) updated.reference: updated,
+    };
+    final previous = _allTransactions
+        .where((transaction) => byReference.containsKey(transaction.reference))
+        .toList(growable: false);
+    List<Transaction> replaceInList(List<Transaction> source) => [
+          for (final transaction in source)
+            byReference[transaction.reference] ?? transaction,
+        ];
+
+    _allTransactions = replaceInList(_allTransactions);
+    _transactions = replaceInList(_transactions);
+    _todayTransactions = replaceInList(_todayTransactions);
+    _monthTransactions = replaceInList(_monthTransactions);
+    return previous;
+  }
+
   void _notifyOptimisticChange() {
     _dataVersion += 1;
     notifyListeners();
@@ -2117,7 +2137,6 @@ class TransactionProvider with ChangeNotifier {
           transaction.reference: transaction,
     };
     final updates = <Transaction>[];
-    final previousTransactions = <Transaction>[];
 
     for (final transaction in originalsByReference.values) {
       final isDebit = transaction.type?.trim().toUpperCase() == 'DEBIT';
@@ -2144,46 +2163,56 @@ class TransactionProvider with ChangeNotifier {
               nextCategoryIds.contains(currentPrimaryCategoryId)
           ? currentPrimaryCategoryId
           : targetCategoryId;
-      final updated = transaction.copyWith(
-        categoryId: nextPrimaryCategoryId,
-        categoryIds: nextCategoryIds,
+      updates.add(
+        transaction.copyWith(
+          categoryId: nextPrimaryCategoryId,
+          categoryIds: nextCategoryIds,
+        ),
       );
-      updates.add(updated);
-      final previous = _replaceTransactionLocally(updated);
-      if (previous != null) previousTransactions.add(previous);
     }
 
-    if (updates.isEmpty) return 0;
+    await _saveCategoryChanges(
+      updates,
+      budgetCategoryIds: <int>[if (debitCategoryId != null) debitCategoryId],
+    );
+    return updates.length;
+  }
+
+  /// Shows [updates] at once and saves their categories together. When that
+  /// fails, everything goes back to how it was.
+  Future<void> _saveCategoryChanges(
+    List<Transaction> updates, {
+    Iterable<int> budgetCategoryIds = const <int>[],
+  }) async {
+    if (updates.isEmpty) return;
+    final previous = _replaceTransactionsLocally(updates);
     _notifyOptimisticChange();
 
     try {
       await _transactionRepo.updateTransactionCategories(updates);
-    } catch (error) {
-      for (final previous in previousTransactions) {
-        _replaceTransactionLocally(previous);
-      }
+    } catch (_) {
+      _replaceTransactionsLocally(previous);
       _filterTransactions(_allTransactions);
       _notifyOptimisticChange();
       rethrow;
     }
 
-    for (final transaction in updates) {
-      await NotificationService.instance
-          .dismissTransactionNotification(transaction);
-    }
-
+    unawaited(() async {
+      for (final transaction in updates) {
+        if (transaction.selectedCategoryIds.isEmpty) continue;
+        await NotificationService.instance
+            .dismissTransactionNotification(transaction);
+      }
+    }());
     final changedDebit = updates.any(
       (transaction) => transaction.type?.trim().toUpperCase() == 'DEBIT',
     );
     unawaited(
       _finalizeCategoryMutationAfterSave(
         transactionType: changedDebit ? 'DEBIT' : null,
-        categoryIds: <int>[
-          if (changedDebit && debitCategoryId != null) debitCategoryId,
-        ],
+        categoryIds: changedDebit ? budgetCategoryIds : const <int>[],
       ),
     );
-    return updates.length;
   }
 
   /// [transaction] as it is saved now, for an edit that writes all of it back.
@@ -2757,11 +2786,19 @@ class TransactionProvider with ChangeNotifier {
     }
 
     await loadData();
+    final filledIn = await _fillIn({
+      for (final group in groups.values)
+        (
+          _autoCategorizationService.normalizeCounterparty(group.counterparty),
+          group.flow,
+        ),
+    });
     return AutoCategorizationRulesImportResult(
       createdCategories: createdCategories,
       matchedCategories: matchedCategories,
       importedRuleGroups: importedRuleGroups,
       importedRules: importedRules,
+      filledIn: filledIn,
     );
   }
 
@@ -3028,48 +3065,79 @@ class TransactionProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Apply auto-categorization to existing uncategorized transactions
-  Future<int> applyAutoCategorizationToExisting() async {
-    if (!_autoCategorizationEnabled) return 0;
-
-    // Get all uncategorized transactions
-    final uncategorizedTransactions = _allTransactions
-        .where((t) => t.categoryId == null)
-        .where((t) =>
-            (t.receiver != null && t.receiver!.isNotEmpty) ||
-            (t.creditor != null && t.creditor!.isNotEmpty))
-        .toList();
-
-    int updatedCount = 0;
-    final batch = <Transaction>[];
-
-    for (final transaction in uncategorizedTransactions) {
-      final selection =
-          await _autoCategorizationService.getCategorySelectionForTransaction(
-        type: transaction.type,
-        receiver: transaction.receiver,
-        creditor: transaction.creditor,
-      );
-
-      if (selection != null && !selection.isEmpty) {
-        batch.add(
-          transaction.copyWith(
-            categoryId: selection.primaryCategoryId,
-            categoryIds: selection.categoryIds,
-          ),
-        );
-        updatedCount++;
-      }
-    }
-
-    // Save all updated transactions
-    if (batch.isNotEmpty) {
-      for (final transaction in batch) {
-        await _transactionRepo.saveTransaction(transaction);
-      }
-      await loadData();
-    }
-
-    return updatedCount;
+  /// Gives the rule that was just set for the name on [transaction] to the
+  /// other transactions with that name, wherever there is no category yet. One
+  /// that somebody chose stays.
+  ///
+  /// Pass what the same rule filled in a moment ago as [earlier], and those
+  /// follow it too. Returns what is filled in now, for [takeBackFilledIn].
+  Future<FilledInTransactions> fillInEarlierTransactions(
+    Transaction transaction, {
+    FilledInTransactions earlier = FilledInTransactions.none,
+  }) async {
+    final name = _ruleNameOf(transaction);
+    if (name == null) return FilledInTransactions.none;
+    return _fillIn({name}, except: transaction.reference, earlier: earlier);
   }
+
+  /// What a rule goes by: the name, and whether money comes in or goes out.
+  (String, String)? _ruleNameOf(Transaction transaction) {
+    final counterparty = resolvePrimaryCounterparty(transaction);
+    return counterparty == null
+        ? null
+        : (
+            _autoCategorizationService.normalizeCounterparty(counterparty),
+            autoCategorizationFlowForTransaction(transaction),
+          );
+  }
+
+  Future<FilledInTransactions> _fillIn(
+    Set<(String, String)> names, {
+    String? except,
+    FilledInTransactions earlier = FilledInTransactions.none,
+  }) async {
+    if (!_autoCategorizationEnabled) return FilledInTransactions.none;
+    final categoryIdsByName = <(String, String), List<int>>{};
+    for (final rule in _autoCategorizationRules) {
+      final name = (rule.normalizedCounterparty, rule.flow);
+      if (!names.contains(name) ||
+          !_categoryById.containsKey(rule.categoryId)) {
+        continue;
+      }
+      final ids = categoryIdsByName.putIfAbsent(name, () => <int>[]);
+      if (ids.contains(rule.categoryId)) continue;
+      ids.insert(rule.isPrimary ? 0 : ids.length, rule.categoryId);
+    }
+    if (categoryIdsByName.isEmpty) return FilledInTransactions.none;
+
+    final given = <String, List<int>>{};
+    final updates = <Transaction>[];
+    for (final transaction in _allTransactions) {
+      final current = transaction.selectedCategoryIds;
+      if (transaction.reference == except ||
+          current.isNotEmpty && !earlier.holds(transaction)) {
+        continue;
+      }
+      final ids = categoryIdsByName[_ruleNameOf(transaction)];
+      if (ids == null || _isSelfTransfer(transaction)) continue;
+      given[transaction.reference] = ids;
+      if (listEquals(current, ids)) continue;
+      updates
+          .add(transaction.copyWith(categoryId: ids.first, categoryIds: ids));
+    }
+    await _saveCategoryChanges(
+      updates,
+      budgetCategoryIds: categoryIdsByName.values.expand((ids) => ids).toSet(),
+    );
+    return FilledInTransactions(given);
+  }
+
+  /// Takes the categories away again that a rule gave to earlier transactions,
+  /// except where they were changed since.
+  Future<void> takeBackFilledIn(FilledInTransactions filledIn) =>
+      _saveCategoryChanges([
+        for (final transaction in _allTransactions)
+          if (filledIn.holds(transaction))
+            transaction.copyWith(clearCategoryId: true, clearCategoryIds: true),
+      ]);
 }

@@ -23,7 +23,7 @@ const double _featurePreviewVideoHeight = 810;
 const double featurePreviewAspectRatio =
     _featurePreviewVideoWidth / _featurePreviewVideoHeight;
 const String autoCategorizationPreviewDescription =
-    'Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize future transactions to the same recipient.';
+    'Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize past and future transactions to the same recipient.';
 const String quickAccessAccountPreviewPlaceholderAsset =
     'assets/images/tutorials/quick_access_account_blurred.webp';
 const String quickAccessAccountPreviewCacheKey =

@@ -299,11 +299,15 @@ class AutoCategorizationRulesImportResult {
   final int importedRuleGroups;
   final int importedRules;
 
+  /// What the imported rules filled in among the transactions there are.
+  final FilledInTransactions filledIn;
+
   const AutoCategorizationRulesImportResult({
     required this.createdCategories,
     required this.matchedCategories,
     required this.importedRuleGroups,
     required this.importedRules,
+    this.filledIn = FilledInTransactions.none,
   });
 
   bool get importedAnything => importedRules > 0;

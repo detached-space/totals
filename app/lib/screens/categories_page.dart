@@ -138,10 +138,17 @@ class _CategoriesPageState extends State<CategoriesPage>
     );
     if (result == null || !mounted) return;
 
+    final provider = Provider.of<TransactionProvider>(context, listen: false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(_buildAutoCategorizationImportMessage(result)),
         behavior: SnackBarBehavior.floating,
+        action: result.filledIn.isEmpty
+            ? null
+            : SnackBarAction(
+                label: context.l10nTextRead('Undo'),
+                onPressed: () => provider.takeBackFilledIn(result.filledIn),
+              ),
       ),
     );
   }
@@ -163,8 +170,18 @@ class _CategoriesPageState extends State<CategoriesPage>
         ? ', ${context.l10nTextRead('created')} '
             '${result.createdCategories} $categoryLabel'
         : '';
+    final earlier = result.filledIn.count;
+    final earlierText = switch (earlier) {
+      0 => '',
+      1 => ' ${context.l10nTextRead('1 earlier transaction categorized.')}',
+      _ => ' ${context.l10nFilledRead(
+          '{count} earlier transactions categorized.',
+          {'count': earlier},
+        )}',
+    };
     return '${context.l10nTextRead('Imported')} '
-        '${result.importedRuleGroups} $ruleLabel$createdCategoryText.';
+        '${result.importedRuleGroups} $ruleLabel$createdCategoryText.'
+        '$earlierText';
   }
 
   @override

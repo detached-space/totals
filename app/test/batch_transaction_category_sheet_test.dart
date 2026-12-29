@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,10 @@ import 'package:totals/providers/theme_provider.dart';
 import 'package:totals/providers/transaction_provider.dart';
 
 void main() {
+  setUpAll(() => dotenv.loadFromString(
+        envString: 'SHARED_EXPENSES_URL=http://localhost.invalid',
+      ));
+
   testWidgets('creates and selects a category from the batch sheet',
       (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});

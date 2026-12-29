@@ -697,7 +697,12 @@ class AppLocalizations {
     "Category name": "የምድብ ስም",
     "Manage transaction categories": "የትራንዛክሽን ምድቦችን ያስተዳድሩ",
     "Transaction categorized successfully.": "ትራንዛክሽን በተሳካ ሁኔታ ተመድቧል።",
-    "Auto-categorize future transactions": "የወደፊት ትራንዛክሽኖችን በራስ-ሰር መድብ",
+    "Auto-categorize past and future transactions": "ያለፉና የወደፊት ትራንዛክሽኖችን በራስ-ሰር መድብ",
+    "{category} added to 1 earlier transaction": "{category} ለ1 ቀደም ያለ ትራንዛክሽን ተጨምሯል",
+    "{category} added to {count} earlier transactions": "{category} ለ{count} ቀደም ያሉ ትራንዛክሽኖች ተጨምሯል",
+    "Could not categorize the earlier transactions": "ቀደም ያሉትን ትራንዛክሽኖች መመደብ አልተቻለም",
+    "1 earlier transaction categorized.": "1 ቀደም ያለ ትራንዛክሽን ተመድቧል።",
+    "{count} earlier transactions categorized.": "{count} ቀደም ያሉ ትራንዛክሽኖች ተመድበዋል።",
     "Dismiss categories you do not want to remember":
         "ማስታወስ የማይፈልጉትን ምድቦች ያስወግዱ",
     "Categorize by receiver automatically": "በተቀባይ በራስ-ሰር መድብ",
@@ -1568,8 +1573,8 @@ class AppLocalizations {
     "TIPS": "ጠቃሚ ምክሮች",
     "Totals reads SMS messages from your bank and automatically extracts transaction details like amount, date, and balance.":
         "Totals ከባንክዎ የሚመጡ የኤስኤምኤስ መልዕክቶችን ያነባል እና መጠን፣ ቀን እና ቀሪ ሂሳብ ያሉ የትራንዛክሽን ዝርዝሮችን በራስ-ሰር ያወጣል።",
-    "Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize future transactions to the same recipient.":
-        "ዝርዝሩን ለመክፈት ማንኛውንም ትራንዛክሽን ይንኩ፣ ከዚያ ምድብ ይምረጡ። Totals ያስታውሳል እና ወደፊት ለዚያው ተቀባይ የሚሆኑ ትራንዛክሽኖችን በራስ-ሰር ይመድባል።",
+    "Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize past and future transactions to the same recipient.":
+        "ዝርዝሩን ለመክፈት ማንኛውንም ትራንዛክሽን ይንኩ፣ ከዚያ ምድብ ይምረጡ። Totals ያስታውሳል እና ለዚያው ተቀባይ የተደረጉ ያለፉና የወደፊት ትራንዛክሽኖችን በራስ-ሰር ይመድባል።",
     "Yes. Totals automatically detects accounts from your SMS and tracks each one separately. You can view balances and transactions per account.":
         "አዎ። Totals አካውንቶችን ከኤስኤምኤስዎ በራስ-ሰር ያገኛል እና እያንዳንዱን ለብቻ ይከታተላል። ቀሪ ሂሳቦችን እና ትራንዛክሽኖችን በአካውንት ማየት ይችላሉ።",
     "Go to Settings > Export Data. You can save the file directly or share it with other apps.":

@@ -6,6 +6,7 @@ import 'package:totals/_redesign/screens/loans_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/_redesign/widgets/reimbursement_link_sheet.dart';
+import 'package:totals/_redesign/widgets/rule_fill_in.dart';
 import 'package:totals/_redesign/widgets/transaction_split_sheet.dart';
 import 'package:totals/models/category.dart';
 import 'package:totals/models/transaction.dart';
@@ -759,6 +760,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
   bool _showNewCategoryForm = false;
   bool _showColorChoices = false;
   bool _isApplyingCategory = false;
+  late final RuleFillIn _ruleFillIn = RuleFillIn(_provider);
   bool _autoCategorizeFutureTransactions = false;
   String _draftColorKey = _kCategoryColorOptions.first.key;
   List<int> _autoCategorizationDraftCategoryIds = const [];
@@ -894,16 +896,21 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
 
     if (_autoCategorizeFutureTransactions &&
         _autoCategorizationDraftCategoryIds.isNotEmpty) {
-      await _provider.syncAutoCategorizationRulesForSelection(
-        transaction: _tx,
-        categoryIds: _autoCategorizationDraftCategoryIds,
-        primaryCategoryId: _resolveAutoCategorizationPrimaryCategoryId(
-          _autoCategorizationDraftCategoryIds,
+      await _ruleFillIn.follow(
+        context,
+        _tx,
+        rule: _provider.syncAutoCategorizationRulesForSelection(
+          transaction: _tx,
+          categoryIds: _autoCategorizationDraftCategoryIds,
+          primaryCategoryId: _resolveAutoCategorizationPrimaryCategoryId(
+            _autoCategorizationDraftCategoryIds,
+          ),
+          shouldAutoCategorize: true,
         ),
-        shouldAutoCategorize: true,
       );
     } else if (hadExistingRules) {
       await _provider.clearAutoCategorizationRuleForTransaction(_tx);
+      await _ruleFillIn.drop();
     }
   }
 
@@ -1902,7 +1909,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                     children: [
                       Text(
                         context.l10nText(
-                          'Auto-categorize future transactions',
+                          'Auto-categorize past and future transactions',
                         ),
                         style: TextStyle(
                           color: AppColors.textPrimary(context),

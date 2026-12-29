@@ -2289,8 +2289,8 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
       'question': 'How do I categorize transactions?',
       'answer':
           'Tap any transaction to open its details, then choose a category. '
-              'Totals will remember and auto-categorize future transactions '
-              'to the same recipient.',
+              'Totals will remember and auto-categorize past and future '
+              'transactions to the same recipient.',
     },
     {
       'icon': 'account',
