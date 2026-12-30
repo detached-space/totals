@@ -144,7 +144,10 @@ void main() {
     expect(tabs.source.prepared, isEmpty);
     final pending = tabs.source.loading = Completer<void>();
     await tester.tap(card);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    await tester.pump(const Duration(seconds: 1));
     expect(find.byType(WrappedOpening), findsOneWidget);
     expect(tabs.source.loads, 1);
     pending.complete();

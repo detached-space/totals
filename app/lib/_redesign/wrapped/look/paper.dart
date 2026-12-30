@@ -5,6 +5,7 @@ abstract final class Paper {
   static const cream = Color(0xfff6eedb);
   static const green = Color(0xff1f6b4f);
   static const ink = Color(0xff1e2320);
+  static const sun = Color(0xfff8bf2f);
   static final _ethiopic = RegExp(r'[\u1200-\u139F]');
 
   static TextStyle type(BuildContext context, String text, double size,

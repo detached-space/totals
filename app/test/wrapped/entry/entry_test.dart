@@ -8,6 +8,7 @@ import 'package:totals/_redesign/wrapped/entry/wrapped_door.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_opening.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_preview.dart';
 import 'package:totals/_redesign/wrapped/film/wrapped_film.dart';
+import 'package:totals/_redesign/wrapped/look/growing_line.dart';
 import 'package:totals/_redesign/wrapped/sound/wrapped_audio.dart';
 import 'package:totals/_redesign/wrapped/player/wrapped_player.dart';
 
@@ -78,6 +79,21 @@ Future<void> _tap(WidgetTester tester, [Finder? door]) async {
   }
 }
 
+/// The year unwinds from the paper into the film's first picture.
+Future<void> _unwind(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 460));
+  for (var i = 0; i < 4; i++) {
+    await tester.pump();
+  }
+}
+
+GrowingLine _line(WidgetTester tester) => tester
+    .widgetList<CustomPaint>(find.byType(CustomPaint))
+    .map((paint) => paint.painter)
+    .whereType<GrowingLine>()
+    .single;
+
 void main() {
   testWidgets('a tap opens the film, and closing it leads back to Home',
       (tester) async {
@@ -92,9 +108,7 @@ void main() {
     expect(_home, findsOneWidget);
     expect(_film, findsNothing);
     await tester.pump(const Duration(milliseconds: 300));
-    for (var i = 0; i < 4; i++) {
-      await tester.pump();
-    }
+    await _unwind(tester);
     expect(_film, findsOneWidget);
     expect(_waiting, findsNothing);
     final audio = tester.widget<WrappedPlayer>(_film).audio! as TestAudio;
@@ -142,26 +156,106 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 300));
       expect(_waiting, reduced ? findsOneWidget : findsNothing);
-      await tester.pump(const Duration(milliseconds: 1500));
+      // The stem never says that it is done before it is.
+      final progress = _line(tester).progress;
+      var before = progress.value;
+      Future<void> grows() async {
+        await tester.pump(const Duration(milliseconds: 750));
+        expect(progress.value, inExclusiveRange(before, 1));
+        before = progress.value;
+      }
+
+      await grows();
+      await grows();
       expect(_waiting, findsOneWidget);
       expect(slow.order, ['film']);
       slow.plan.complete(TestPlan(tinyYear()));
       await tester.pump();
       expect(slow.order, ['film', 'sound']);
+      await grows();
       expect(_film, findsNothing);
       slow.mix.complete(TestAudio());
-      // The dot lands first, which takes less than a beat.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 640));
-      await tester.pump(const Duration(milliseconds: 160));
-      for (var i = 0; i < 4; i++) {
-        await tester.pump();
+      if (!reduced) {
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(progress.value, 1);
+        expect(_film, findsNothing);
       }
+      await _unwind(tester);
       expect(_film, findsOneWidget);
       expect(find.text('Play film'), reduced ? findsOneWidget : findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('the film goes on exactly where the year unwinds to',
+      (tester) async {
+    phone(tester);
+    for (final zoom in [1.0, .9, 1.5]) {
+      await preferences();
+      final slow = _Slow(), plan = TestPlan(tinyYear());
+      await tester.pumpWidget(host(doors(slow.library), zoom: zoom));
+      await tester.pumpAndSettle();
+      await _tap(tester);
+      await tester.pump(const Duration(seconds: 1));
+      slow.plan.complete(plan);
+      slow.mix.complete(TestAudio());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 440));
+      expect(plan.lead.first, 0);
+      expect(plan.lead.last, inExclusiveRange(.95, 1));
+      expect(plan.frames, isEmpty);
+      final (room, size) = (plan.painted!.insets, plan.size);
+      await tester.pump(const Duration(milliseconds: 20));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      expect(_film, findsOneWidget);
+      expect(plan.frames.first, 0);
+      expect(plan.painted!.insets, room);
+      expect(plan.size, size);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('closing it while the year unwinds opens no film',
+      (tester) async {
+    phone(tester);
+    await preferences();
+    final slow = _Slow(), audio = TestAudio();
+    await tester.pumpWidget(host(doors(slow.library)));
+    await tester.pumpAndSettle();
+    await _tap(tester);
+    slow.plan.complete(TestPlan(tinyYear()));
+    slow.mix.complete(audio);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_line(tester).paper.leaving.value, greaterThan(0));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_film, findsNothing);
+    expect(_home, findsOneWidget);
+    expect(audio.disposed, isTrue);
+    expect(await slow.watched, isFalse);
+  });
+
+  testWidgets('the next opening goes on with other things', (tester) async {
+    phone(tester);
+    final seen = <int>[];
+    for (var i = 0; i < 2; i++) {
+      await preferences();
+      final slow = _Slow();
+      await tester.pumpWidget(host(doors(slow.library)));
+      await tester.pumpAndSettle();
+      await _tap(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 900));
+      seen.add(_line(tester).paper.first);
+      await slow.close(tester);
+    }
+    expect(seen.first, isNot(seen.last));
+  });
 
   for (final paused in [false, true]) {
     testWidgets(
@@ -274,7 +368,7 @@ void main() {
     expect(taps, 1);
     final before = source.loads;
     lookup.complete(4);
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(source.loads, before + 1);

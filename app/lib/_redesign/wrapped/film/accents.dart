@@ -50,19 +50,7 @@ extension _Accents on _Story {
           }
         case WrappedScene.hour:
           land(1, 58);
-          final simultaneous = <int, int>{};
-          for (final m in year.openedAt.values) {
-            simultaneous[m] = (simultaneous[m] ?? 0) + 1;
-          }
-          for (final b in daylight.blades) {
-            final n = simultaneous[year.openedAt[b.day]]!;
-            cues.add(WrappedCue(
-                at: _bt(c.beat + b.land),
-                kind: WrappedCueKind.tick,
-                level: -23 - 20 * math.log(n) / math.ln10,
-                pan: (b.p.$1 - 270) / 550));
-          }
-          land(8, 65, heavy: true);
+          land(4, 65, heavy: true);
         case WrappedScene.people:
           for (var i = 0; i < year.people.length; i++) {
             land(2.0 + i, i == 0 ? 65 : 70, heavy: i == 0);

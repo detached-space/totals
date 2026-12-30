@@ -84,7 +84,7 @@ class _Story {
   late final payFlower = _PayFlower(flowers.last);
   late final roots = _Roots(year.accounts);
   late final meadow = _Meadow(year.bills);
-  late final daylight = _Daylight(this);
+  late final clockFlower = _ClockFlower(this);
   late final handLeaves = _Order()
     ..blades.addAll([
       for (final (j, i) in script.paid.indexed)

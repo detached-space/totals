@@ -158,11 +158,17 @@ void main() {
       await shot('${13 + i}-opening');
     }
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 90));
+      await shot('${22 + i}-unwinding');
+    }
+    await tester.pump(const Duration(milliseconds: 200));
     for (var i = 0; i < 4; i++) {
       await tester.pump();
     }
     expect(find.byType(WrappedPlayer), findsOneWidget);
-    // Longer waits: the dot at three moments of its hop, then with words.
+    // Longer waits: three things the paper turns into, then with words.
     for (final am in [false, true]) {
       final loading = Completer<WrappedAudio?>();
       await show(
@@ -174,15 +180,13 @@ void main() {
               preferences: prefs),
           dark: am,
           am: am);
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.pump(const Duration(milliseconds: 630));
       if (!am) {
-        for (final (i, wait) in [60, 120, 160].indexed) {
-          await tester.pump(Duration(milliseconds: wait));
-          await shot('0${2 + i}-dot');
+        for (var i = 0; i < 3; i++) {
+          await tester.pump(const Duration(milliseconds: 560));
+          await shot('0${2 + i}-paper');
         }
       }
-      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pump(const Duration(milliseconds: 1800));
       expect(find.text(am ? 'በመዘጋጀት ላይ' : 'Getting ready'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 100));
       await shot(am ? '09-amharic' : '19-getting-ready');

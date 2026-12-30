@@ -30,7 +30,7 @@ void main() {
     final changed = fullYear();
     source.year = changed;
     await tester.tap(find.text('Your 2026 is ready'));
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(source.loads, 2);

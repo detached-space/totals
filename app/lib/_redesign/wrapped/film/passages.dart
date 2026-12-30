@@ -5,7 +5,7 @@ extension _Passages on _Story {
   _Order orderBefore(_Cut c) => switch (c.before?.scene) {
         WrappedScene.categories => collage,
         WrappedScene.places => scroll,
-        WrappedScene.hour => daylight,
+        WrappedScene.hour => clockFlower,
         _ => standing,
       };
 
@@ -40,16 +40,12 @@ extension _Passages on _Story {
           _green,
         WrappedScene.person || WrappedScene.people => _blueInk,
         WrappedScene.loans => _rasp,
-        WrappedScene.hour => daylight.light(10).top,
+        WrappedScene.hour => _ink,
         _ => _paper,
       };
   Color topAt(double time) {
     final c = reel.at(time);
     if (c == null) return pageAt((270, 0), time).color;
-    if (c.scene == WrappedScene.hour) {
-      if (time < c.start + .59 && !sheet(c).has((270, 0), time)) return background(c.before?.scene);
-      return daylight.light(c.local(time)).top;
-    }
     if (c.source != null && (c.before?.source != null || c.before == null)) {
       return pageAt((270, 0), reel.sourceTime(c, time)).color;
     }
@@ -66,7 +62,7 @@ extension _Passages on _Story {
         case WrappedScene.places:
           scroll;
         case WrappedScene.hour:
-          daylight;
+          clockFlower;
         case WrappedScene.people:
           signatures;
         case WrappedScene.shared:
@@ -213,13 +209,13 @@ extension _Directions on _Frame {
           if (d.quiet) put(1, art.leaves[d.i], _Page.blue.dim, d.stem, 0, .83 * weight);
         }
       }
-      if (source is _Daylight) nightStems(beat);
+      if (source is _ClockFlower) flowerOver(beat);
       final spent = <int>{};
       for (final b in source.blades) {
         final i = b.day, trip = s.marks[i]?.flight;
         if (trip != null && spent.add(i)) {
-          toLetter(b, trip, false);
-        } else {
+          toLetter(b, trip, source is _ClockFlower);
+        } else if (source is! _ClockFlower) {
           final drop = s01((beat - 4 - (i % 19) * .028) / 1.3);
           if (drop < 1) {
             blade(b, at: _offset(b.p, 0, drop * 44), scale: 1 - drop, color: _Page.blue.dim);

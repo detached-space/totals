@@ -123,7 +123,9 @@ class Probe implements FilmProbe {
     if ((d > 48 || d > 19 && kick > 17) && length > 1 && old.size > 1 && kind != 'ball') {
       issue('jump $kind', '$i $d');
     }
-    if (delta > math.max(12, old.size * .48) && kind != 'ball') {
+    // A petal of the clock begins under the eye, 42 from the centre.
+    final isHidden = kind == 'petal' && scene == 'hour' && old.size < 42;
+    if (delta > math.max(12, old.size * .48) && kind != 'ball' && !isHidden) {
       issue('size $kind', '$i ${old.size} to $length');
     }
     if ((aDiff > 1.35 || aDiff > .56 && spin > .54) &&
@@ -213,11 +215,10 @@ class Probe implements FilmProbe {
       final allowed = switch (scene) {
         'smallestDay' => const {'small', 'giant'},
         'categories' => const {'cut'},
-        'hour' => const {'blade', 'quiet'},
         'shared' => const {'clover'},
         'accounts' => const {'root'},
         'fees' => const {'root', 'nodule'},
-        'pay' => const {'petal'},
+        'pay' || 'hour' => const {'petal'},
         _ => const {'blade'}
       };
       for (final mark in current.keys) {

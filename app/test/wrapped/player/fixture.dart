@@ -19,6 +19,7 @@ class TestPlan implements WrappedFilmPlan {
   final int count;
   final WrappedYear year;
   final frames = <double>[];
+  final lead = <double>[];
   WrappedFilmOptions? painted;
   final pages = <int>[];
   Size? size;
@@ -60,6 +61,14 @@ class _TestFilm implements WrappedFilm {
     plan.painted = options;
     plan.size = size;
     canvas.drawColor(pageColorAt(t), BlendMode.src);
+  }
+
+  @override
+  void paintLead(Canvas canvas, Size size, Offset from, double k) {
+    plan.lead.add(k);
+    plan.painted = options;
+    plan.size = size;
+    canvas.drawColor(pageColorAt(0), BlendMode.src);
   }
 
   @override

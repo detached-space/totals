@@ -47,7 +47,7 @@ part 'nesting.dart';
 part 'categories.dart';
 part 'scroll.dart';
 part 'places.dart';
-part 'daylight.dart';
+part 'clock_flower.dart';
 part 'hour.dart';
 part 'sprigs.dart';
 part 'decorous.dart';
@@ -106,13 +106,17 @@ class _Film implements WrappedFilm {
   void paint(Canvas canvas, Size size, double t) =>
       _draw(canvas, size, clamp(t, 0, seconds), false);
   @override
+  void paintLead(Canvas canvas, Size size, Offset from, double k) =>
+      _draw(canvas, size, 0, false, lead: (from, k));
+  @override
   void paintCover(Canvas canvas, Size size) => _draw(canvas, size, seconds, true);
   @override
   void paintPage(Canvas canvas, Size size, WrappedChapter chapter) =>
       chapter.scene == WrappedScene.lastPage
           ? paintCover(canvas, size)
           : _draw(canvas, size, chapter.stillAt, false, signed: true);
-  void _draw(Canvas canvas, Size size, double t, bool cover, {bool signed = false}) {
+  void _draw(Canvas canvas, Size size, double t, bool cover,
+      {bool signed = false, (Offset, double)? lead}) {
     final e = options.insets;
     final w = size.width - (cover ? 0 : e.horizontal), h = size.height - (cover ? 0 : e.vertical);
     final scale = math.min(w / 540, h / 960);
@@ -133,6 +137,9 @@ class _Film implements WrappedFilm {
         Rect.fromLTWH(-x / scale, -y / scale, size.width / scale, size.height / scale),
         signed: signed);
     frame.probe = probe;
+    if (lead case (final from, final k)?) {
+      frame.lead = (((from.dx - x) / scale, (from.dy - y) / scale), clamp(k));
+    }
     frame.play(cut, t);
     canvas.restore();
     calls = frame.calls;
@@ -178,6 +185,13 @@ void wrappedObserve(WrappedFilm film, FilmProbe? probe) => (film as _Film).probe
     nameLeaves: s.writing?.leaves ?? const []
   );
 }
+
+/// The petals of the page about the time of day, from the back to the front.
+@visibleForTesting
+List<({int hour, int days, double length, bool main})> wrappedPetals(WrappedFilm film) => [
+      for (final p in (film as _Film).story.clockFlower.layers)
+        (hour: p.hour, days: p.days, length: p.length, main: p.isMain)
+    ];
 
 @visibleForTesting
 int wrappedShapeCount(WrappedFilm film) => (film as _Film).shapes;

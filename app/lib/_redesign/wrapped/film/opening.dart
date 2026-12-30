@@ -124,6 +124,25 @@ class _Opening {
     return (_offset(q.c, ox + q.dx * out, oy + q.dy * out), x * z * m, y * z * m);
   }
 
+  // Before the film begins, all its days are still in one dot. The spiral winds
+  // out of it, the outer turns first, until it is the first picture.
+  (P, double, double) unwind(_Dot q, (P, double, double) pose, (P, double) lead) {
+    final (to, x, y) = pose;
+    final (from, k) = lead;
+    final late = .2 * q.i / 364, u = clamp((k - late) / (1 - late));
+    if (x < .01 || u == 0) return (from, 0, 0);
+    const middle = (280.0, 352.0);
+    final out = 1 - _pow(1 - u, 2.6) + .16 * u * math.sin(math.pi * u);
+    final p = _rotate(to, middle, -2.6 * (1 - u) * (1 - u), out);
+    final c = _lerp(from, middle, s01(u / .8));
+    final seed = math.min(1.0, 6 / q.r), grown = s01(u / .55), shown = math.min(1.0, u / .05);
+    return (
+      _offset(p, c.$1 - middle.$1, c.$2 - middle.$2),
+      mix(seed, x, grown) * shown,
+      mix(seed, y, grown) * shown
+    );
+  }
+
   _Move drop(double t) {
     if (t < stop) {
       final p = position(t),

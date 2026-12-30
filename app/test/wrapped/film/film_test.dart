@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/_redesign/wrapped/film/film.dart';
@@ -65,6 +67,27 @@ void main() {
       plain.paint(canvas, size, 30.25);
       rec.endRecording().dispose();
     }
+  });
+  test('The year unwinds from a point into the first picture', () async {
+    final p = await prepareWrappedFilm(sampleYear());
+    const size = Size(390, 844);
+    final film = p.film(const WrappedFilmOptions(insets: EdgeInsets.only(top: 70, bottom: 20)));
+    Future<Uint8List> picture(void Function(Canvas) paint) async {
+      final rec = PictureRecorder();
+      paint(Canvas(rec));
+      final image = await rec.endRecording().toImage(390, 844);
+      final bytes = Uint8List.sublistView((await image.toByteData())!);
+      image.dispose();
+      return bytes;
+    }
+
+    Future<Uint8List> lead(double k) =>
+        picture((canvas) => film.paintLead(canvas, size, const Offset(195, 400), k));
+    final first = await picture((canvas) => film.paint(canvas, size, 0));
+    expect(await lead(1), first);
+    // At first there is nothing on the page, not even the title.
+    expect((await lead(0)).buffer.asUint32List().toSet(), hasLength(1));
+    expect(await lead(.5), isNot(first));
   });
   test('Short year with no optional scenes', () async {
     await sweep(oddYears()['none']!, 'none');

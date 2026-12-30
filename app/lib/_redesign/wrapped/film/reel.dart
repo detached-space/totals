@@ -45,7 +45,7 @@ class _Reel {
     }
     if (y.categories.isNotEmpty) add(WrappedScene.categories, 12, 9.5);
     if (y.places.isNotEmpty) add(WrappedScene.places, 16, 14);
-    if (y.openedAt.isNotEmpty) add(WrappedScene.hour, 12, 10);
+    if (y.openedAt.isNotEmpty) add(WrappedScene.hour, 8, 6.8);
     if (script.named) add(WrappedScene.person, 12, 35.6, _blue);
     if (y.people.isNotEmpty) add(WrappedScene.people, 12, 9);
     if (y.bills.isNotEmpty) add(WrappedScene.shared, 12, 10);
@@ -120,7 +120,9 @@ class _Reel {
     String sentence(_Cut c) {
       // Speak the exact interval, including am/pm across noon or midnight.
       if (c.scene == WrappedScene.hour) {
-        return '${year.peakLeaves} leaves opened from ${_clockHour(year.peakFromHour)} to ${_clockHour(year.peakToHour)}.';
+        final answer = copy(c.scene, amounts);
+        return '${answer.first} ${answer.second} '
+            '${year.peakLeaves} of ${year.openedAt.length} days, from ${_clockHour(year.peakFromHour)} to ${_clockHour(year.peakToHour)}.';
       }
       if (c.source != null &&
           c.scene != WrappedScene.stayed &&

@@ -30,8 +30,6 @@ class _Art {
   int backdropShapes = 0;
   final type = _Type();
   final tags = <_Order, List<_Label>>{};
-  late final horizon = _Horizon();
-  late final disc = _path(_disc()), sunrise = _path(_rising());
   late final cutNames = inscriptions();
   Path path(Shape shape) => cache[shape] ??= _path(shape);
   Path cached(Object key, Shape Function() make) => cache[key] ??= _path(make());
@@ -114,6 +112,7 @@ class _Frame with _PathTransform {
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
   _Cut? cut;
+  (P, double)? lead;
   bool foreground = false, illustrationOnly = false;
   int calls = 0, shapes = 0;
   FilmProbe? probe;
@@ -274,7 +273,8 @@ class _Frame with _PathTransform {
     final at = o.position(math.min(t, o.stop));
     for (final q in o.dots) {
       if (t > o.start && q.p > at) break;
-      final (p, x, y) = o.pose(q, t, at);
+      final pose = o.pose(q, t, at);
+      final (p, x, y) = lead == null ? pose : o.unwind(q, pose, lead!);
       probe?.mark('opening', q.i, p, 0, q.r * x, q.r * y, _paper);
       put(0, art.dots[q.i], _paper, p, 0, x, y);
     }

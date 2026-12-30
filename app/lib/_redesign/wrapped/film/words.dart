@@ -9,8 +9,11 @@ extension _Caption on _Frame {
       return;
     }
     if (t < 3.2) {
-      line(script.title, 706, null, 2.96, _paper);
-      line('before it happened.', 756, null, 2.96, _paper);
+      // The title comes in while the year unwinds. When the film begins it is there.
+      double? start(double from) =>
+          lead == null ? null : -.4 * (lead!.$2 - from) / (1 - from);
+      line(script.title, 706, start(.25), 2.96, _paper);
+      line('before it happened.', 756, start(.45), 2.96, _paper);
       note('one dot for each day', 176, 612, _bt(1.5) - .04, 2.72, _paper, duration: .3);
       final q = s.opening.dots.first, p = q.c, r = q.r;
       final path = Path()

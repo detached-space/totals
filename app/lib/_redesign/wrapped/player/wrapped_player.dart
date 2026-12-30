@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import 'wrapped_controls.dart';
 import 'wrapped_end.dart';
 import 'wrapped_picture.dart';
 import 'wrapped_preferences.dart';
+import 'wrapped_room.dart';
 import 'wrapped_route.dart';
 import 'wrapped_share.dart';
 import 'wrapped_sign.dart';
@@ -252,23 +252,10 @@ class _WrappedPlayerState extends State<WrappedPlayer>
     return PopScope<void>(onPopInvokedWithResult: (popped, _) {
       if (popped) _clock.pause();
     }, child: Material(child: LayoutBuilder(builder: (context, box) {
-      final view = View.of(context);
-      // The application zoom transforms the navigator but leaves system padding in dp.
-      final unit =
-          box.maxWidth * view.devicePixelRatio / view.physicalSize.width;
-      final padding = MediaQuery.paddingOf(context) * unit;
       final failed = _error != null && _sheet.value == 0;
-      final top = padding.top +
-          (WrappedControls.height +
-                  (failed ? WrappedControls.errorHeight : 0)) *
-              unit;
-      // On short screens borrow only the empty edge above the film's header.
-      final excess = math.max(0.0, top + padding.bottom - box.maxHeight * .12);
-      final margin = math.min(8 * unit, excess / 2);
-      final insets = _stills
-          ? EdgeInsets.zero
-          : padding.copyWith(
-              top: top - margin, bottom: math.max(0, padding.bottom - margin));
+      final room = WrappedRoom(context, box.biggest, failed: failed);
+      final unit = room.unit, padding = room.padding;
+      final insets = _stills ? EdgeInsets.zero : room.insets;
       final showAmounts = widget.preferences.amounts;
       if (_drawing?.options.insets != insets ||
           _drawing?.options.showAmounts != showAmounts) {
@@ -297,7 +284,7 @@ class _WrappedPlayerState extends State<WrappedPlayer>
                 Stack(fit: StackFit.expand, children: [
                   if (_stills)
                     Padding(
-                        padding: padding.copyWith(top: top),
+                        padding: padding.copyWith(top: room.top),
                         child: GestureDetector(
                           excludeFromSemantics: true,
                           onTap: _clearError,
@@ -351,16 +338,23 @@ class _WrappedPlayerState extends State<WrappedPlayer>
                     top: padding.top,
                     left: padding.left,
                     right: padding.right,
-                    child: WrappedControls(
-                      clock: _clock,
-                      sheet: _sheet,
-                      failed: failed,
-                      ink: ink,
-                      share: _sharing ? null : _share,
-                      unit: unit,
-                      stills: _stills,
-                      showAmounts: showAmounts,
-                      toggleAmounts: _toggleAmounts,
+                    // The picture is there already. Only these are new.
+                    child: TweenAnimationBuilder(
+                      tween: Tween(begin: _reduced ? 1.0 : 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 300),
+                      builder: (_, opacity, child) =>
+                          Opacity(opacity: opacity, child: child),
+                      child: WrappedControls(
+                        clock: _clock,
+                        sheet: _sheet,
+                        failed: failed,
+                        ink: ink,
+                        share: _sharing ? null : _share,
+                        unit: unit,
+                        stills: _stills,
+                        showAmounts: showAmounts,
+                        toggleAmounts: _toggleAmounts,
+                      ),
                     ),
                   ),
                 ]))),

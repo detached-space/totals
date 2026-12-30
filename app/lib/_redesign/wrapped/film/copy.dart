@@ -63,8 +63,8 @@ extension _Sentences on _Reel {
         return _Copy('You left leaves', 'in ${_count(n)} places.',
             since == null ? most : '$most since ${_date(since)}');
       case WrappedScene.hour:
-        return _Copy('Most leaves opened', _aroundHour(hour),
-            '${y.peakLeaves} of ${y.openedAt.length}, between ${_hourNumber(y.peakFromHour)} and ${_hourNumber(y.peakToHour)}');
+        return _Copy('You usually pay', _aroundHour(hour),
+            '${y.peakLeaves} of ${y.openedAt.length} days, between ${_hourNumber(y.peakFromHour)} and ${_hourNumber(y.peakToHour)}');
       case WrappedScene.people:
         return _Copy(
             'These ${_count(y.people.length)}',

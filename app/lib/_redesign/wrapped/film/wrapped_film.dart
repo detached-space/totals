@@ -30,6 +30,10 @@ abstract class WrappedFilm {
   /// fills the screen; the drawing keeps clear of [WrappedFilmOptions.insets].
   void paint(Canvas canvas, Size size, double t);
 
+  /// The moment before the first. The days of the year unwind from one place on
+  /// the screen, [from], and at [k] 1 they are where `paint` has them at 0.
+  void paintLead(Canvas canvas, Size size, Offset from, double k);
+
   /// The picture of the year: the finished vine, no name and no amount.
   void paintCover(Canvas canvas, Size size);
 

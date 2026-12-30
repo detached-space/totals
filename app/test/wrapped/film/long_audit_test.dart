@@ -12,7 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadFonts);
   final audit = Platform.environment['LONG_AUDIT'];
-  test('The giant bends at its foot and days wait for sunrise on their stems', () async {
+  test('The giant bends at its foot and no petal is out before its hour', () async {
     final year = longYear();
     final film = (await prepareWrappedFilm(year)).film(const WrappedFilmOptions());
     final probe = Probe(film);
@@ -41,9 +41,8 @@ void main() {
     final found = probe.current[('small', year.smallestDay!)]!;
     expect(found.color, before.color);
     expect(found.p.$2, lessThan(aside.p.$2));
-    at(WrappedScene.hour, 1.4);
-    expect(probe.current.keys.where((k) => k.$1 == 'bud').length, year.openedAt.length);
-    expect(probe.current.keys.any((k) => k.$1 == 'blade'), isFalse);
+    at(WrappedScene.hour, 1.5);
+    expect(probe.current.keys.any((k) => k.$1 == 'petal'), isFalse);
     expect(probe.messages, isEmpty);
   });
   test('The camera passes the actual days and stops at the correct end of a month', () async {
@@ -137,14 +136,14 @@ void main() {
           WrappedScene.accounts => 'root',
           WrappedScene.fees => 'nodule',
           WrappedScene.shared => 'clover',
-          WrappedScene.pay => 'petal',
+          WrappedScene.pay || WrappedScene.hour => 'petal',
           _ => 'blade'
         };
         final marks = p.current.keys.where((v) => v.$1 == kind);
         final expected = switch (c.scene) {
           WrappedScene.categories => year.categories.length,
           WrappedScene.places => year.places.fold(0, (s, c) => s + c.paid.length),
-          WrappedScene.hour => year.openedAt.length,
+          WrappedScene.hour => 12,
           WrappedScene.people => year.people.fold(0, (s, c) => s + c.paid.length),
           WrappedScene.shared => year.bills.fold(0, (s, c) => s + c.people),
           WrappedScene.accounts => year.accounts.fold(0, (s, c) => s + c.days.length),

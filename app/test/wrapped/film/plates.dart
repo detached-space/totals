@@ -10,6 +10,18 @@ const giantValues = [
   ('Other', 27300)
 ];
 
+/// Five times of the day that are nearly as busy as the busiest, two of them
+/// twelve hours apart.
+WrappedYear crowdedDay() {
+  final sample = longYear();
+  final dates = sample.openedAt.keys.toList();
+  const hours = [7, 7, 11, 11, 15, 15, 19, 19, 23, 23, 19];
+  return WrappedYear(
+      year: sample.year,
+      days: sample.days,
+      openedAt: {for (final (i, d) in dates.indexed) d: hours[i % hours.length] * 60 + i % 60});
+}
+
 /// The plates specify the counts at the busiest hour, not the dates.
 /// Put the remaining days evenly in the other 22 hours.
 WrappedYear plateYear(int hour, int peak, {bool other = false}) {

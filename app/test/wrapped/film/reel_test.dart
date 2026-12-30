@@ -108,8 +108,8 @@ void main() {
     final cc = f.chapters;
     expect(cc.map((c) => c.scene), WrappedScene.values);
     _check(y, cc);
-    expect(f.barsToLastPage, 46);
-    expect(f.seconds, closeTo(121.19, .01));
+    expect(f.barsToLastPage, 45);
+    expect(f.seconds, closeTo(118.67, .01));
     expect(cc.last.end, f.seconds);
     expect(f.cues.map((c) => c.at), orderedEquals(f.cues.map((c) => c.at).toList()..sort()));
     expect(f.pulses, orderedEquals([...f.pulses]..sort()));
@@ -122,7 +122,7 @@ void main() {
       'Groceries grew biggest. 171,800 birr',
       'in 14 places.',
       'Bole saw you most, on 96 days',
-      '77 leaves opened from 5 pm to 7 pm.',
+      'You usually pay around 6 in the evening. 77 of 312 days, from 5 pm to 7 pm.',
       'These five got the most leaves. 214,600 birr',
       'You shared 23 bills with 6 others.',
       'your part: 4,900 birr',

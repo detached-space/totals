@@ -86,13 +86,9 @@ extension _Preload on _Art {
       }
     }
     if (s.year.openedAt.isNotEmpty) {
-      yield sunrise;
-      yield disc;
-      for (final m in s.daylight.months) {
-        yield path(m.line);
-      }
-      for (final d in s.days) {
-        yield cached(('dawn', d.i), () => dot(3.6, d.i));
+      for (final p in s.clockFlower.layers) {
+        yield rimOfPetal(p);
+        yield petal(p);
       }
     }
     for (final q in s.signatures) {
