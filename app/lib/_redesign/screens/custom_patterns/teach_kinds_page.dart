@@ -63,6 +63,7 @@ class TeachKindsPage extends StatefulWidget {
     required this.source,
     required this.bank,
     this.initialExampleBody,
+    this.closesWithQuestion = false,
     this.addAccountNow = false,
     this.fromAddAccount = false,
   });
@@ -74,6 +75,10 @@ class TeachKindsPage extends StatefulWidget {
 
   /// Opens on the questions about this message, e.g. from Failed Parsings.
   final String? initialExampleBody;
+
+  /// Going back from that first question leaves this page too. For who came
+  /// for one message, from a notification, and never saw it.
+  final bool closesWithQuestion;
 
   /// Opens with the account form over it.
   final bool addAccountNow;
@@ -210,7 +215,7 @@ class _TeachKindsPageState extends State<TeachKindsPage> {
       round = null;
     }
     if (round != null) {
-      await _ask(round);
+      await _ask(round, isFirst: true);
       return;
     }
     setState(() => _isShown = true);
@@ -334,7 +339,7 @@ class _TeachKindsPageState extends State<TeachKindsPage> {
 
   // ── The questions ─────────────────────────────────────────────────────
 
-  Future<void> _ask(TeachRound round) async {
+  Future<void> _ask(TeachRound round, {bool isFirst = false}) async {
     if (_isAway) return;
     _isAway = true;
     // A note from the last answer would lie over the next ones.
@@ -360,6 +365,12 @@ class _TeachKindsPageState extends State<TeachKindsPage> {
     }
     final result = await answer;
     if (!mounted) return;
+    if (result == null && isFirst && widget.closesWithQuestion) {
+      // They leave together, this one blank: only the question is seen going.
+      setState(() => _isShown = false);
+      if (ModalRoute.of(context)!.isCurrent) Navigator.of(context).pop();
+      return;
+    }
     // "No money came in or went out" about messages that are read: their
     // payments would keep coming in.
     final isToStop =

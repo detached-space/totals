@@ -52,6 +52,14 @@ class OpenUnreadPaymentsIntent extends NotificationIntent {
   const OpenUnreadPaymentsIntent();
 }
 
+/// "Yes" to "Was this a transaction?", or a tap on that question: opens the
+/// questions that teach Totals to read this message.
+class AddUnreadPaymentIntent extends NotificationIntent {
+  final String questionId;
+
+  const AddUnreadPaymentIntent(this.questionId);
+}
+
 /// Opens a bank's accounts and payments on Money, over whatever is open:
 /// "See your payments" after teaching a bank.
 class OpenBankPaymentsIntent extends NotificationIntent {

@@ -8,9 +8,11 @@ import 'package:provider/provider.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/_redesign/screens/custom_patterns/add_unread_payment.dart';
 import 'package:totals/_redesign/screens/home_page.dart';
 import 'package:totals/_redesign/screens/lock_screen.dart';
 import 'package:totals/_redesign/screens/account_reparse_result_page.dart';
@@ -48,6 +50,7 @@ import 'package:totals/services/background_refresh_signal_service.dart';
 import 'package:totals/services/background_sync_signal_service.dart';
 import 'package:totals/services/connectivity_service.dart';
 import 'package:totals/services/data_sync/sync_service.dart';
+import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/sms_service.dart';
 import 'package:totals/services/widget_launch_intent_service.dart';
@@ -115,6 +118,7 @@ class RedesignShellState extends State<RedesignShell>
   OpenSharedExpensesIntent? _pendingSharedExpensesIntent;
   OpenAccountReparseResultIntent? _pendingReparseResultIntent;
   bool _pendingUnreadPayments = false;
+  FailedParseReviewQuestion? _pendingUnreadPayment;
 
   @override
   void initState() {
@@ -158,6 +162,8 @@ class RedesignShellState extends State<RedesignShell>
           unawaited(_handleAccountReparseResultNotification(intent));
         } else if (intent is OpenUnreadPaymentsIntent) {
           unawaited(_handleUnreadPaymentsNotification());
+        } else if (intent is AddUnreadPaymentIntent) {
+          unawaited(_handleAddUnreadPayment(intent.questionId));
         } else if (intent is OpenBankPaymentsIntent) {
           Navigator.of(context).popUntil((route) => route.isFirst);
           _openMoney((money) => money.openBank(intent.bankId));
@@ -359,6 +365,12 @@ class RedesignShellState extends State<RedesignShell>
       if (_pendingUnreadPayments) {
         _pendingUnreadPayments = false;
         unawaited(_openUnreadPayments());
+      }
+
+      final pendingUnreadPayment = _pendingUnreadPayment;
+      if (pendingUnreadPayment != null && mounted) {
+        _pendingUnreadPayment = null;
+        unawaited(addUnreadPayment(context, pendingUnreadPayment));
       }
 
       final pendingReparseResultIntent = _pendingReparseResultIntent;
@@ -727,6 +739,26 @@ class RedesignShellState extends State<RedesignShell>
       return;
     }
     await _openUnreadPayments();
+  }
+
+  /// "Yes": the message goes on the list of unread ones first, so it's kept
+  /// when the app doesn't get unlocked.
+  Future<void> _handleAddUnreadPayment(String questionId) async {
+    final question =
+        await FailedParseReviewService.instance.confirmCandidate(questionId);
+    final canTeach = await CustomPatternConstants.load();
+    if (!mounted) return;
+    // Answered before, or the bank has no account any more.
+    if (question == null || !canTeach) {
+      await _handleUnreadPaymentsNotification();
+      return;
+    }
+    if (!_isAuthenticated) {
+      _pendingUnreadPayment = question;
+      await _authenticateIfAvailable();
+      return;
+    }
+    await addUnreadPayment(context, question);
   }
 
   Future<void> _openUnreadPayments() async {

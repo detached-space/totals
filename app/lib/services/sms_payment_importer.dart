@@ -23,6 +23,7 @@ import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/data_sync/sync_enqueuer.dart';
 import 'package:totals/services/data_sync/sync_models.dart';
 import 'package:totals/services/fallback_sms_parser.dart';
+import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/sms_inbox.dart';
 import 'package:totals/utils/account_identity.dart';
@@ -896,10 +897,16 @@ class SmsPaymentImporter {
         typedReference: typedReference,
       );
 
-  /// Takes messages off Failed Parsings that are [read] by now. Left there,
-  /// they could only be tried again and found to be in Totals already.
+  /// Takes messages off Failed Parsings that are [read] by now, and the
+  /// questions about them down. Left there, they could only be tried again and
+  /// found to be in Totals already.
   Future<void> takeOffUnread(List<SmsPayment> read) async {
     if (read.isEmpty) return;
+    final texts = {
+      for (final payment in read)
+        if (payment.textKey case final text?) text,
+    };
+    await NotificationService.instance.dismissReadQuestions(bank.id, texts);
     final repository = FailedParseRepository();
     final waiting = [
       for (final failed in await repository.getAll())
@@ -912,8 +919,6 @@ class SmsPaymentImporter {
             ))
           failed,
     ];
-    if (waiting.isEmpty) return;
-    final texts = {for (final payment in read) payment.textKey};
     for (final failed in waiting) {
       final text = SmsTransactionSource.textKey(
         bankId: bank.id,

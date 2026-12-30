@@ -15,12 +15,12 @@ import 'package:totals/models/failed_parse.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
-import 'package:totals/services/bank_import_queue.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/sms_service.dart';
 import 'package:totals/services/taught_history_service.dart';
+import 'package:totals/services/unread_payments_service.dart';
 import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -440,19 +440,6 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     return null;
   }
 
-  /// Tries a message again once no import is at work on its bank. At the same
-  /// time, both could save it.
-  Future<ParseResult> _retryInTurn(
-    String body,
-    String address, {
-    DateTime? messageDate,
-  }) async {
-    Future<ParseResult> retry() =>
-        SmsService.retryFailedParse(body, address, messageDate: messageDate);
-    final bank = await SmsService.getRelevantBank(address);
-    return bank == null ? retry() : BankImportQueue.run(bank.id, retry);
-  }
-
   Future<void> _retrySingle(FailedParse item) async {
     if (_retrying) return;
     setState(() => _retrying = true);
@@ -460,7 +447,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     Object? error;
 
     try {
-      result = await _retryInTurn(
+      result = await UnreadPaymentsService.retry(
         item.body,
         item.address,
         messageDate: DateTime.tryParse(item.timestamp),
@@ -511,7 +498,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
       for (final item in oldestFirst) {
         try {
-          final result = await _retryInTurn(
+          final result = await UnreadPaymentsService.retry(
             item.body,
             item.address,
             messageDate: DateTime.tryParse(item.timestamp),

@@ -50,6 +50,8 @@ class NotificationService {
   static const String _counterpartyActionPrefix = 'txname:';
   static const String _sharedExpensesPayload = 'shared_expenses';
   static const String _unreadPaymentsPayload = 'unread_payments';
+  // The action of the "Yes" button, and what a tap on the question itself says.
+  static const String _addUnreadPaymentPrefix = 'fp|yes|';
   static const String _sharedExpensesPayloadPrefix = 'shared_expenses:';
   static const String _accountReparseResultPayloadPrefix =
       'account_reparse_result:';
@@ -190,19 +192,16 @@ class NotificationService {
           await _handleQuickCategorizeAction(actionId, response.id);
           return;
         }
-        if (actionId != null && actionId.startsWith('fp|')) {
+        if (actionId != null &&
+            actionId.startsWith('fp|') &&
+            !actionId.startsWith(_addUnreadPaymentPrefix)) {
           await _handleFailedParseReviewAction(actionId, response.id);
           return;
         }
       }
 
-      // For regular taps, use the intent bus
-      final payload = response.notificationResponseType ==
-              NotificationResponseType.selectedNotificationAction
-          ? response.actionId
-          : response.payload;
-
-      final intent = _intentFromPayload(payload);
+      // For taps that open the app, use the intent bus
+      final intent = _intentOf(response);
       if (intent != null) {
         NotificationIntentBus.instance.emit(intent);
       }
@@ -346,8 +345,9 @@ class NotificationService {
       if (candidateId.trim().isEmpty) return;
 
       if (decision == 'yes') {
-        // "Yes" alone adds nothing yet: say so where it was tapped, and let
-        // the note lead to where the payment is added.
+        // Only a question from before the app was updated ends up here: its
+        // button doesn't open the app. The payment isn't added yet, so say so,
+        // and let the note lead to where that's done.
         final question =
             await FailedParseReviewService.instance.confirmCandidate(candidateId);
         BackgroundRefreshSignalService.notifyDataChanged();
@@ -387,6 +387,15 @@ class NotificationService {
     }
   }
 
+  /// What to open for a tap: on one of the buttons, or on the notification.
+  NotificationIntent? _intentOf(NotificationResponse response) =>
+      _intentFromPayload(
+        response.notificationResponseType ==
+                NotificationResponseType.selectedNotificationAction
+            ? response.actionId
+            : response.payload,
+      );
+
   NotificationIntent? _intentFromPayload(String? payload) {
     final raw = payload?.trim();
     if (raw == null || raw.isEmpty) return null;
@@ -407,6 +416,12 @@ class NotificationService {
     }
 
     if (raw == _unreadPaymentsPayload) return const OpenUnreadPaymentsIntent();
+
+    if (raw.startsWith(_addUnreadPaymentPrefix)) {
+      return AddUnreadPaymentIntent(
+        raw.substring(_addUnreadPaymentPrefix.length),
+      );
+    }
 
     if (raw == _sharedExpensesPayload) {
       return const OpenSharedExpensesIntent();
@@ -445,8 +460,8 @@ class NotificationService {
       if (details == null) return;
       if (details.didNotificationLaunchApp != true) return;
 
-      final payload = details.notificationResponse?.payload;
-      final intent = _intentFromPayload(payload);
+      final response = details.notificationResponse;
+      final intent = response == null ? null : _intentOf(response);
       if (intent != null) {
         NotificationIntentBus.instance.emit(intent);
       }
@@ -655,7 +670,8 @@ class NotificationService {
     }
   }
 
-  /// Asks whether a message Totals couldn't read was a transaction. [quiet]
+  /// Asks whether a message Totals couldn't read was a transaction. "Yes", or
+  /// a tap on the question, opens the app where the payment is added. [quiet]
   /// puts the question back without a sound or a pop-up, after "Undo".
   Future<bool> showFailedParseReviewNotification({
     required String reviewId,
@@ -684,14 +700,12 @@ class NotificationService {
               'Was this a transaction?\n$preview',
             ),
             actions: [
-              // Both stay up: a note about what the answer did takes their
-              // place.
               AndroidNotificationAction(
-                'fp|yes|$reviewId',
+                '$_addUnreadPaymentPrefix$reviewId',
                 'Yes',
-                showsUserInterface: false,
-                cancelNotification: false,
+                showsUserInterface: true,
               ),
+              // Stays up: a note about what the answer did takes its place.
               AndroidNotificationAction(
                 'fp|no|$reviewId',
                 'No',
@@ -702,6 +716,7 @@ class NotificationService {
           ),
           iOS: const DarwinNotificationDetails(),
         ),
+        payload: '$_addUnreadPaymentPrefix$reviewId',
       );
       return true;
     } catch (e) {
@@ -715,9 +730,27 @@ class NotificationService {
     }
   }
 
-  /// Takes the place of a question answered "Yes": the payment isn't in
-  /// Totals yet, and a tap opens the list where it's added. Stays until it's
-  /// tapped or swiped away.
+  /// Takes the questions down about messages of [bankId] that are among
+  /// [texts]. Totals has read them by now, and an answer could only do harm.
+  Future<void> dismissReadQuestions(int bankId, Set<String> texts) async {
+    try {
+      final read =
+          await FailedParseReviewService.instance.forgetRead(bankId, texts);
+      if (read.isEmpty) return;
+      await ensureInitialized();
+      for (final id in read) {
+        await _plugin.cancel(_failedParseReviewNotificationId(id));
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('debug: Questions not taken down: ${e.runtimeType}');
+      }
+    }
+  }
+
+  /// Takes the place of a question answered "Yes" without opening the app: the
+  /// payment isn't in Totals yet, and a tap opens the list where it's added.
+  /// Stays until it's tapped or swiped away.
   Future<bool> _showNotAddedYetNote(FailedParseReviewQuestion question) async {
     try {
       const text = 'Not added yet. Tap here to add it.';

@@ -6,6 +6,7 @@ import 'package:totals/models/failed_parse.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/services/custom_pattern_service.dart';
+import 'package:totals/utils/sms_transaction_source.dart';
 
 class FailedParseReviewService {
   FailedParseReviewService._();
@@ -117,6 +118,28 @@ class FailedParseReviewService {
     return candidate.question;
   }
 
+  /// Forgets the questions about messages of [bankId] that are among [texts],
+  /// see [SmsTransactionSource.textKey]: Totals has read those by now. Returns
+  /// their ids, to take the notifications down.
+  Future<List<String>> forgetRead(int bankId, Set<String> texts) async {
+    final candidates = await _readCandidates();
+    final read = [
+      for (final candidate in candidates.values)
+        if (candidate.bankId == bankId &&
+            texts.contains(
+              SmsTransactionSource.textKey(
+                bankId: bankId,
+                body: candidate.body,
+              ),
+            ))
+          candidate.id,
+    ];
+    if (read.isEmpty) return read;
+    read.forEach(candidates.remove);
+    await _writeCandidates(candidates);
+    return read;
+  }
+
   Future<Map<String, _PendingFailedParseReview>> _readCandidates() async {
     final prefs = await SharedPreferences.getInstance();
     // A question is stored where the SMS was read and answered where the
@@ -171,17 +194,23 @@ class FailedParseReviewService {
 }
 
 /// What a "Was this a transaction?" notification asks about, to put the
-/// notification up again.
+/// notification up again, or to teach the message.
 class FailedParseReviewQuestion {
   const FailedParseReviewQuestion({
     required this.id,
+    required this.bankId,
     required this.bankName,
+    required this.address,
     required this.body,
+    this.date,
   });
 
   final String id;
+  final int bankId;
   final String bankName;
+  final String address;
   final String body;
+  final DateTime? date;
 }
 
 class _PendingFailedParseReview {
@@ -218,8 +247,14 @@ class _PendingFailedParseReview {
     );
   }
 
-  FailedParseReviewQuestion get question =>
-      FailedParseReviewQuestion(id: id, bankName: bankName, body: body);
+  FailedParseReviewQuestion get question => FailedParseReviewQuestion(
+        id: id,
+        bankId: bankId,
+        bankName: bankName,
+        address: address,
+        body: body,
+        date: DateTime.tryParse(timestamp),
+      );
 
   _PendingFailedParseReview withIgnoredKind(int? kindId) =>
       _PendingFailedParseReview(

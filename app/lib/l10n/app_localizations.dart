@@ -1250,6 +1250,9 @@ class AppLocalizations {
     "Verify Payments": "ክፍያዎችን ያረጋግጡ",
     "Web Dashboard": "የድር ዳሽቦርድ",
     "Failed Parsings": "ያልተሳኩ ትንታኔዎች",
+    "This payment is in Totals now.": "ይህ ክፍያ አሁን በTotals ውስጥ አለ።",
+    "Not added yet. You can add it later in Tools, under Failed Parsings.":
+        "ገና አልተጨመረም። በኋላ በመሳሪያዎች ውስጥ ካለው ያልተሳኩ ትንታኔዎች ማከል ይችላሉ።",
     "Loans": "ብድሮች",
     "Loans & debts": "ብድሮች እና እዳዎች",
     "Track who owes whom from transactions.": "ከትራንዛክሽኖች ማን ለማን እንዳለበት ይከታተሉ።",
