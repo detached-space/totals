@@ -17,7 +17,7 @@ class _Leaf {
     final windows = <P>[
       (ts, ts + .3),
       if (!example) ...[
-        (month.out - Month.wind - .02, end),
+        (d.opens - .02, end),
         for (final q in s.pushes[m]) (q.$1, q.$1 + q.$4),
         if (m == s.focus) (_big + .4, _blue + .95),
         if (script.named) ...[
@@ -46,6 +46,7 @@ class _Leaf {
     if (!example) {
       final count = s.days.length;
       kicks.add((_full + .02 + (count - 1 - i) / count * .4, -sc * .34 * soft));
+      pops.add((d.opens + .1 + .0025 * l, .16 * math.min(1, 13 / math.max(6, l)), .1, .34));
       final n = delta.abs();
       if (!week && n > 0 && n < 5) {
         kicks.add((
@@ -198,7 +199,7 @@ class _Leaf {
     }
     final (x, y) = unfold(t);
     final (base, angle) = example || t < _whip ? (foot(t), lead(t)) : s.months[d.month].joint(d, t);
-    var turn = (angle + hinge.at(t)) / deg, k = 1.0;
+    var turn = (angle + hinge.at(t)) / deg, k = 1.0, narrow = 1.0;
     final delta = d.i - s.big.i, script = s.script;
     if (!example) {
       if (d.big && t >= _big && t < _fill + 1.6) {
@@ -210,7 +211,7 @@ class _Leaf {
       }
       if (delta > 0 && delta <= 5 && s.big.i >= 7 && s.adaptation == 0) {
         if (delta == 5 || delta == 2) {
-          final z = delta == 5 ? r3(s.unwind(s.focus) + .1) : _bt(s.run.accent) + .463;
+          final z = delta == 5 ? d.opens : _bt(s.run.accent) + .463;
           k *= math.max(.001, step(t - z, 2, .5));
         }
         if (delta < 5 && t >= _big) {
@@ -227,6 +228,12 @@ class _Leaf {
         final base = mix(d.coilSize, d.stemSize, standing);
         final hero = d.big ? s01((t - _big) / .46) * (1 - s01((t - _blue) / .45)) : 0.0;
         k *= mix(base, 1, hero);
+      }
+      final open = s.months[d.month].open(d, t);
+      if (open < 1) {
+        // Folded: small, narrow, and close to the stem.
+        k *= mix(math.min(.5, 7 / d.len + .08), 1, open);
+        narrow = mix(.7, 1, open);
       }
       final ring = loan;
       if (ring != null) {
@@ -251,7 +258,7 @@ class _Leaf {
       }
       k = accents(t, k);
     }
-    return (base, turn, math.max(.001, x * k), math.max(.001, y * k));
+    return (base, turn, math.max(.001, x * k * narrow), math.max(.001, y * k));
   }
 }
 

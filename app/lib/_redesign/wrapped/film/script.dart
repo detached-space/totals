@@ -6,12 +6,12 @@ final _hit = _bt(7),
     _drop = _bt(20),
     _full = _bt(27),
     _quiet = _bt(27.75),
-    _un = _bt(32.5),
+    _un = _bt(32),
     _shoot = _bt(36),
     _blue = _bt(48),
     _lit = _bt(50),
     _whip = r3(_drop + .46);
-const _big = 26.15, _fill = 27.34, _gather = 33.0;
+const _rolls = 18.96, _big = 26.15, _fill = 27.34, _gather = 33.0;
 const _months = [
   'January',
   'February',

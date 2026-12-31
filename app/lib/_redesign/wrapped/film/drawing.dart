@@ -119,7 +119,20 @@ class _Frame with _PathTransform {
   bool foreground = false, illustrationOnly = false;
   int calls = 0, shapes = 0;
   FilmProbe? probe;
-  _Silhouette? largest, winding;
+  _Silhouette? largest;
+
+  /// The months that are rolled up now. The curls are drawn on top, one after the other. A
+  /// long end that is still being drawn in lies under all of them.
+  Map<int, Curl> curls = const {};
+  int? alone;
+  static bool trails(Curl c) => c.stalk * c.length > 90 && c.k < 1;
+  bool elsewhere(Day d) {
+    if (curls.isEmpty) return false;
+    final c = curls[d.month];
+    final on = c != null && (!trails(c) || s.months[d.month].where(d, c.k) > c.stalk);
+    return alone == null ? on : !on || d.month != alone;
+  }
+
   void Function()? splitLeaf;
   void Function(String, List<double>)? onHeadline;
   final batches = List.generate(9, (_) => <(Color, double), Path>{});
@@ -215,9 +228,25 @@ class _Frame with _PathTransform {
       canvas.translate(-270, -480);
       ground();
       if (!foreground) name();
+      if (t > _rolls && t < _big) {
+        curls = {
+          for (final m in s.months)
+            if (m.pose(t) case final Curl curl) m.m: curl
+        };
+      }
       marks();
       stems();
       flush();
+      for (final MapEntry(key: month, value: curl) in curls.entries) {
+        alone = month;
+        // Like a round piece of paper, so that a curl can pass in front of another one.
+        put(0, art.cached('curl', () => dot(1, 4)), page.color, curl.middle, 0,
+            (curl.radius + 5) * s01((.75 - curl.stalk) / .2));
+        marks();
+        stems();
+        flush();
+      }
+      alone = null;
       rings();
       blooms();
       drops();

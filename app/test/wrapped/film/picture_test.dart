@@ -12,6 +12,7 @@ import '../support/odd_years.dart';
 import 'shots_test.dart' show loadFonts;
 
 // Six columns of 180 x 320 pictures, rendered by Small Marks 03 before video compression.
+// Only 21 and 22.5 seconds are this film's own: there the months roll up on their way.
 const _times = <double>[
   0,
   1.5,

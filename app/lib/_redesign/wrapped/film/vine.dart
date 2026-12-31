@@ -17,7 +17,6 @@ extension _Vine on _Frame {
     final hero = largest;
     if (hero == null || hero.day == d) return 1;
     final m = s.months[s.focus];
-    final live = winding?.gap(p, dot: dot);
     // While the months are flying home, use the place where each day
     // will land. A passing stem must not switch other leaves off and on.
     if (t > _blue + .45 || t > _full + 1.3 && t < _big) p = d.coil;
@@ -27,9 +26,10 @@ extension _Vine on _Frame {
     }
     final radius = hero.len + 12;
     if ((p.$1 - hero.foot.$1).abs() > radius || (p.$2 - hero.foot.$2).abs() > radius) return 1;
-    final gap = math.min(hero.gap(p, dot: dot), live ?? double.infinity);
+    final gap = hero.gap(p, dot: dot);
+    // What the largest leaf covers comes out as it folds up.
     final weight = t < _big
-        ? 1 - s01((t - math.min(m.out, s.months[d.month].out) - .12) / .32)
+        ? m.open(hero.day, t)
         : t < _blue + .45
             ? s01((t - _big) / .34) * (1 - s01((t - _blue) / .42))
             : s01((t - m.home - .72) / .33);
@@ -44,15 +44,10 @@ extension _Vine on _Frame {
     final big = s.big;
     // The original timings already hold back the neighbours of the peak.
     if (s.adaptation > 0 &&
+        alone == null &&
         t >= _drop &&
         t >= s.run.sprout[big.i] &&
-        (t < s.months[big.month].out + .45 ||
-            t > s.months[big.month].home + .6 ||
-            t > _big && t < _blue + .45)) {
-      // The first leaves can still swing together on the same turning stem.
-      if ((t - s.months[big.month].out).abs() < .45) {
-        winding = _Silhouette(big, s.marks[big.i]!.pose(t));
-      }
+        (t < big.shuts || t > s.months[big.month].home + .6 || t > _big && t < _blue + .45)) {
       final move = t > _blue + .45 || t > _full + 1.3 && t < _big
           ? (big.coil, big.rotCoil / deg, big.coilSize, big.coilSize)
           : t >= _big
@@ -71,8 +66,9 @@ extension _Vine on _Frame {
         (!script.named || s.freshLoans || t >= script.raspberry + 1.9);
     final solid = coil || held;
     final plainInk = solid ? (page == _Page.last ? _green : page.dim) : _green;
-    for (final day in s.days) {
-      if (skip != null && skip[day.month]) continue;
+    final own = alone == null ? null : s.year.months[alone!];
+    for (final day in own == null ? s.days : s.days.getRange(own.from, own.to + 1)) {
+      if (skip != null && skip[day.month] || elsewhere(day)) continue;
       if (day.i < 7 && blend < 1) {
         final d = s.examples[day.i];
         if (blend > 0 && !d.quiet && !day.quiet && day.bend == d.bend) {
@@ -133,7 +129,11 @@ extension _Vine on _Frame {
                     ? _blend(_ink, _pale, (t - s.pale(day.month, day.onStem)) / .14)
                     : k.dim;
         final at = _offset(p, offsets[day.month], 0);
-        final size = s.dotSize(day, t) * show * space(day, p, dot: true) / 1.2;
+        final size = s.dotSize(day, t) *
+            show *
+            space(day, p, dot: true) *
+            mix(.62, 1, s.months[day.month].open(day, t)) /
+            1.2;
         probe?.mark('dot', i, at, 0, size * 2.46, size * 2.46, color);
         put(5, art.leaves[i], color, at, 0, size);
       } else {
@@ -233,13 +233,14 @@ extension _Vine on _Frame {
     if (t >= _whip && t < s.homeEnd) {
       var start = 0.0;
       for (final m in s.months) {
-        if (t < m.out - Month.wind - .5 / 60) break;
+        if (t < m.out - .5 / 60) break;
         start = m.endFraction;
-        if (outside?[m.m] == true) continue;
+        if (outside?[m.m] == true || alone != null && alone != m.m) continue;
         if (script.named && t > _gather && t < script.raspberry + .6 && s.duck(m.m, t) < .02) {
           continue;
         }
         final pose = m.pose(t), dx = offsets[m.m];
+        if (pose is Curl && alone == null && !_Frame.trails(pose)) continue;
         final n = pose.k > .98
             ? (s.field.stems[m.m].h > 330 ? 13 : 10)
             : m.m < 2
@@ -252,7 +253,9 @@ extension _Vine on _Frame {
           put(2, path, foliage(d, d.stem, stem: true), (0, 0), 0, 1, 1, 1.5);
           continue;
         }
-        final points = [for (var j = 0; j <= n; j++) _offset(pose.at(j / n), dx, 0)];
+        final points = pose is Curl
+            ? pose.line(curl: alone != null, out: alone == null || !_Frame.trails(pose))
+            : [for (var j = 0; j <= n; j++) _offset(pose.at(j / n), dx, 0)];
         // A stem entirely on one side of the turning page needs only
         // the ordinary curve, without subdivision at the paint boundary.
         if (!turning || onePage(points)) {
@@ -272,7 +275,7 @@ extension _Vine on _Frame {
           }
         }
       }
-      if (start < 1) {
+      if (start < 1 && alone == null) {
         final last = s.days.length - 1;
         final end = clamp(c.q(math.min(last, s.run.reach(t + .05) + .2)) +
             (1 - c.q(last)) * s01((t - _full + .04) / .18));

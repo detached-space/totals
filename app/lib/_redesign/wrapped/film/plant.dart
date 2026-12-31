@@ -17,6 +17,11 @@ class Day {
   late final (P, double) _standing, _coiled;
   double relCoil = 0, relStem = 0, rotCoil = 0, rotStem = 0;
   int side = 1, sideCoil = 1;
+
+  /// When the curl of its month takes this day in, and when it lets it go again.
+  double _shuts = 0, _opens = 0;
+  double get shuts => _shuts;
+  double get opens => _opens;
   double coilSize = 1, stemSize = 1;
   P coil = (0, 0), stem = (0, 0);
 
@@ -229,6 +234,62 @@ class Pose {
   }
 }
 
+/// A month that is rolled up, or half unrolled: a stalk with a curl at its end.
+class Curl extends Pose {
+  Curl(double k, this._out, this.middle,
+      {required this.stalk,
+      required this.length,
+      required this.radius,
+      required double gap,
+      required double inner,
+      required double turn})
+      : _gap = gap,
+        _inner = inner,
+        _turn = turn,
+        super(k, _out._x, _out._y, _out._th);
+
+  /// What hangs out.
+  final Pose _out;
+  final P middle;
+
+  /// The part of the month that hangs out, and the length of the whole month.
+  final double stalk, length, radius;
+  final double _gap, _inner, _turn;
+
+  double _around(double v) =>
+      2 *
+      math.pi /
+      _gap *
+      (radius -
+          math.sqrt(
+              math.max(_inner * _inner, radius * radius - _gap * (v - stalk) * length / math.pi)));
+  P _wound(double a) {
+    final r = radius - _gap * a / (2 * math.pi), way = _turn - math.pi / 2 + a;
+    return (middle.$1 + r * math.cos(way), middle.$2 + r * math.sin(way));
+  }
+
+  @override
+  P at(double v) => v <= stalk ? _out.at(v) : _wound(_around(v));
+  @override
+  double angle(double v) => v <= stalk ? _out.angle(v) : _turn + _around(v);
+
+  /// Points to draw it through, closer together where it winds tighter.
+  List<P> line({bool out = true, bool curl = true}) {
+    final n = (stalk * length / 13).ceil(),
+        whole = _around(1),
+        m = math.max(2, (whole / .45).ceil());
+    return [
+      if (out)
+        for (var i = 0; i < n; i++) _out.at(stalk * i / n),
+      if (curl)
+        for (var i = 0; i <= m; i++) _wound(whole * i / m)
+      else
+        // It ends a little inside the curl, where the other part covers it.
+        for (var i = 0; i <= 2; i++) _wound(whole * i / m),
+    ];
+  }
+}
+
 class _Exact extends Pose {
   _Exact(double k, this._p, this._a) : super(k, Float64List(2), Float64List(2), Float64List(2));
   final P Function(double) _p;
@@ -239,10 +300,17 @@ class _Exact extends Pose {
   double angle(double v) => _a(v);
 }
 
-/// A month as something that bends: wound in the coil, let go like a fern, standing, and wound up again.
+/// A month as something that bends: wound in the coil, rolled up like the head of a young
+/// fern, unrolled again where it stands, and wound up at last.
 class Month {
   Month(this.m, List<Day> days, Coil coil, Stem stem,
-      {required this.out, required this.home, this.height, this.tilt, this.bow}) {
+      {required this.out,
+      required this.lands,
+      required this.home,
+      required P waits,
+      this.height,
+      this.tilt,
+      this.bow}) {
     final own = days.where((d) => d.month == m).toList();
     _qa = m == 0 ? 0 : coil.q(own.first.i - .5);
     _qb = m == days.last.month ? 1 : coil.q(own.last.i + .5);
@@ -290,15 +358,28 @@ class Month {
       _fixSx[i] = ps[i].$1 - xs[i] - _foot.$1;
       _fixSy[i] = ps[i].$2 - ys[i] - _foot.$2;
     }
-    final s = (_stemNod[_n] - _coilNod[_n]).sign;
-    _dir = s == 0 ? 1 : s;
     _answer = 1.05 + .55 * (300 / math.max(200, _lF) - .66);
     _coiled = _Exact(0, (v) => coil.at(q(v)), (v) => coil.angle(q(v)));
     _standing = _Exact(1, stem.at, (v) => stem.angle(v) + turn);
+    // It gathers where its part of the circle comes nearest to its place.
+    _waits = _offset(waits, _radius((1 - _short) * _lF, _gap, _inner), 0);
+    var least = double.infinity;
+    for (var i = 0; i <= 40; i++) {
+      final middle = _beside(_coiled.at(i / 40), _coiled.angle(i / 40), 24);
+      final far = hypot(middle.$1 - _waits.$1, middle.$2 - _waits.$2);
+      if (far < least) {
+        least = far;
+        _gather = i / 40;
+      }
+    }
     for (final d in own) {
       d.onMonth = (coil.q(d.i) - _qa) / (_qb - _qa);
       d._standing = (d.stem, d.rotStem + turn);
       d._coiled = (d.coil, d.rotCoil);
+      final (shuts, opens) = _held(d);
+      d
+        .._shuts = shuts
+        .._opens = opens;
     }
   }
   static const _n = 64;
@@ -307,22 +388,28 @@ class Month {
   static final _flex = List.generate(2 * _n + 1, (i) => math.pow(i / (2 * _n), 1.35).toDouble());
   static final _swing = List.generate(2 * _n + 1, (i) => math.pow(i / (2 * _n), 1.4).toDouble());
   static double flex(double v) => _flex[(v * (2 * _n)).toInt()];
-  // letting go, and winding up
-  static const double du = 1.25,
-      lag = .30,
-      over = 6,
-      wind = .22,
-      windA = 7,
-      land = .95,
-      settle = 1.15;
-  static const double f0 = .5, f1 = .82, db = .95, homeLag = .27;
+  // Rolling up, going to its place, dropping, unrolling, and swaying until it stands still.
+  static const double early = .6, fall = .44, rise = .82, settle = 1.1;
+  static final _rolling = bez(.42, 0, .35, 1), _going = bez(.45, 0, .3, 1);
+  static final _rising = bez(.32, 0, .38, 1);
+  // Between the turns of a curl, its middle, and the loose hook it begins and ends as.
+  static const double _gap = 5.8, _inner = 4, _hook = 17, _short = .1, _folded = .45, _ahead = .16;
+  // winding up
+  static const double db = .95, homeLag = .27;
 
   final int m;
-  final double out, home;
+
+  /// When it begins to roll up, touches the ground, and winds up again.
+  final double out, lands, home;
+
+  /// How long it rolls up, and is on the way to its place. Later ones have time to spare.
+  late final double roll = clamp(lands - out - .2, 1.02, 1.02 + .5 * _shortYear);
+  late final double sort = clamp(lands - out - .55, .62, .74);
   final Fn? height, tilt;
   final Fn? Function(double)? bow;
-  late final double _qa, _qb, _lC, _lF, _dir, _answer;
-  late final P _midC, _midS, _foot;
+  late final double _qa, _qb, _lC, _lF, _answer;
+  late double _gather;
+  late final P _midC, _midS, _foot, _waits;
   late final List<P> _pc, _ps;
   late final double _shortYear;
   late final Pose _coiled, _standing;
@@ -331,23 +418,76 @@ class Month {
   late final Float64List _standingX, _standingY;
   final _fixCx = Float64List(_n + 1), _fixCy = Float64List(_n + 1);
   final _fixSx = Float64List(_n + 1), _fixSy = Float64List(_n + 1);
-  double get outEnd => out + du + settle;
+  double get outEnd => lands + rise + settle;
   double get homeEnd => home + db;
 
   /// Where on the line a day sits: it slides a little while the line changes its length.
   double where(Day d, double k) => d.onMonth + (d.onStem - d.onMonth) * k;
 
-  /// The hinge needs the foot and tangent at the very same sample.
-  (P, double) joint(Day d, double t) {
-    if (t < out - wind - .002 || t >= homeEnd) return d._coiled;
-    return _joint(d, pose(t));
+  /// How far it is rolled up. The very long line of a short year draws together first.
+  late final double _long = clamp((_lC - 350) / 2500);
+  double _done(double t) => _rolling(((t - out) / roll - .25 * _long) / (1 - .25 * _long));
+
+  /// The part of the month that is not rolled up, and how far the line has changed its length.
+  (double, double) _hanging(double t) {
+    final b = out + roll, u = (t - out) / roll, late = s01((t - b) / math.max(.1, lands - b));
+    return (
+      math.max(1 - _done(t), _short * s01((t - b + .05) / math.min(.35, lands - b))),
+      mix(.6 * s01(u) + .4 * late, .82 * s01(u * (1 + _long)) + .18 * late, _shortYear)
+    );
   }
 
-  (P, double) _joint(Day d, Pose p) {
+  /// When the curl takes a day in, and when it lets it go again.
+  (double, double) _held(Day d) {
+    var a = out, b = out + roll;
+    for (var i = 0; i < 16; i++) {
+      final t = (a + b) / 2;
+      final (stalk, k) = _hanging(t);
+      stalk > where(d, k) ? a = t : b = t;
+    }
+    final shuts = math.min(a, mix(a, out + .4 * roll, _long)), end = (d.onStem * _n).ceil() / _n;
+    if (d.onStem < .85 * _short) {
+      a = out + roll - .05;
+      b = a + .35;
+      for (var i = 0; i < 16; i++) {
+        final t = (a + b) / 2;
+        _hanging(t).$1 < d.onStem ? a = t : b = t;
+      }
+      return (shuts, b);
+    }
+    a = .2;
+    b = 1;
+    for (var i = 0; i < 16; i++) {
+      final u = (a + b) / 2;
+      _stalk(u) < end ? a = u : b = u;
+    }
+    return (shuts, lands + rise * b);
+  }
+
+  /// 1 on the vine, 0 in the curl. A leaf folds up before it is rolled in. Out again, it
+  /// takes the time that a leaf of its size needs.
+  double open(Day d, double t) {
+    if (t <= out - _ahead || t >= outEnd) return 1;
+    final slow = .16 + .0045 * d.len;
+    final fold = math.min(slow + .4 * _long, d._shuts - out + _ahead);
+    return math.max(1 - s01((t - d._shuts) / fold + 1), s01((t - d.opens) / slow));
+  }
+
+  /// The hinge needs the foot and tangent at the very same sample.
+  (P, double) joint(Day d, double t) {
+    if (t <= out - _ahead || t >= homeEnd) return d._coiled;
+    return _joint(d, pose(t), t);
+  }
+
+  /// In the curl a leaf lies closer to its stem.
+  double _turn(Day d, double k, double t) =>
+      math.pi / 2 + mix(d.relCoil, d.relStem, k) * mix(_folded, 1, open(d, t));
+
+  (P, double) _joint(Day d, Pose p, double t) {
     if (p == _standing) return d._standing;
     final v = where(d, p.k);
-    final turn = math.pi / 2 + mix(d.relCoil, d.relStem, p.k);
-    if (p == _coiled) return (p.at(v), p.angle(v) + turn);
+    final turn = _turn(d, p.k, t);
+    if (p == _coiled || p is Curl) return (p.at(v), p.angle(v) + turn);
     final u = clamp(v) * _n, i = math.min(_n - 1, u.floor()), k = u - i;
     return (
       (mix(p._x[i], p._x[i + 1], k), mix(p._y[i], p._y[i + 1], k)),
@@ -363,9 +503,12 @@ class Month {
       Day d, double a, double t0, double dt, Float64List px, Float64List py, Float64List dir) {
     final u = clamp(where(d, 1)) * _n, j = math.min(_n - 1, u.floor()), k = u - j;
     final turn = math.pi / 2 + mix(d.relCoil, d.relStem, 1);
+    // A curl holds its leaves fast. They swing again from where it lets them go.
+    final free = d.opens, held = a < out ? out : free;
     for (var i = 0; i < dir.length; i++) {
-      final t = math.max(a + (i - 1) * dt, t0);
-      if (t < out - wind - .002 || t >= homeEnd) {
+      var t = math.max(a + (i - 1) * dt, t0);
+      if (t > out && t < free) t = held;
+      if (t <= out || t >= homeEnd) {
         px[i] = d.coil.$1;
         py[i] = d.coil.$2;
         dir[i] = d.rotCoil;
@@ -376,12 +519,12 @@ class Month {
         px[i] = d.stem.$1;
         py[i] = d.stem.$2;
         dir[i] = d._standing.$2;
-      } else if (p.k == 1) {
+      } else if (p.k == 1 && p._x.length > 2) {
         px[i] = mix(p._x[j], p._x[j + 1], k);
         py[i] = mix(p._y[j], p._y[j + 1], k);
-        dir[i] = mix(p._th[j], p._th[j + 1], k) + turn;
+        dir[i] = mix(p._th[j], p._th[j + 1], k) + (t < outEnd ? _turn(d, 1, t) : turn);
       } else {
-        final (at, theta) = _joint(d, p);
+        final (at, theta) = _joint(d, p, t);
         px[i] = at.$1;
         py[i] = at.$2;
         dir[i] = theta;
@@ -417,7 +560,7 @@ class Month {
   }
 
   /// All leaves of a month hang on the same line, so a pose is worked out once and shared.
-  late final _first = ((out - wind) * 480).floor();
+  late final _first = (out * 480).floor();
   late final _memo = List<Pose?>.filled((homeEnd * 480).ceil() - _first + 1, null);
   late final _steady = Uint8List(_memo.length);
   double get endFraction => _qb;
@@ -444,12 +587,12 @@ class Month {
   }
 
   Pose _pose(double t) {
-    final u = t - out, z = t - home;
-    if (u <= -wind || z >= db) return _coiled;
+    final z = t - home, busy = t < outEnd;
+    if (t <= out || z >= db) return _coiled;
     final key = (t * 480 + .5).floor() - _first;
     final known = _memo[key];
     if (known != null) {
-      if (known != _standing && (u < du + settle || z > 0 || _moments[key] == t)) return known;
+      if (known != _standing && (busy || z > 0 || _moments[key] == t)) return known;
       if (_steady[key] == 1) return known;
       // A cell straddling the start of a stroke can contain two states.
       if (_steady[key] == 0) {
@@ -460,14 +603,14 @@ class Month {
       }
     }
     final h = height?.call(t) ?? 1, lean = tilt?.call(t) ?? 0, bend = bow?.call(t);
-    if (u >= du + settle && z <= 0 && h == 1 && lean == 0 && bend == null) {
+    if (!busy && z <= 0 && h == 1 && lean == 0 && bend == null) {
       _memo[key] ??= _standing;
       return _standing;
     }
     if (known != null && known != _standing) return known;
     final moment = _moments[key];
     if (_live && moment != 0 && moment != t) return pose(moment);
-    final value = _bent(u, z, h, lean, bend);
+    final value = _bent(t, z, h, lean, bend);
     if (!_live) {
       _moments[key] = t;
       _memo[key] = value;
@@ -476,7 +619,7 @@ class Month {
   }
 
   bool _atRest(double t) =>
-      t - out >= du + settle &&
+      t >= outEnd &&
       t <= home &&
       (height?.call(t) ?? 1) == 1 &&
       (tilt?.call(t) ?? 0) == 0 &&
@@ -507,43 +650,103 @@ class Month {
     return Pose(1, x, y, th);
   }
 
-  Pose _bent(double u, double z, double h, double lean, Fn? bend) {
-    if (u >= du + settle && z <= 0) return _upright(h, lean, bend);
-    final double length, k, w0, w1;
-    final double Function(double v, double c, double f) angle;
-    if (z <= 0) {
-      k = _ease(u / du);
-      final body = 1 - lag / du, lg = lag / du, x = u / du;
-      length = _lC + (_lF * h - _lC) * k;
-      final sw = ring(u - land, over * deg * _dir, _answer, .28) * clamp((du + settle - u) / .4);
-      if (u >= du) {
-        return _upright(
-            h, lean, (v) => sw * _swing[(v * (2 * _n)).toInt()] + (bend == null ? 0 : bend(v)));
-      }
-      final wd = u < 0
-          ? -_dir * windA * deg * math.sin(math.pi / 2 * (u + wind) / wind)
-          : -_dir * windA * deg * math.max(0, 1 - u / .18);
-      angle = (v, c, f) =>
-          c +
-          (f - c) * _ease((x - lg * v) / body) +
-          sw * _swing[(v * (2 * _n)).toInt()] +
-          wd * (v - .5) +
-          lean +
-          (bend == null ? 0 : bend(v));
-      w1 = s01((x - f0) / (f1 - f0));
-      w0 = 1 - k;
-    } else {
-      final g = _ease(z / db), body = 1 - homeLag / db, lg = homeLag / db, x = z / db;
-      k = 1 - g;
-      length = _lF * h + (_lC - _lF * h) * g;
-      final still = 1 - s01(z / .35);
-      angle = (v, c, f) =>
-          f +
-          (c - f) * _ease((x - lg * (1 - v)) / body) +
-          (bend != null && still > 0 ? bend(v) * still : 0);
-      w1 = 1 - s01((x - .10) / .34);
-      w0 = g;
+  static double _radius(double rest, double gap, double inner) =>
+      math.sqrt(inner * inner + gap * rest / math.pi);
+
+  /// The middle of a curl that touches a line at [p], on the inside of the circle.
+  static P _beside(P p, double turn, double radius) =>
+      (p.$1 - math.sin(turn) * radius, p.$2 + math.cos(turn) * radius);
+  static P _offset(P p, double x, double y) => (p.$1 + x, p.$2 + y);
+
+  /// The part of the month that is out of the curl again, a part of [rise] after it landed.
+  static double _stalk(double u) =>
+      clamp(_short + (1 - _short) * _rising(u) - .03 * math.sin(math.pi * clamp(u / .22)));
+
+  late final double _tall = height?.call(lands) ?? 1;
+
+  /// Where the middle of the curl is as it touches the ground, how it is turned there, and
+  /// the whole turns between that and the circle.
+  late final (P, double, double) _landing = () {
+    final stem = _upright(_tall, 0, null), turn = stem.angle(_short);
+    final radius = _radius((1 - _short) * _lF * _tall, _gap, _inner);
+    // It goes on turning the way the circle turns.
+    final on = turn - _coiled.angle(_gather) + 1.2;
+    final rounds = (on / (2 * math.pi)).floorToDouble() * 2 * math.pi;
+    return (_beside(stem.at(_short), turn, radius), turn, rounds);
+  }();
+
+  /// It rolls up along its own way in the circle, goes to its place above the month, waits
+  /// there with the stalk hanging down, and drops.
+  Curl _rolled(double t) {
+    final b = out + roll, done = _done(t), at = mix(1, _gather, done);
+    final (stalk, k) = _hanging(t);
+    final length = mix(_lC, _lF * _tall, k), inner = mix(_hook, _inner, s01(done / .7));
+    final radius = _radius((1 - stalk) * length, _gap, inner);
+    final (down, upright, rounds) = _landing;
+    // The long months of a short year draw together around the place where they roll up.
+    final small = math.min(1.0, length / _lC), hub = _coiled.at(_gather);
+    final end = _coiled.at(at), from = _coiled.angle(at) + rounds;
+    final start = _beside((mix(hub.$1, end.$1, small), mix(hub.$2, end.$2, small)), from, radius),
+        going = _going((t - b + early) / sort);
+    final fell = clamp((t - lands + fall) / fall);
+    // It floats a little while it waits, and takes a small breath before it lets go.
+    final idle = going * (1 - s01((t - lands + fall + .4) / .3)), wave = math.pi * 1.1 * t - m * .9;
+    final breath = 9 * math.sin(math.pi * clamp((t - lands + fall + .17) / .26));
+    final middle = (
+      mix(start.$1, _waits.$1, going) + (down.$1 - _waits.$1) * fell,
+      mix(start.$2, _waits.$2, going) +
+          (down.$2 - _waits.$2) * fell * fell -
+          breath +
+          2.6 * idle * math.sin(wave)
+    );
+    final turn =
+        mix(from, upright, s01((t - b + early + .04) / (sort + .08))) + .07 * idle * math.cos(wave);
+    // What still hangs out keeps the bend of the circle, and then straightens to a stalk.
+    final straight = s01((t - b + .1) / .3);
+    final co = math.cos(turn - from) * small, si = math.sin(turn - from) * small;
+    final x = middle.$1 + math.sin(turn) * radius, y = middle.$2 - math.cos(turn) * radius;
+    P hangs(double v) {
+      final back = stalk - v, p = _coiled.at(at - back);
+      final dx = p.$1 - end.$1, dy = p.$2 - end.$2;
+      return (
+        x + mix(dx * co - dy * si, -math.cos(turn) * back * length, straight),
+        y + mix(dx * si + dy * co, -math.sin(turn) * back * length, straight)
+      );
     }
+
+    double way(double v) => turn + (_coiled.angle(at - stalk + v) + rounds - from) * (1 - straight);
+    return Curl(k, _Exact(k, hangs, way), middle,
+        stalk: stalk, length: length, radius: radius, gap: _gap, inner: inner, turn: turn);
+  }
+
+  /// It unrolls upwards from the ground. The last of it opens as a loose hook.
+  Curl _unrolled(double u, double h, double lean, Fn bend) {
+    final stem = _upright(h, lean, bend), stalk = _stalk(u), length = _lF * h;
+    final inner = mix(_inner, _hook, s01((stalk - .45) / .55));
+    final gap = _gap * mix(1, 1.5, s01((stalk - .3) / .7));
+    final radius = _radius((1 - stalk) * length, gap, inner), turn = stem.angle(stalk);
+    return Curl(1, stem, _beside(stem.at(stalk), turn, radius),
+        stalk: stalk, length: length, radius: radius, gap: gap, inner: inner, turn: turn);
+  }
+
+  Pose _bent(double t, double z, double h, double lean, Fn? bend) {
+    if (z <= 0) {
+      if (t >= outEnd) return _upright(h, lean, bend);
+      if (t < lands) return _rolled(t);
+      // The tip has come round and swings on.
+      final sway =
+          ring(t - lands - .62 * rise, -5.5 * deg, _answer, .28) * clamp((outEnd - t) / .4);
+      double both(double v) => sway * _swing[(v * (2 * _n)).toInt()] + (bend == null ? 0 : bend(v));
+      final u = (t - lands) / rise;
+      return u < 1 ? _unrolled(u, h, lean, both) : _upright(h, lean, both);
+    }
+    final wound = _ease(z / db), body = 1 - homeLag / db, lg = homeLag / db;
+    final k = 1 - wound, length = _lF * h + (_lC - _lF * h) * wound, still = 1 - s01(z / .35);
+    double angle(double v, double c, double f) =>
+        f +
+        (c - f) * _ease((z / db - lg * (1 - v)) / body) +
+        (bend != null && still > 0 ? bend(v) * still : 0);
+    final w1 = 1 - s01((z / db - .10) / .34), w0 = wound;
     final (x, y) = _run((i) => angle((i + .5) / _n, _coilMid[i], _stemMid[i]), length);
     final th = Float64List(_n + 1);
     for (var i = 0; i <= _n; i++) {
@@ -631,8 +834,7 @@ class Hinge {
     for (final (a, b) in merge(spans.where((q) => q.$2 > q.$1 + .01))) {
       final n = ((b - a) / _dt).ceil() + 1;
       final onMonth = a - _dt >= onMonthFrom;
-      final fixed =
-          onMonth && (a - _dt >= month.homeEnd || a + n * _dt < month.out - Month.wind - .002);
+      final fixed = onMonth && (a - _dt >= month.homeEnd || a + n * _dt < month.out);
       final px = Float64List(fixed ? 0 : n + 2),
           py = Float64List(px.length),
           dir = Float64List(n + 2);

@@ -1,4 +1,6 @@
 // Run with Node 22+ and the path to the installed Small Marks 03 source.
+// The pictures at 21 and 22.5 seconds must then be drawn again with the app's own film, in
+// which the months roll up on their way from the circle.
 // Use the same camera correction as the pose guard. regressions.png holds three separate
 // crops of the old Flutter render and must keep showing those defects.
 import fs from 'node:fs';

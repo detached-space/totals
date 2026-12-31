@@ -128,7 +128,9 @@ class Probe implements FilmProbe {
     if (delta > math.max(12, old.size * .48) && kind != 'ball' && !isHidden) {
       issue('size $kind', '$i ${old.size} to $length');
     }
-    if ((aDiff > 1.35 || aDiff > .56 && spin > .54) &&
+    // A small leaf turns with the curl that takes it in or lets it go.
+    final rolls = t > 18.9 && t < 23 && length < 15;
+    if ((aDiff > 1.35 || aDiff > .56 && spin > (rolls ? .8 : .54)) &&
         length > 6 &&
         old.size > 6 &&
         kind != 'ball') {
@@ -247,7 +249,7 @@ class Probe implements FilmProbe {
     }
     final hero = current[('leaf', film.year.biggestDay!)];
     if (hero != null && hero.size > 25) {
-      if (t >= 13 && t < 19.4 || still && scene == 'lastPage') {
+      if (t >= 13 && t < 18.8 || still && scene == 'lastPage') {
         for (final e in current.entries) {
           if (e.key.$1 != 'leaf' && e.key.$1 != 'dot' ||
               e.key.$2 == film.year.biggestDay ||

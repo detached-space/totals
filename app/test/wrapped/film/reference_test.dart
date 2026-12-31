@@ -37,12 +37,14 @@ void main() {
       final values = wrappedCoordinates(film, t);
       final row = List.generate(read(), (i) => read() + (i < prev.length ? prev[i] : 0));
       expect(values.length, row.length, reason: '$t');
+      prev = row;
+      // The way of the months from the circle to the ground is new. See months_test.dart.
+      if (t > 18.8 && t < 26.15) continue;
       for (final (i, v) in values.indexed) {
         final diff = (v - row[i] / 1000).abs();
         if (diff > worst) worst = diff;
         if (diff > .01) diffs.putIfAbsent(k * 10000 + i, () => '$i at $t $v vs ${row[i] / 1000}');
       }
-      prev = row;
     }
     if ((Platform.environment['WRAPPED_SHOTS'] ?? '').isNotEmpty) {
       Directory(Platform.environment['WRAPPED_SHOTS']!).createSync(recursive: true);

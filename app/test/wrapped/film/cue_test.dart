@@ -12,6 +12,6 @@ void main() {
       f.pulses
     ]);
     final fingerprint = sequence.codeUnits.fold(0, (int a, int b) => (a * 31 + b) & 0xffffffff);
-    expect(fingerprint, 44907414);
+    expect(fingerprint, 3354958904);
   });
 }

@@ -35,7 +35,7 @@ class _Story {
       // The first mark in each month samples the shared stem on film frames.
       if (d.i == year.months[d.month].from) {
         final m = months[d.month];
-        for (var j = ((m.out - .24) * 60).floor(); j <= m.homeEnd * 60; j++) {
+        for (var j = (m.out * 60).floor(); j <= m.homeEnd * 60; j++) {
           m.pose(j / 60);
         }
       }
@@ -209,8 +209,28 @@ class _Story {
     highlights.addAll(ranked.take(2).toList()..sort((a, b) => a.i.compareTo(b.i)));
   }
 
-  double landing(int m) => r3(_un + m * _beat / 4);
-  double unwind(int m) => r3(landing(m) - (m == top ? 1.07 : Month.land));
+  /// A month on every quarter of a beat. A short year has time for a half, or a whole one.
+  double landing(int m) {
+    final n = field.stems.length;
+    final (first, step) = switch (n) {
+      < 3 => (1.0, 1.0),
+      3 => (.0, 1.0),
+      < 6 => (.5, .5),
+      6 => (.0, .5),
+      _ => (.0, .25)
+    };
+    return r3(_un + (first + m * step) * _beat);
+  }
+
+  double unwind(int m) => r3(_rolls + m * .02);
+
+  /// Where a month waits, rolled up, until it is its turn: an arch over the ground, every
+  /// other one a little higher, so that they have room.
+  P waits(int m) {
+    final x = field.stems[m].x, u = (x - 270) / 216;
+    return (x, 318 + 46 * u * u + (m.isEven ? 23 : -23));
+  }
+
   double home(int m) => r3(script.wrap + m * .05);
   double tall(double t) => t >= riseEnd
       ? 1
@@ -232,11 +252,7 @@ class _Story {
 
   double pale(int m, double u) => r3(_shoot - .25 + .02 * (m - top).abs() + .12 * (1 - u));
   double slide(int m, double t) {
-    if (m == focus || t > _blue + 1.7 || t < _un - 1.3) return 0;
-    if (field.stems[m].x > 400 && field.stems[m].x < 430 && t < landing(m)) {
-      final u = t - unwind(m) - .3;
-      return -18 * s01(u / .25) * (1 - s01((u - .36) / .25));
-    }
+    if (m == focus || t > _blue + 1.7 || t < _big) return 0;
     final n = (m - focus).abs() - 1;
     final off = m < focus ? -96.0 : math.min(120.0, 64 + n * 8.0);
     if (!script.named && t >= _blue) return off * (1 - s01((t - _blue) / .38));
@@ -260,11 +276,10 @@ class _Story {
       ]);
       months.add(Month(m, days, coil, field.stems[m],
           out: unwind(m),
+          lands: landing(m),
           home: home(m),
-          height: (q) =>
-              (m == top ? tall(q) : 1) *
-              duck(m, q) *
-              (1 - .05 * kick(q - landing(m), 1, .3, .06, .6)),
+          waits: waits(m),
+          height: (q) => (m == top ? tall(q) : 1) * duck(m, q),
           tilt: (q) => n < 1 || n > 3
               ? 0
               : kick(q - _shoot - [0, .03, .08, .13][n], [0, 4.4, 2, .8][n] * (m - top).sign * deg,
@@ -338,14 +353,14 @@ class _Story {
   P foot(Day d, double t) {
     if (t < _whip && run.sprout[d.i] < _whip) return whip(d.onCoil, t);
     final m = months[d.month], p = m.pose(t);
-    if (p.k == 0 && (t < m.out - Month.wind - .002 || t >= m.homeEnd)) return d.coil;
+    if (p.k == 0 && (t <= m.out || t >= m.homeEnd)) return d.coil;
     return p.at(m.where(d, p.k));
   }
 
   double lead(Day d, double t) {
     if (t < _whip && run.sprout[d.i] < _whip) return d.rotCoil + week.turn(t, d.onCoil);
     final m = months[d.month], p = m.pose(t);
-    if (p.k == 0 && (t < m.out - Month.wind - .002 || t >= m.homeEnd)) return d.rotCoil;
+    if (p.k == 0 && (t <= m.out || t >= m.homeEnd)) return d.rotCoil;
     return p.angle(m.where(d, p.k)) + math.pi / 2 + mix(d.relCoil, d.relStem, p.k);
   }
 

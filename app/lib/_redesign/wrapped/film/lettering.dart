@@ -208,7 +208,7 @@ extension _Letters on _Frame {
   }
 
   void ground() {
-    if (t < _un - .25 || t > script.wrap + .25) return;
+    if (t < s.landing(0) - .25 || t > script.wrap + .25) return;
     var alpha = 1 - clamp((t - _big + .05) / .25) + clamp((t - _blue - .95) / .25);
     if (script.lending) {
       alpha *= 1 - clamp((t - script.back + .05) / .25) + clamp((t - script.rest + .35) / .25);
@@ -218,7 +218,7 @@ extension _Letters on _Frame {
     final w = s.writing;
     if (w != null && t > w.sunk.last + .02) alpha *= clamp((t - script.raspberry - .5) / .25);
     if (alpha <= 0) return;
-    var start = 0.0, end = 0.0, prev = _un - .25;
+    var start = 0.0, end = 0.0, prev = s.landing(0) - .25;
     final ease = bez(.3, 0, .3, 1);
     for (final (i, stem) in s.field.stems.indexed) {
       final q = s.landing(i), p = (stem.x + 17 - 24) / 492;
