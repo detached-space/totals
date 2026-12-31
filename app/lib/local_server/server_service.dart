@@ -181,6 +181,168 @@ class ServerService {
       );
     });
 
+    // Root endpoint — server dashboard (served even when webapp assets fail to extract)
+    router.get('/', (Request request) {
+      return Response.ok(
+        '''<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Totals Local Server</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; background: #f8fafc; }
+    h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: #0f172a; }
+    .card { background: #fff; padding: 1.5rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin: 1rem 0; border: 1px solid #e2e8f0; }
+    .status { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 4px; background: #dcfce7; color: #166534; font-weight: 600; font-size: 0.85rem; }
+    code { background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 3px; font-family: monospace; color: #0f172a; }
+    .endpoint { margin: 0.75rem 0; padding: 0.75rem; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; }
+    .method { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: bold; }
+    .get { background: #e7f3ff; color: #0765a0; }
+    .note { background: #fef3c7; padding: 1rem; border-radius: 6px; margin: 1rem 0; border: 1px solid #fcd34d; }
+    a { color: #0f172a; text-decoration: none; font-weight: 500; }
+    a:hover { text-decoration: underline; color: #2563eb; }
+  </style>
+</head>
+<body>
+  <h1>Totals Local Server <span class="status">Running</span></h1>
+  <p>Base URL: <code>http://&lt;device-ip&gt;:8080</code></p>
+
+  <div class="card">
+    <strong>Available endpoints:</strong>
+    <div class="endpoint"><span class="method get">GET</span> <code>/health</code> — Health check</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/info</code> — Server info</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/accounts</code> — All accounts</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/banks</code> — Supported banks</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/categories</code> — Categories</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/transactions</code> — Transactions</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/summary</code> — Overall summary</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/budgets</code> — Budgets</div>
+    <div class="endpoint"><span class="method get">GET</span> <code>/api/shared-accounts</code> — Shared accounts</div>
+  </div>
+
+  <div class="card">
+    <strong>API Documentation:</strong> <a href="/docs">Open /docs</a>
+  </div>
+
+  <div class="note">
+    <strong>Note:</strong> The server only runs while the Totals app is open and you have tapped
+    <strong>Start Server</strong> on the Web Dashboard page. Your browsing device must be on the same Wi-Fi network as the phone.
+  </div>
+</body>
+</html>''',
+        headers: {'Content-Type': 'text/html; charset=utf-8'},
+      );
+    });
+
+    // API documentation endpoint (server-side fallback for the web dashboard)
+    router.get('/docs', (Request request) {
+      return Response.ok(
+        '''<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Totals Local Server API Documentation</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
+    h1 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+    h2 { font-size: 1.25rem; margin-top: 1.5rem; border-bottom: 1px solid #ddd; padding-bottom: 0.25rem; }
+    code { background: #f4f4f4; padding: 0.1rem 0.3rem; border-radius: 3px; font-family: monospace; }
+    pre { background: #f4f4f4; padding: 1rem; border-radius: 6px; overflow: auto; }
+    .endpoint { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 6px; }
+    .method { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: bold; }
+    .get { background: #e7f3ff; color: #0765a0; }
+    .post { background: #fdf3e7; color: #b45309; }
+    .note { background: #fff3cd; padding: 1rem; border-radius: 6px; margin: 1rem 0; }
+  </style>
+</head>
+<body>
+  <h1>Totals Local Server API Documentation</h1>
+  <p>Base URL: <code>http://&lt;device-ip&gt;:8080</code></p>
+  <p>All API endpoints are prefixed with <code>/api/</code>.</p>
+
+  <div class="note">
+    <strong>Starting the server:</strong> Open the Totals app, go to the Web Dashboard page,
+    and tap <strong>Start Server</strong>. Note the network URL displayed (e.g.,
+    <code>http://192.168.1.100:8080</code>). Your browsing device must be on the same Wi-Fi network.
+  </div>
+
+  <h2>Endpoints</h2>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/health</code>
+    <p>Health check. Returns <code>OK</code> when the server is running.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/info</code>
+    <p>Server information: status and version.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/accounts</code>
+    <p>List all accounts with enriched bank information.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/accounts/&lt;bankId&gt;/&lt;accountNumber&gt;</code>
+    <p>Get a single account by bank ID and account number.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/shared-accounts</code>
+    <p>List all shared (quick-access) accounts.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/banks</code>
+    <p>List all supported banks.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/categories</code>
+    <p>List all categories. Use <code>?flow=expense</code> or <code>?flow=income</code> to filter.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/transactions</code>
+    <p>List transactions with filtering and pagination.</p>
+    <p>Query params: <code>bankId</code>, <code>type</code> (CREDIT|DEBIT), <code>status</code>, <code>limit</code>, <code>offset</code>, <code>from</code>, <code>to</code></p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/transactions/stats</code>
+    <p>Transaction statistics grouped by bank account.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/summary</code>
+    <p>Aggregated summary across all accounts.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/summary/by-bank</code>
+    <p>Summary grouped by bank.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/summary/by-account</code>
+    <p>Summary for each individual account.</p>
+  </div>
+
+  <div class="endpoint">
+    <span class="method get">GET</span> <code>/api/budgets</code>
+    <p>List budgets. Query params: <code>active</code>, <code>type</code>, <code>includeStatus</code></p>
+  </div>
+
+  <p><em>For the interactive web dashboard, open the server URL in a browser (desktop recommended).</em></p>
+</body>
+</html>''',
+        headers: {'Content-Type': 'text/html; charset=utf-8'},
+      );
+    });
+
     // Create static file handler using shelf_static
     final staticHandler = createStaticHandler(
       _webappDir!.path,
