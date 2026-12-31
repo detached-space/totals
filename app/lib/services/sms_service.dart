@@ -593,6 +593,24 @@ class SmsService {
     return !bankHasBuiltInPatterns && _looksLikePaymentByShape(messageBody);
   }
 
+  /// Whether "Was this a transaction?" comes up for a message of [bankId] that
+  /// nothing reads. Not for the two notices that Telebirr sends besides the
+  /// SMS about the payment.
+  static bool asksAbout(
+    String messageBody, {
+    required int bankId,
+    required bool bankHasBuiltInPatterns,
+  }) {
+    final isNotice = bankId == 6 &&
+        (SmsMessageClassifier.isTelebirrAtmAuthorization(messageBody) ||
+            SmsMessageClassifier.isTelebirrAirtimeReceipt(messageBody));
+    return !isNotice &&
+        looksLikeUnreadPayment(
+          messageBody,
+          bankHasBuiltInPatterns: bankHasBuiltInPatterns,
+        );
+  }
+
   /// A payment word ("debited", "received") together with an amount.
   static bool _hasPaymentWording(String messageBody) {
     final normalized =

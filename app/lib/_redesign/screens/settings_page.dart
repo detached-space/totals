@@ -2317,9 +2317,9 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
     {
       'icon': 'failed',
       'question': 'My SMS was not parsed. What can I do?',
-      'answer': 'Open the Failed Parses page from the home screen. You can '
-          'retry parsing from there. If it still fails, the bank format '
-          'may not be supported yet.',
+      'answer': 'On Home, tap the button with the four squares, then “Teach a '
+          'bank”. Pick the bank and answer a few questions about the message. '
+          'Totals adds the payment, and the next ones like it by itself.',
     },
   ];
 

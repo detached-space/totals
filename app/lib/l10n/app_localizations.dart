@@ -1584,8 +1584,8 @@ class AppLocalizations {
         "ወደ ቅንብሮች > ዳታ ላክ ይሂዱ። ፋይሉን በቀጥታ ማስቀመጥ ወይም ከሌሎች መተግበሪያዎች ጋር ማጋራት ይችላሉ።",
     "Yes. Use Export Data to create a backup, then use Import Data on your other device to restore it.":
         "አዎ። ምትኬ ለመፍጠር ዳታ ላክን ይጠቀሙ፣ ከዚያ በሌላ መሳሪያዎ ላይ ዳታ አስገባን በመጠቀም ይመልሱት።",
-    "Open the Failed Parses page from the home screen. You can retry parsing from there. If it still fails, the bank format may not be supported yet.":
-        "ከመነሻ ገጽ የያልተሳኩ ትንታኔዎች ገጽን ይክፈቱ። ከዚያ እንደገና መተንተን ይችላሉ። አሁንም ካልተሳካ፣ የባንኩ ቅርጸት እስካሁን ያልተደገፈ ሊሆን ይችላል።",
+    "On Home, tap the button with the four squares, then “Teach a bank”. Pick the bank and answer a few questions about the message. Totals adds the payment, and the next ones like it by itself.":
+        "በመነሻ ገጽ ላይ አራት ካሬዎች ያሉትን አዝራር፣ ከዚያ “Teach a bank”ን ይንኩ። ባንኩን ይምረጡ እና ስለ መልዕክቱ ጥቂት ጥያቄዎችን ይመልሱ። Totals ክፍያውን ይጨምራል፣ ቀጣይ ተመሳሳይ ክፍያዎችንም በራሱ ይጨምራል።",
     "In Today's transactions, tap the refresh button to rescan today's bank SMS and pick up anything that was missed.":
         "በየዛሬ ትራንዛክሽኖች ውስጥ የዛሬን የባንክ ኤስኤምኤስ እንደገና ለመቃኘት እና ያመለጠውን ለመያዝ የማደሻ አዝራሩን ይንኩ።",
     "Create a budget in the Budget tab with a spending limit and time period. Totals tracks your spending against it and notifies you when you are close to your limit.":

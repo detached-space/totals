@@ -78,6 +78,20 @@ class SmsAnswerCandidates {
   /// amount has.
   static final RegExp _longNumber = RegExp(r'^\d{9,}$');
 
+  /// The international code or sign of a currency that isn't the birr.
+  static const String _foreign =
+      r'(?:[Uu][Ss][Dd]|EUR|GBP|SAR|AED|QAR|KWD|OMR|BHD|JOD|LBP|ILS|TRY|EGP|SDG'
+      r'|SSP|KES'
+      r'|UGX|TZS|RWF|DJF|SOS|ERN|YER|ZAR|NGN|GHS|XAF|XOF|MAD|CHF|SEK|NOK|DKK'
+      r'|PLN|CZK|HUF|RON|RUB|CAD|AUD|NZD|CNY|JPY|KRW|INR|PKR|BDT|LKR|THB|MYR'
+      r'|SGD|HKD|IDR|PHP|BRL|MXN|[$€£¥₹₽₺₪])';
+  static final RegExp _foreignCurrency = RegExp('^$_foreign\$');
+
+  /// "37.50USD", "USD37.50" and "\$37.50" are one word.
+  static final RegExp _foreignAmount = RegExp(
+    '^$_foreign' r'?(\d(?:[\d,]*\d)?(?:\.\d+)?)' '$_foreign' r'?$',
+  );
+
   /// Whether [index] is lit on the question about [field]. The three kinds of
   /// fees are one question.
   bool lightsUp(SmsTemplateField field, int index) =>
@@ -164,7 +178,7 @@ class SmsAnswerCandidates {
   /// other messages, no cents and no currency beside it. A monthly fee of ETB
   /// 30.00 is the same every time as well.
   late final Set<int> _amounts = _where((index) {
-    if (!isAmount(index)) return false;
+    if (!isAmount(index) || _exchange.contains(index)) return false;
     final text = tokens[index].text;
     if (isNextToCurrency(index) || _withCents.hasMatch(text)) return true;
     return !_longNumber.hasMatch(text) &&
@@ -218,6 +232,7 @@ class SmsAnswerCandidates {
       return tokens[index].hasDigit &&
           text.length >= 5 &&
           !_withCents.hasMatch(text) &&
+          !(text.contains('.') && _foreignAmount.hasMatch(text)) &&
           !_isDateOrTime(text) &&
           !_phone.hasMatch(text) &&
           !text.contains('%') &&
@@ -359,6 +374,57 @@ class SmsAnswerCandidates {
       beside.add(last > first ? before : after);
     }
     return beside;
+  }();
+
+  /// The money that was sent in another currency, and what one of it was
+  /// worth: 37.50 USD at a rate of 161.19 make the 6,044.63 birr of the
+  /// payment. Neither is an answer to anything. Only when the numbers show
+  /// it, so this needs no word for "exchange rate".
+  late final Set<int> _exchange = () {
+    bool isForeign(String text) => _foreignCurrency.hasMatch(text);
+    bool isBirr(String text) =>
+        SmsTokenizer.isCurrency(text) && !isForeign(text);
+    bool isBeside(int index, bool Function(String text) test) => [
+          SmsWording.previousToken(tokens, index),
+          SmsWording.nextToken(tokens, index),
+        ].nonNulls.any((near) => test(tokens[near].text));
+
+    final sent = <(int, double)>[];
+    final paid = <(int, double)>[];
+    final numbers = <(int, double)>[];
+    for (var i = 0; i < tokens.length; i++) {
+      final digits = _foreignAmount.firstMatch(tokens[i].text)?.group(1);
+      final value = double.tryParse(digits?.replaceAll(',', '') ?? '');
+      if (value == null || value <= 0) continue;
+      // "1 USD = 161.19 ETB" only says what the rate is.
+      if (value != 1 && (!isAmount(i) || isBeside(i, isForeign))) {
+        sent.add((i, value));
+      }
+      if (!isAmount(i)) continue;
+      numbers.add((i, value));
+      if (isNextToCurrency(i) &&
+          (isBeside(i, isBirr) || !isBeside(i, isForeign))) {
+        paid.add((i, value));
+      }
+    }
+
+    final found = <int>{};
+    for (final (from, much) in sent) {
+      for (final (at, rate) in numbers) {
+        // Both are rounded to cents, and so is what they make.
+        final off = 0.005 * (much + rate) + 0.01;
+        if (at != from &&
+            paid.any(
+              (birr) =>
+                  birr.$1 != at &&
+                  birr.$1 != from &&
+                  (much * rate - birr.$2).abs() <= off,
+            )) {
+          found.addAll([from, at]);
+        }
+      }
+    }
+    return found;
   }();
 
   /// The number right before the currency at [index], also in "500 (ETB)". A

@@ -2004,7 +2004,7 @@ class RedesignMoneyPageState extends State<RedesignMoneyPage>
     _setTopTab(_TopTab.accounts);
   }
 
-  /// Shows one bank: its accounts, their balances and its payments.
+  /// Shows one bank: its accounts and their balances.
   void openBank(int bankId) {
     _setTopTab(_TopTab.accounts);
     setState(() => _selectedBankId = bankId);
@@ -12706,6 +12706,11 @@ class _LedgerFlatItem {
   final Transaction transaction;
   const _LedgerFlatItem(this.transaction);
 }
+
+/// All payments of one bank, on a page of their own.
+Route<void> bankPaymentsRoute(int bankId) => MaterialPageRoute<void>(
+      builder: (_) => _BankTransactionsPage(bankId: bankId),
+    );
 
 class _BankTransactionsPage extends StatefulWidget {
   final int bankId;

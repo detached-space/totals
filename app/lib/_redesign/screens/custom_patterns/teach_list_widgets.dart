@@ -6,9 +6,15 @@ import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/services/unread_payments_service.dart';
 
 /// An SMS on one line, for a row that shows the start of it.
 String smsOnOneLine(String body) => body.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+/// "1 payment message", "3 payment messages".
+String paymentMessages(BuildContext context, int count) => count == 1
+    ? context.l10nText('1 payment message')
+    : context.l10nFilled('{count} payment messages', {'count': count});
 
 /// What people call [bank] in a sentence: "Dashen", and "Amhara" rather than
 /// the "Aba" its short name is.
@@ -106,6 +112,62 @@ class TeachTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The payments of a bank that are missing in Totals: how many, and the start
+/// of the latest message. That is how people know theirs.
+class MissedPaymentsTile extends StatelessWidget {
+  const MissedPaymentsTile({
+    super.key,
+    required this.missed,
+    required this.onTap,
+  });
+
+  final MissedPayments missed;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bank = missed.bank;
+    return TeachTile(
+      onTap: onTap,
+      leading: TeachBankAvatar(bank: bank, label: bank.name, size: 44),
+      words: [
+        Text(
+          context.l10nText(bank.name),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(context),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          paymentMessages(context, missed.messages.length),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          smsOnOneLine(missed.newest.body),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ],
+      action: TeachPill(label: context.l10nText('Teach'), onTap: onTap),
     );
   }
 }

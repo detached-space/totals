@@ -12,9 +12,11 @@ import 'package:totals/models/bank.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/payments_import_tracker.dart';
+import 'package:totals/services/unread_payments_service.dart';
 
-/// Teach a bank: the banks in the inbox that Totals can't read yet, everyone
-/// else who sends SMS behind one row, and the banks the user taught.
+/// Teach a bank: the payments that are missing, the banks in the inbox that
+/// Totals can't read yet, everyone else who sends SMS behind one row, and the
+/// banks the user taught.
 class TeachSenderPickerPage extends StatefulWidget {
   const TeachSenderPickerPage({super.key, this.returnBankOnFinish = false});
 
@@ -96,14 +98,20 @@ class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
       if (before != null && !force && !_service.hasSources) {
         // Reading the inbox takes a moment. What was just taught doesn't
         // have to wait for it.
-        show(await _Senders.of(await _service.sortAgain(before.sources)));
+        show(await _sort(await _service.sortAgain(before.sources)));
       }
-      show(await _Senders.of(await _service.loadSources(force: force)));
+      show(await _sort(await _service.loadSources(force: force)));
     } catch (error) {
       debugPrint('debug: Inbox not read: ${error.runtimeType}');
       if (mounted && _senders == null) setState(() => _hasFailed = true);
     }
   }
+
+  Future<_Senders> _sort(List<TeachSource> sources) => _Senders.of(
+        sources,
+        // Who is adding an account is looking for another bank.
+        withMissed: !widget.returnBankOnFinish,
+      );
 
   void _followImports() {
     if (!mounted) return;
@@ -123,20 +131,30 @@ class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
 
   Future<void> _open(_SenderRow row, {bool addAccountNow = false}) async {
     if (_isOpening) return;
-    _isOpening = true;
     final bank = row.bank;
     if (addAccountNow && widget.returnBankOnFinish && bank != null) {
+      _isOpening = true;
       Navigator.of(context).pop(bank.id);
       return;
     }
-    final int? bankId;
-    try {
-      bankId = await openTeachBank(
+    await _follow(
+      bank,
+      () => openTeachBank(
         context,
         row.source,
         addAccountNow: addAccountNow,
         fromAddAccount: widget.returnBankOnFinish,
-      );
+      ),
+    );
+  }
+
+  /// Goes where [open] leads, and brings the list up to date after that.
+  Future<void> _follow(Bank? bank, Future<int?> Function() open) async {
+    if (_isOpening) return;
+    _isOpening = true;
+    final int? bankId;
+    try {
+      bankId = await open();
     } finally {
       _isOpening = false;
     }
@@ -185,7 +203,8 @@ class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
   Widget _buildList(_Senders senders) {
     final isNew = senders.oneStepLeft.isEmpty && senders.taught.isEmpty;
     // Someone new whose bank isn't found has to look for it.
-    final showsOthers = _showsOthers ?? (isNew && senders.unread.isEmpty);
+    final showsOthers = _showsOthers ??
+        (isNew && senders.unread.isEmpty && senders.missed.isEmpty);
     return RefreshIndicator(
       onRefresh: () => _refresh(force: true),
       child: ListView(
@@ -228,8 +247,22 @@ class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
                 isActionWide: true,
               ),
           ],
-          TeachSectionLabel(context.l10nText("Banks Totals can't read yet")),
-          if (senders.unread.isEmpty)
+          if (senders.missed.isNotEmpty) ...[
+            TeachSectionLabel(
+              context.l10nText("Messages Totals can't read yet"),
+            ),
+            for (final missed in senders.missed)
+              MissedPaymentsTile(
+                missed: missed,
+                onTap: () => _follow(
+                  missed.bank,
+                  () => openMissedPayments(context, missed),
+                ),
+              ),
+          ],
+          if (senders.unread.isNotEmpty || senders.missed.isEmpty)
+            TeachSectionLabel(context.l10nText("Banks Totals can't read yet")),
+          if (senders.unread.isEmpty && senders.missed.isEmpty)
             _buildPlainText(
               context.l10nText('No new bank found in your SMS.'),
             )
@@ -401,10 +434,7 @@ class _TeachSenderPickerPageState extends State<TeachSenderPickerPage> {
   }
 
   String _countText(_SenderRow row, {required bool isTwice}) {
-    final payments = row.source.transactionLikeCount;
-    final count = payments == 1
-        ? context.l10nText('1 payment message')
-        : context.l10nFilled('{count} payment messages', {'count': payments});
+    final count = paymentMessages(context, row.source.transactionLikeCount);
     return isTwice ? '${row.source.address} · $count' : count;
   }
 }
@@ -423,6 +453,7 @@ class _SenderRow {
 class _Senders {
   _Senders._(
     this.sources, {
+    required this.missed,
     required this.hasTaught,
     required Set<int> withAccountHere,
   }) : _withAccountHere = withAccountHere;
@@ -431,6 +462,10 @@ class _Senders {
 
   /// The banks this profile has an account at.
   final Set<int> _withAccountHere;
+
+  /// The banks Totals reads, but not all of their payments. They aren't in
+  /// [taught] or [supported] then.
+  final List<MissedPayments> missed;
 
   /// Taught, but there is no account to see the payments in.
   final List<_SenderRow> oneStepLeft = <_SenderRow>[];
@@ -465,22 +500,33 @@ class _Senders {
         unread.where((other) => other.bank?.id == bankId).length > 1;
   }
 
-  static Future<_Senders> of(List<TeachSource> sources) async {
+  static Future<_Senders> of(
+    List<TeachSource> sources, {
+    required bool withMissed,
+  }) async {
     final service = CustomPatternService.instance;
     final accountsHere = AccountRepository().getAccounts();
+    final looksForMissed = withMissed
+        ? UnreadPaymentsService.missed(sources)
+        : Future.value(const <MissedPayments>[]);
     final patterns = await service.customPatterns();
     final catalog = await service.catalogBanks();
     // In any profile: a bank whose payments are in the other one isn't "one
     // step" from anything here.
     final withAccount = await AccountRepository().bankIdsOfAllProfiles();
+    final missed = await looksForMissed;
     final senders = _Senders._(
       sources,
+      missed: missed,
       hasTaught: patterns.isNotEmpty || !(await service.ignoredKinds()).isEmpty,
       withAccountHere: {for (final account in await accountsHere) account.bank},
     );
 
+    final incomplete = {for (final one in missed) one.bank.id};
     final taughtSenders = {
-      for (final pattern in patterns) pattern.bankId: pattern.senderId,
+      for (final pattern in patterns)
+        if (!incomplete.contains(pattern.bankId))
+          pattern.bankId: pattern.senderId,
     };
     void addTaught(TeachSource source, Bank bank) =>
         (withAccount.contains(bank.id) ? senders.taught : senders.oneStepLeft)
@@ -488,6 +534,7 @@ class _Senders {
 
     for (final source in sources) {
       final bank = source.bank;
+      if (bank != null && incomplete.contains(bank.id)) continue;
       if (bank != null && taughtSenders.remove(bank.id) != null) {
         addTaught(source, bank);
       } else if (bank != null && source.patternCount > 0) {

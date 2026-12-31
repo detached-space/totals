@@ -353,6 +353,62 @@ void main() {
     });
   });
 
+  group('money from abroad', () {
+    String received(String sent, {String rate = '161.25'}) =>
+        'You have received ETB 5,401.88 from Hana Girma with transaction '
+        'number DL51QWE7RT. Your balance is ETB 14,351.88. Sent: $sent. '
+        'Rate: $rate.';
+
+    test('what was sent and its rate answer nothing', () {
+      for (final (sent, rate) in [
+        ('33.50USD', '161.25'), ('33.50 USD', '161.25'), //
+        ('USD 33.50', '161.25'), ('USD33.50', 'ETB 161.25'),
+        (r'$33.50', '161.25'), ('€33.50', '161.25'),
+        ('33.5 GBP', '161.25'), ('1 USD, 33.50 USD', '161.25'),
+      ]) {
+        final candidates = _candidates(received(sent, rate: rate));
+        for (final field in [_amount, _balance, _fee]) {
+          expect(
+            candidates.lit(field).toSet().difference({'1'}),
+            {'5,401.88', '14,351.88'},
+            reason: '$sent at $rate, ${field.name}',
+          );
+        }
+        // Nobody is stuck should that ever be wrong.
+        final at = candidates.at('161.25');
+        expect(candidates.canAnswer(_fee, at), isTrue);
+        expect(candidates.lit(_reference), ['DL51QWE7RT'], reason: sent);
+      }
+      final candidates = _candidates(received('33.50USD'));
+      expect(
+        candidates.asks(_fee, taken: {
+          candidates.at('5,401.88'),
+          candidates.at('14,351.88'),
+        }),
+        isFalse,
+      );
+    });
+
+    test('a number that makes something else stays lit', () {
+      // Not the rate of this payment.
+      expect(
+        _candidates(received('33.50USD', rate: '7.00')).lit(_fee),
+        contains('7.00'),
+      );
+      // 20 birr and its 15% VAT happen to make the 60 of the payment.
+      final fees = _candidates(
+        'You sent ETB 60.00 to HANA GIRMA. The service charge is ETB 20.00 and '
+        'VAT 3.00. Your balance is ETB 900.10.',
+      );
+      expect(fees.lit(_fee), ['60.00', '20.00', '3.00', '900.10']);
+      // An account in dollars, where the fee happens to do the same.
+      final dollars = _candidates(
+        'You paid USD 100.00 to HANA GIRMA. Fee USD 2.00. Balance USD 200.00.',
+      );
+      expect(dollars.lit(_fee), ['100.00', '2.00', '200.00']);
+    });
+  });
+
   group('the transaction number', () {
     String message(int k, {bool withNumber = true}) =>
         'You paid ETB ${25000 + k} at agent 771204 on ${10 + k}-AUG-26 '

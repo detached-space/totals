@@ -1,4 +1,5 @@
 import 'package:totals/constants/custom_patterns.dart';
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:totals/_redesign/screens/custom_patterns/custom_patterns_page.dart';
 import 'package:totals/_redesign/screens/custom_patterns/teach_bank_flow.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_list_widgets.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_widgets.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
@@ -45,6 +48,11 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   List<FailedParse> _items = const [];
   List<Bank> _banks = const [];
 
+  /// Payments on this phone that Totals couldn't read either, but never put on
+  /// the list. Null until they were looked for.
+  List<MissedPayments>? _missed;
+  int _missedRun = 0;
+
   /// How many types of messages the user said aren't payments. Messages like
   /// them are kept out of this list.
   int _notPaymentTypes = 0;
@@ -64,8 +72,11 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  Future<void> _load({bool force = false}) async {
+    setState(() {
+      _loading = true;
+      _missed = null;
+    });
     try {
       final results = await Future.wait([
         _repo.getAll(),
@@ -96,9 +107,15 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         _loading = false;
         _bankByAddress.clear();
       });
+      // Going through the phone's messages takes a moment. What is on the list
+      // doesn't have to wait for it.
+      unawaited(_lookForMissed(force: force));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _missed = const [];
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -107,6 +124,21 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         ),
       );
     }
+  }
+
+  Future<void> _lookForMissed({required bool force}) async {
+    final run = ++_missedRun;
+    var missed = const <MissedPayments>[];
+    try {
+      missed = await UnreadPaymentsService.missed(
+        await CustomPatternService.instance.loadSources(force: force),
+        listed: _items,
+      );
+    } catch (error) {
+      // Totals may not be allowed to read SMS.
+      debugPrint('debug: No missed payments looked up: ${error.runtimeType}');
+    }
+    if (mounted && run == _missedRun) setState(() => _missed = missed);
   }
 
   static final _transactionSignals = RegExp(
@@ -571,8 +603,9 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   Widget _buildOverview() {
     final theme = Theme.of(context);
     final groups = _groups;
+    final missed = _missed;
 
-    if (_loading) {
+    if (_loading || groups.isEmpty && missed == null) {
       return Center(
         child: CircularProgressIndicator(
           color: AppColors.accent(context),
@@ -581,7 +614,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
       );
     }
 
-    if (groups.isEmpty) {
+    if (groups.isEmpty && missed!.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -624,21 +657,26 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     final showNotPayments =
         CustomPatternConstants.enabled && _notPaymentTypes > 0;
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(force: true),
       color: AppColors.accent(context),
-      child: ListView.separated(
+      child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
-        itemCount: groups.length + (showNotPayments ? 1 : 0),
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          if (index == groups.length) return _buildNotPaymentsRow();
-          final group = groups[index];
-          return _FailedParseBankCard(
-            group: group,
-            onTap: () => _openGroup(group),
-          );
-        },
+        children: [
+          for (final group in groups) ...[
+            _FailedParseBankCard(group: group, onTap: () => _openGroup(group)),
+            const SizedBox(height: 10),
+          ],
+          // They come last: the list is there before they are found.
+          if (missed != null && missed.isNotEmpty) ...[
+            TeachSectionLabel(
+              context.l10nText("Messages Totals can't read yet"),
+            ),
+            for (final one in missed)
+              MissedPaymentsTile(missed: one, onTap: () => _teachMissed(one)),
+          ],
+          if (showNotPayments) _buildNotPaymentsRow(),
+        ],
       ),
     );
   }
@@ -905,6 +943,21 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
       for (final other in _items)
         if (_normalizeToken(other.address) == sender) other,
     ]);
+  }
+
+  Future<void> _teachMissed(MissedPayments missed) async {
+    if (_isTeaching) return;
+    _isTeaching = true;
+    final int? bankId;
+    try {
+      bankId = await openMissedPayments(context, missed);
+    } finally {
+      _isTeaching = false;
+    }
+    if (bankId != null) {
+      await TaughtHistoryService.instance.finishUnfinished(bankId: bankId);
+    }
+    if (mounted) await _load();
   }
 
   Widget _buildParseCard(FailedParse item) {

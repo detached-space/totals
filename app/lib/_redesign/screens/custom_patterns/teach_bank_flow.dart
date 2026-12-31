@@ -9,6 +9,7 @@ import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/payments_import_tracker.dart';
+import 'package:totals/services/unread_payments_service.dart';
 
 /// Opens the bank that [source] is from, the same way from every door: the
 /// list on Teach a bank, the bank's card on Money, Add Account and Failed
@@ -59,6 +60,15 @@ Future<int?> openTeachBank(
     ),
   );
 }
+
+/// Opens the bank of [missed]: straight on the questions when they are all
+/// worded alike, else on its page, to pick one.
+Future<int?> openMissedPayments(BuildContext context, MissedPayments missed) =>
+    openTeachBank(
+      context,
+      missed.source,
+      exampleBody: missed.isOneType ? missed.newest.body : null,
+    );
 
 /// "No money came in or went out", about messages Totals reads with the
 /// user's own answers: those answers would have to go.

@@ -16,6 +16,7 @@ import 'package:totals/screens/failed_parses_page.dart';
 import 'package:totals/services/account_sync_status_service.dart';
 import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/failed_parse_review_service.dart';
+import 'package:totals/utils/sms_template_builder.dart';
 
 import 'listed_bank.dart';
 import 'made_up_inbox.dart';
@@ -179,6 +180,37 @@ void main() {
     await leaveQuestions(tester);
     await settle(tester, gone: question);
     expect(find.byType(TeachKindsPage), findsNothing);
+
+    // Answered, it is in Totals, and "See your payments" lists it. This is the
+    // first time that Money opens.
+    await tapYes((await tester.runAsync(() => _asked(second)))!);
+    await settle(tester, shown: question);
+    await answerAndSave(
+      tester,
+      const {
+        SmsTemplateField.account: '1000****5678',
+        SmsTemplateField.amount: '704.00',
+        SmsTemplateField.counterparty: 'HANA GIRMA',
+        SmsTemplateField.balance: '9,14.40',
+      },
+      isCredit: true,
+    );
+    await settle(tester, shown: bigButton('See your payments'));
+    await tester.runAsync(() => tester.tap(bigButton('See your payments')));
+    await settle(
+      tester,
+      shown: find.text('HANA GIRMA'),
+      gone: find.byType(TeachKindsPage),
+    );
+    expect(find.textContaining('704.00'), findsOneWidget);
+    // Back from there is the bank on Money.
+    await tester.runAsync(() => tester.binding.handlePopRoute());
+    await settle(
+      tester,
+      shown: find.text('CBO BALANCE'),
+      gone: find.text('HANA GIRMA'),
+    );
+    expect(find.text('Reparse accounts'), findsOneWidget);
 
     // Asked and answered before: the list has it.
     await tapYes(firstId);

@@ -468,8 +468,6 @@ class _TeachKindsPageState extends State<TeachKindsPage> {
           ),
           action: SnackBarAction(
             label: context.l10nTextRead('Undo'),
-            // The theme names none, and dark mode's own is hard to see.
-            textColor: AppColors.onHero(context),
             onPressed: () => _askAgain(kind),
           ),
         ),

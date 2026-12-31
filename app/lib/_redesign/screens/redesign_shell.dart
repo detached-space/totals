@@ -165,8 +165,7 @@ class RedesignShellState extends State<RedesignShell>
         } else if (intent is AddUnreadPaymentIntent) {
           unawaited(_handleAddUnreadPayment(intent.questionId));
         } else if (intent is OpenBankPaymentsIntent) {
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          _openMoney((money) => money.openBank(intent.bankId));
+          unawaited(_openBankPayments(intent.bankId));
         }
       },
     );
@@ -508,6 +507,23 @@ class RedesignShellState extends State<RedesignShell>
 
   void openMoneyAccountsPage() =>
       _openMoney((money) => money.openAccountsTab());
+
+  /// The payments of one bank, over everything that is open. Behind them waits
+  /// the bank on Money.
+  Future<void> _openBankPayments(int bankId) async {
+    final payments = bankPaymentsRoute(bankId);
+    unawaited(
+      Navigator.of(context)
+          .pushAndRemoveUntil(payments, (route) => route.isFirst),
+    );
+    _onTabSelected(_moneyIndex);
+    await payments.popped;
+    // Unless a notification led somewhere else since. Money itself isn't there
+    // before it can be seen.
+    if (mounted && _currentIndex == _moneyIndex) {
+      _openMoney((money) => money.openBank(bankId));
+    }
+  }
 
   /// Goes to Money and has it [show] something once it's there.
   void _openMoney(void Function(RedesignMoneyPageState money) show) {

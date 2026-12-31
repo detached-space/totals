@@ -72,6 +72,19 @@ class TransactionRepository {
     return maps.map<Transaction>(_transactionFromMap).toList();
   }
 
+  /// Which SMS the payments at [bankId] came from, in any profile: see
+  /// [SmsTransactionSource.sourceFingerprint].
+  Future<Set<String>> smsFingerprintsAt(int bankId) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query(
+      'transactions',
+      columns: const ['sourceFingerprint'],
+      where: 'bankId = ? AND sourceFingerprint IS NOT NULL',
+      whereArgs: [bankId],
+    );
+    return {for (final row in rows) row['sourceFingerprint'] as String};
+  }
+
   /// The saved payments that a new message can have to do with: the one from
   /// this very SMS, the one with its transaction number, whenever they were,
   /// and those of the same money at about the same time, since it can be the

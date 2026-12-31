@@ -60,8 +60,8 @@ class AddUnreadPaymentIntent extends NotificationIntent {
   const AddUnreadPaymentIntent(this.questionId);
 }
 
-/// Opens a bank's accounts and payments on Money, over whatever is open:
-/// "See your payments" after teaching a bank.
+/// Opens a bank's payments, over whatever is open: "See your payments" after
+/// teaching a bank.
 class OpenBankPaymentsIntent extends NotificationIntent {
   final int bankId;
 

@@ -161,6 +161,8 @@ class RedesignTheme {
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
+      // Dark mode's own is as dark as the note.
+      actionTextColor: textColor,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
       ),
