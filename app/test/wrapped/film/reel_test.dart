@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_switch.dart';
 import 'package:totals/_redesign/wrapped/data/wrapped_year.dart';
 import 'package:totals/_redesign/wrapped/film/film.dart';
+import 'package:totals/_redesign/wrapped/film/motion.dart' show P;
 import 'package:totals/_redesign/wrapped/film/wrapped_film.dart';
 
 import '../support/odd_years.dart';
@@ -13,6 +14,29 @@ import 'probe.dart';
 import 'shots_test.dart' show loadFonts;
 
 const _beat = 60 / 95.4;
+
+/// What is written at one moment, and how strongly, and where the petals are.
+class _Seen implements FilmProbe {
+  final words = <String, double>{};
+  final petals = <int, P>{};
+  @override
+  void word(String v, Rect box, Color color) => words[v] = max(words[v] ?? 0, color.a);
+  @override
+  void camera(double scale, double x, double y, double degrees) {}
+  @override
+  void mark(String kind, int i, P center, double turn, double length, double width, Color color) {
+    if (kind == 'petal') petals[i] = center;
+  }
+}
+
+_Seen _look(WrappedFilm f, double t) {
+  final seen = _Seen(), recorder = PictureRecorder();
+  wrappedObserve(f, seen);
+  f.paint(Canvas(recorder), const Size(540, 960), t);
+  recorder.endRecording().dispose();
+  wrappedObserve(f, null);
+  return seen;
+}
 
 WrappedYear _route(WrappedYear all, int mask) {
   bool has(int bit) => mask & (1 << bit) != 0;
@@ -159,6 +183,44 @@ void main() {
       }
     }
     _paint(f);
+  });
+  test('The words about the paydays fade before the next page cuts in', () async {
+    final f = (await prepareWrappedFilm(longYear())).film(const WrappedFilmOptions());
+    Map<String, double> wordsAt(double t) => _look(f, t).words;
+    final end = f.chapters.singleWhere((c) => c.scene == WrappedScene.income).end;
+    for (final word in ['Twelve', 'paydays', 'bloomed.', '684,200']) {
+      expect(wordsAt(end - .3)[word], closeTo(1, .01), reason: word);
+      expect(wordsAt(end - .1)[word], inExclusiveRange(.1, .9), reason: word);
+    }
+    // One picture before the flight to the flower.
+    final last = wordsAt(end - 1 / 60);
+    expect([
+      for (final e in last.entries)
+        if (e.value > .01) e.key
+    ], isEmpty);
+  });
+  test('The petals of half a pay float down and land on the beats', () async {
+    final f = (await prepareWrappedFilm(longYear())).film(const WrappedFilmOptions());
+    final start = f.chapters.singleWhere((c) => c.scene == WrappedScene.pay).start;
+    Map<int, P> at(double beat) => _look(f, start + beat * _beat).petals;
+    double apart(P a, P b) => sqrt(pow(a.$1 - b.$1, 2) + pow(a.$2 - b.$2, 2));
+    final rest = at(7.4);
+    for (var j = 0; j < 4; j++) {
+      final petal = 5 - j, lands = 3.0 + j;
+      expect(apart(at(lands + .04)[petal]!, rest[petal]!), lessThan(14), reason: 'petal $j lands');
+      // As light as it is, it has been in the air for a good second, and is slowest at the end.
+      expect(rest[petal]!.$2 - at(lands - 1.6)[petal]!.$2, greaterThan(120), reason: 'petal $j');
+      expect(rest[petal]!.$2 - at(lands - .3)[petal]!.$2, inInclusiveRange(4, 45));
+    }
+    // Never faster than eight units from one picture to the next: nothing drops like a stone.
+    var before = at(1.6);
+    for (var beat = 1.6 + 1 / 60 / _beat; beat < 7.4; beat += 1 / 60 / _beat) {
+      final now = at(beat);
+      for (final i in now.keys) {
+        expect(apart(now[i]!, before[i]!), lessThan(8), reason: 'petal $i at $beat');
+      }
+      before = now;
+    }
   });
   test('stayed uses debt-free income and the salary share with and without pay', () {
     const paydays = [0, 31, 60];

@@ -6,12 +6,12 @@ const _restingTurn = 16 * deg;
 
 // Rotate the Béziers, then find their low point. The rocking petal
 // stays in contact with the ground at every angle.
-(double, double, double, double) _extent(Shape shape, double angle) {
+(double, double, double, double) _extent(Shape shape, double angle, [double width = 1]) {
   final turned = Shape();
   for (final c in shape.curves) {
     final row = <double>[];
     for (var i = 0; i < c.length; i += 2) {
-      final p = _rotate((c[i], c[i + 1]), (0, 0), angle);
+      final p = _rotate((c[i] * width, c[i + 1]), (0, 0), angle);
       row.addAll([p.$1, p.$2]);
     }
     turned.curves.add(row);
@@ -42,13 +42,15 @@ class _PayFlower {
   final eye = <(Shape, P)>[];
   late final stem = ribbon(
       finer([(267, 604), (262, 531), (273, 462), (291, 394), (285, 330), (262, 294)], 5), 6, 4.25);
+  late final falls = [for (var j = 0; j < 4; j++) _Fall(this, j)];
   static const poses = <P>[(83, 242), (198, 80), (340, 117), (457, 292)];
   static const labels = <P>[(85, 507), (195, 511), (341, 505), (452, 512)];
+
+  /// The lighter flower rises a little and sways when a petal has left it.
   double bounce(double beat) {
     var dy = 0.0;
     for (var j = 0; j < 4; j++) {
-      final u = (beat - 2.1 - j) * _beat;
-      dy += -kick(u, 15 + 1.5 * j, .44, .135, .74) + kick(u + .105, 3, .26, .073, .20);
+      dy -= kick((beat - _Fall.release(j)) * _beat, 8.5 + j, .42, .19, 1.15);
     }
     return dy;
   }
@@ -57,27 +59,107 @@ class _PayFlower {
     final dy = bounce(beat);
     return _offset(_head, dy * .23, dy);
   }
+}
 
-  (P, double) fall(int j, double beat) {
-    final start = 2.1 + j, u = beat - start;
-    final (petal, deg0) = petals[5 - j];
-    final q = deg0 * deg + _restingTurn;
-    final (x, d) = poses[j];
-    final turn = d * deg;
-    final side = j.isEven ? -1 : 1;
-    final v = clamp((u - .115) / .785);
-    final rock = kick((beat - 3 - j) * _beat, .16 * side, .25, .09, .44);
-    final angle = _turn(q, turn, s01(v)) +
-        side * (.32 * s01(u / .12) * (1 - v) + .54 * math.sin(3 * math.pi * v) * (1 - v)) +
-        rock;
-    final foot = _polar(head(start), q - math.pi / 2, .2 * _golden);
-    final pivot = _polar(foot, angle + math.pi / 2, .2 * _golden);
-    final (left, _, right, bottom) = _extent(petal, angle);
-    final rest = (x - (left + right) / 2 - rock * 28, 603.6 - bottom);
-    final k = s01(v), swing = math.sin(2.6 * math.pi * v) * math.sin(math.pi * v);
-    final px = mix(pivot.$1, rest.$1, k) + side * 41 * swing;
-    final py = mix(pivot.$2, rest.$2, v * v * (2.32 - 1.32 * v)) + 7 * swing;
-    return ((clamp(px, 14 - left, 526 - right), math.min(rest.$2, py)), angle);
+/// A petal on its way down, as light as one is. It lets go, glides outward, all but stands
+/// on the air where it turns, swings back, and touches the ground with one end first.
+class _Fall {
+  _Fall(_PayFlower pay, this.j)
+      : petal = pay.petals[5 - j].$1,
+        out = j < 2 ? -1 : 1,
+        seconds = _flight[j] * _beat,
+        half = -math.sin(_swings[j] * math.pi) {
+    final (x, d) = _PayFlower.poses[j];
+    final lying = _extent(petal, d * deg);
+    rest = d * deg;
+    level = _level[j] * deg;
+    lean = (rest - level) * out + _over;
+    // The petal turns about its own middle, not about the flower.
+    middle = (.2 * _golden - petal.tightBounds().$2) / 2;
+    landing = x - (lying.$1 + lying.$3) / 2 + middle * math.sin(rest);
+    final beat = release(j);
+    start = pay.petals[5 - j].$2 * deg + _restingTurn + pay.bounce(beat) * .0032;
+    // The broad end goes down first, whichever way it has to turn.
+    around = _turn(start, level, 1) - start;
+    from = _polar(pay.head(beat), start - math.pi / 2, middle);
+    // The air carries it: it drops after every turn and skims along before the next.
+    var y = 0.0;
+    for (var i = 0; i < _steps; i++) {
+      final u = (i + .5) / _steps;
+      way[i] = y;
+      y += (1 - math.exp(-u * seconds / .13)) * (1 + .6 * math.cos(2 * _swing(u) - math.pi / 3));
+    }
+    way[_steps] = y;
+    speed = out * _back[j] * _swings[j] * math.pi / seconds * math.cos(_swing(1));
+  }
+
+  // Beats in the air, and the half swings it makes there: out, back, and a little out again.
+  static const _flight = [1.75, 2.3, 2.45, 2.55], _swings = [1.7, 1.86, 1.7, 1.74];
+  // It floats lying flat, the broad end to the left or to the right.
+  static const _level = [270.0, 90.0, 90.0, 270.0];
+  // How far it tilts and swings out, how far it swings back, and what it still tips over
+  // once it is down.
+  static const _tilt = [27.0, 30.0, 30.0, 26.0], _reach = [24.0, 40.0, 40.0, 26.0];
+  static const _back = [26.0, 40.0, 40.0, 30.0], _over = 7 * deg;
+  // The part of the way on which it turns. First it slips out from between its neighbours.
+  static const _waits = [.12, .05, .05, .08], _settled = [.50, .62, .55, .72];
+  static const _steps = 90, _skid = .085;
+
+  /// The beat on which a petal lets go. They land on the third to the sixth.
+  static double release(int j) => 3 + j - _flight[j];
+
+  final int j, out;
+  final Shape petal;
+  final double seconds, half;
+  final way = Float64List(_steps + 1);
+  late final double rest, level, lean, middle, landing, start, around, speed;
+  late final P from;
+
+  double _swing(double u) => _swings[j] * math.pi * u;
+
+  /// The part of the way down it has come.
+  double _down(double u) {
+    final n = u * _steps, i = math.min(_steps - 1, n.floor());
+    return (way[i] + (way[i + 1] - way[i]) * (n - i)) / way[_steps];
+  }
+
+  double _ground(double angle, double width) => 603.6 - _extent(petal, angle, width).$4;
+
+  /// Where the flower's middle would be for this petal, its turn, and how wide it looks.
+  (P, double, double) at(double beat) {
+    final t = (beat - release(j)) * _beat;
+    final touch = level + out * lean, narrow = .30 * half * half;
+    if (t >= seconds) {
+      // One end is down. The other follows, slides a little and rocks.
+      final u = t - seconds;
+      final rock = u > .9 ? 0 : math.exp(-u / .15) * math.cos(u * 2 * math.pi / .47);
+      final angle = rest + out * _over * rock, width = 1 - narrow * math.exp(-u / .1);
+      final x = landing +
+          out * _over * rock * 20 -
+          speed * _skid * math.exp(-u / _skid) -
+          middle * math.sin(angle);
+      return ((x, _ground(angle, width)), angle, width);
+    }
+    final u = t / seconds, side = math.sin(_swing(u)), begun = s01(u / .34);
+    final back = s01((_swings[j] * u - .6) / .8);
+    final tilt = mix(_tilt[j] * deg, lean / half, back) * begun;
+    final turned = _smooth((u - _waits[j]) / (_settled[j] - _waits[j]));
+    final angle = start + around * turned - out * tilt * side;
+    final width = 1 - mix(.42, .30, back) * begun * side * side;
+    final under = landing + out * (_over * 20 + _back[j] * half) - speed * _skid;
+    final x = mix(from.$1, under, bez(.18, 0, .5, 1)(u / .85)) +
+        out * mix(_reach[j], _back[j], back) * begun * side;
+    final y = mix(from.$2, _ground(touch, 1 - narrow) - middle * math.cos(touch), _down(u));
+    return (
+      (x - middle * math.sin(angle), math.min(_ground(angle, width), y + middle * math.cos(angle))),
+      angle,
+      width
+    );
+  }
+
+  static double _smooth(double u) {
+    u = clamp(u);
+    return u * u * u * (u * (6 * u - 15) + 10);
   }
 }
 
@@ -148,15 +230,17 @@ extension _Pay on _Frame {
     }
     final ground = returning ? k : s01((beat - .93) / .68);
     groundLine(ground, _paper);
+    final head = pay.head(beat);
     for (final (i, (shape, d)) in pay.petals.indexed) {
       final j = 5 - i;
-      final loose = j >= 0 && j < 4 && beat >= 2.1 + j;
-      var p = center, a = turn + d * deg;
+      final loose = j >= 0 && j < 4 && beat >= _Fall.release(j);
+      var p = center, a = turn + d * deg, width = 1.0;
       if (loose) {
-        final (rest, angle) = pay.fall(j, beat);
-        p = _offset(center, (rest.$1 - _head.$1) * scale, (rest.$2 - _head.$2) * scale);
-        if (!returning) p = rest;
+        final (at, angle, seen) = pay.falls[j].at(beat);
+        // The first lets go while the camera is still coming to rest.
+        p = _offset(center, (at.$1 - head.$1) * scale, (at.$2 - head.$2) * scale);
         a = angle;
+        width = seen;
         if (returning) {
           final close = 1 - s01((k - .24) / .76);
           p = _lerp(p, center, close);
@@ -164,7 +248,7 @@ extension _Pay on _Frame {
         }
       }
       final path = art.path(shape);
-      put(3, path, _sun, p, a, scale);
+      put(3, path, _sun, p, a, scale * width, scale);
       if (k < .38) put(4, path, _green, p, a, scale, scale, 1.24 * (1 - k / .38));
       if (probe != null) {
         final mid = _polar(p, a - math.pi / 2, .61 * size);

@@ -82,6 +82,7 @@ extension _Passages on _Story {
 extension _Directions on _Frame {
   void play(_Cut? c, double time) {
     cut = c;
+    filmTime = time;
     if (c == null) {
       draw();
       return;

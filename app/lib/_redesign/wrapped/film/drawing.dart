@@ -112,6 +112,9 @@ class _Frame with _PathTransform {
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
   _Cut? cut;
+
+  /// The film's own time: [t] can stand still while a page waits for the next.
+  late double filmTime = t;
   (P, double)? lead;
   bool foreground = false, illustrationOnly = false;
   int calls = 0, shapes = 0;

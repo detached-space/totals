@@ -235,7 +235,9 @@ extension _Caption on _Frame {
   void incomeCaption() {
     final split = cut?.after?.scene == WrappedScene.pay;
     final resuming = cut?.scene == WrappedScene.stayed;
-    final end = split ? script.green + _bt(5.34) : script.end - .14,
+    // Before "Half your pay" the paydays stand still for a moment, and [t] with
+    // them. The words leave by the film's time, or they'd be cut off.
+    final end = split ? t - filmTime + cut!.end - .26 : script.end - .14,
         lift = split
             ? end
             : script.savings
