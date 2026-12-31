@@ -15,6 +15,7 @@ import 'package:totals/models/transaction.dart';
 import 'package:totals/providers/budget_provider.dart';
 import 'package:totals/providers/theme_provider.dart';
 import 'package:totals/providers/transaction_provider.dart';
+import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/widget_service.dart';
 import 'package:totals/theme/app_calendar_option.dart';
 import 'package:totals/utils/app_calendar_date_utils.dart';
@@ -235,7 +236,8 @@ String _bankLabel(int? bankId) {
     try {
       return AppConstants.banks.firstWhere((b) => b.id == bankId).shortName;
     } catch (_) {
-      return 'Bank $bankId';
+      // Banks only in banks.json, or added by the user.
+      return BankConfigService.cachedBank(bankId)?.shortName ?? 'Bank $bankId';
     }
   }
 }
@@ -696,7 +698,7 @@ class RedesignBudgetPageState extends State<RedesignBudgetPage> {
     );
 
     return RefreshIndicator(
-      color: AppColors.primaryLight,
+      color: AppColors.accent(context),
       onRefresh: () => bp.loadBudgets(calendar: _activeCalendar.storageValue),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1758,7 +1760,7 @@ class _DetailTopBar extends StatelessWidget {
             icon: const Icon(AppIcons.chevron_left, size: 20),
             label: Text(context.l10nText('Back')),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryLight,
+              foregroundColor: AppColors.accent(context),
               textStyle:
                   const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
@@ -1767,7 +1769,7 @@ class _DetailTopBar extends StatelessWidget {
           TextButton(
             onPressed: onEdit,
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryLight,
+              foregroundColor: AppColors.accent(context),
               textStyle:
                   const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
@@ -2795,7 +2797,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                               value: _uniqueToSelectedMonth,
                               onChanged: (v) =>
                                   setState(() => _uniqueToSelectedMonth = v),
-                              activeColor: AppColors.primaryLight,
+                              activeColor: AppColors.accent(context),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -2831,7 +2833,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                               value: _endRecurringAtSelectedMonth,
                               onChanged: (v) => setState(
                                   () => _endRecurringAtSelectedMonth = v),
-                              activeColor: AppColors.primaryLight,
+                              activeColor: AppColors.accent(context),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -2869,7 +2871,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                               value: _createFutureBudgets,
                               onChanged: (v) =>
                                   setState(() => _createFutureBudgets = v),
-                              activeColor: AppColors.primaryLight,
+                              activeColor: AppColors.accent(context),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -2907,7 +2909,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                                   ? null
                                   : (v) =>
                                       setState(() => _applyToFutureBudgets = v),
-                              activeColor: AppColors.primaryLight,
+                              activeColor: AppColors.accent(context),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -2970,7 +2972,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                             ),
                             value: _rollover,
                             onChanged: (v) => setState(() => _rollover = v),
-                            activeColor: AppColors.primaryLight,
+                            activeColor: AppColors.accent(context),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -3018,7 +3020,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                                           () => _showOnHomescreenWidget = value,
                                         );
                                       },
-                                activeColor: AppColors.primaryLight,
+                                activeColor: AppColors.accent(context),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
@@ -3043,10 +3045,10 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                           child: ElevatedButton(
                             onPressed: _isSaving ? null : _save,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primaryDark,
-                              foregroundColor: AppColors.white,
+                              backgroundColor: AppColors.accentFill(context),
+                              foregroundColor: AppColors.onAccent(context),
                               disabledBackgroundColor:
-                                  AppColors.primaryDark.withValues(alpha: 0.5),
+                                  AppColors.accentFill(context).withValues(alpha: 0.5),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
@@ -3054,12 +3056,12 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                               elevation: 0,
                             ),
                             child: _isSaving
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 20,
                                     height: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: AppColors.white,
+                                      color: AppColors.onAccent(context),
                                     ),
                                   )
                                 : Text(
@@ -3119,7 +3121,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
     final textFieldBorderColor =
         isDuplicateName ? AppColors.red : AppColors.borderColor(context);
     final focusedBorderColor =
-        isDuplicateName ? AppColors.red : AppColors.primaryLight;
+        isDuplicateName ? AppColors.red : AppColors.accent(context);
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -3208,8 +3210,8 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
                 child: ElevatedButton(
                   onPressed: canSubmit ? _createCategoryInline : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
@@ -3285,7 +3287,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.primaryLight, width: 1.5),
+        borderSide: BorderSide(color: AppColors.accent(context), width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -3364,7 +3366,8 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
         widgetFeedback = await _syncHomescreenWidgetSelection(savedBudget);
       } catch (error, stackTrace) {
         debugPrint(
-          'debug: Error syncing homescreen widget after saving budget: $error',
+          'debug: Error syncing homescreen widget after saving budget: '
+          '${error.runtimeType}',
         );
         debugPrintStack(stackTrace: stackTrace);
         widgetFeedback =
@@ -3381,7 +3384,7 @@ class _NewBudgetFormSheetState extends State<_NewBudgetFormSheet> {
         );
       }
     } catch (error, stackTrace) {
-      debugPrint('debug: Error saving budget: $error');
+      debugPrint('debug: Error saving budget: ${error.runtimeType}');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3712,7 +3715,7 @@ class _BudgetRecurrenceBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = isRecurring ? 'Recurring' : 'This month';
     final color =
-        isRecurring ? AppColors.primaryLight : AppColors.textSecondary(context);
+        isRecurring ? AppColors.accent(context) : AppColors.textSecondary(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -3918,8 +3921,8 @@ class _BudgetWidgetStyleSheetState extends State<_BudgetWidgetStyleSheet> {
                     );
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),

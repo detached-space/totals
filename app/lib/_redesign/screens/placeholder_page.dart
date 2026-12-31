@@ -171,7 +171,7 @@ class _RedesignPlaceholderPageState extends State<RedesignPlaceholderPage> {
                         'Current size: ${_scaleLabel(selectedScale)}',
                         style: TextStyle(
                           fontSize: 12 * selectedScale,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -185,7 +185,7 @@ class _RedesignPlaceholderPageState extends State<RedesignPlaceholderPage> {
                   max: (options.length - 1).toDouble(),
                   divisions: options.length - 1,
                   label: _scaleLabel(selectedScale),
-                  activeColor: AppColors.primaryLight,
+                  activeColor: AppColors.accent(context),
                   inactiveColor: AppColors.borderColor(sheetContext),
                   onChanged: (value) {
                     updateScale(value.round());
@@ -201,15 +201,15 @@ class _RedesignPlaceholderPageState extends State<RedesignPlaceholderPage> {
                         label: Text(_scaleLabel(options[i])),
                         selected: i == selectedIndex,
                         selectedColor:
-                            AppColors.primaryLight.withValues(alpha: 0.2),
+                            AppColors.accent(context).withValues(alpha: 0.2),
                         side: BorderSide(
                           color: i == selectedIndex
-                              ? AppColors.primaryLight
+                              ? AppColors.accent(context)
                               : AppColors.borderColor(sheetContext),
                         ),
                         labelStyle: TextStyle(
                           color: i == selectedIndex
-                              ? AppColors.primaryLight
+                              ? AppColors.accent(context)
                               : AppColors.textPrimary(sheetContext),
                           fontWeight: FontWeight.w600,
                         ),
@@ -243,8 +243,8 @@ class _RedesignPlaceholderPageState extends State<RedesignPlaceholderPage> {
                       child: ElevatedButton(
                         onPressed: () => Navigator.of(sheetContext).pop(true),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryDark,
-                          foregroundColor: AppColors.white,
+                          backgroundColor: AppColors.accentFill(context),
+                          foregroundColor: AppColors.onAccent(context),
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -305,14 +305,14 @@ class _RedesignPlaceholderPageState extends State<RedesignPlaceholderPage> {
               // Dark Mode toggle
               _SettingTile(
                 icon: AppIcons.dark_mode_outlined,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10nText('Dark Mode'),
                 subtitle:
                     context.l10nText('Switch between light and dark theme'),
                 trailing: Switch(
                   value: isDark,
                   onChanged: (_) => themeProvider.toggleTheme(),
-                  activeColor: AppColors.primaryLight,
+                  activeColor: AppColors.accent(context),
                 ),
               ),
 
@@ -353,7 +353,7 @@ class _RedesignPlaceholderPageState extends State<RedesignPlaceholderPage> {
                   trailing: Switch(
                     value: _useRedesign,
                     onChanged: _toggleRedesign,
-                    activeColor: AppColors.primaryLight,
+                    activeColor: AppColors.accent(context),
                   ),
                 ),
             ],

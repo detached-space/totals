@@ -329,6 +329,17 @@ class AllBanksFromAssets {
         uniformMasking: false,
         simBased: true,
       ),
+      // Give it the same id in banks.json: what people taught for it is
+      // saved under this one.
+      Bank(
+        id: 39,
+        name: "Abay Bank",
+        shortName: "Abay",
+        codes: ["Abay Bank", "AbayBank"],
+        image: "assets/images/abay.png",
+        maskPattern: 4,
+        uniformMasking: true,
+      ),
     ];
   }
 }

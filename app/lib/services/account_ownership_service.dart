@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:another_telephony/telephony.dart';
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,14 +7,19 @@ import 'package:totals/models/account.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/repositories/account_repository.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:totals/repositories/profile_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
+import 'package:totals/repositories/transaction_source_sms_repository.dart';
 import 'package:totals/services/background_refresh_signal_service.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/services/sms_inbox.dart';
+import 'package:totals/sms_handler/telephony.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/account_identity.dart';
 import 'package:totals/utils/account_balance_refresh.dart';
-import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/utils/account_balance_resolver.dart';
 import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/transaction_duplicate_detector.dart';
@@ -44,7 +48,9 @@ class AccountOwnershipService {
 
   // Increment only when an app update requires existing ownership data to be
   // repaired again. Routine launches must not repeat the full inbox scan.
-  static const int _requiredMigrationVersion = 1;
+  // 2: with two accounts at one bank, all payments could go to the first one,
+  // because the greeting was looked at before the account number.
+  static const int _requiredMigrationVersion = 2;
 
   final AccountRepository _accountRepository = AccountRepository();
   final ProfileRepository _profileRepository = ProfileRepository();
@@ -109,7 +115,8 @@ class AccountOwnershipService {
         }
       } catch (error) {
         debugPrint(
-          'debug: Ownership repair failed before profile switch: $error',
+          'debug: Ownership repair failed before profile switch: '
+          '${error.runtimeType}',
         );
       }
       await _profileRepository.setActiveProfile(profileId);
@@ -126,7 +133,7 @@ class AccountOwnershipService {
       } catch (error) {
         debugPrint(
           'debug: Pending ownership migration after profile switch failed: '
-          '$error',
+          '${error.runtimeType}',
         );
       }
     }());
@@ -224,6 +231,79 @@ class AccountOwnershipService {
     return '$_completedMigrationVersionKeyPrefix${profileId ?? 'default'}';
   }
 
+  /// Gives the payments of a bank to the account whose number they carry.
+  ///
+  /// While a bank has one account, that account gets nearly everything. Call
+  /// this once a second one is there: the payments with its number move to it.
+  /// It works with what Totals has stored, so also when the old messages aren't
+  /// read again. A payment that someone assigned by hand stays where it is, and
+  /// wallets go by the greeting and the SIM. Returns how many moved.
+  Future<int> movePaymentsToTheirAccount(int bankId) async {
+    final bank = (await _bankConfigService.getBanks(allowRemoteFetch: false))
+        .where((candidate) => candidate.id == bankId)
+        .firstOrNull;
+    if (bank == null || bank.simBased == true) return 0;
+    final accounts = (await _accountRepository.getAccounts())
+        .where((account) => account.bank == bankId)
+        .toList(growable: false);
+    if (accounts.length < 2) return 0;
+
+    final before = await _transactionRepository.getTransactions();
+    final payments = before
+        .where((payment) =>
+            payment.bankId == bankId &&
+            !payment.hasManualOwnerAssignment &&
+            // Its SMS greets someone who isn't registered.
+            payment.ownerAssignmentSource !=
+                Transaction.conflictingOwnerAssignment)
+        .toList(growable: false);
+    final messages = <String, String>{
+      for (final message in await TransactionSourceSmsRepository()
+          .getForTransactionReferences(
+              payments.map((payment) => payment.reference)))
+        message.transactionReference: message.body,
+    };
+    final updates = <TransactionOwnershipUpdate>[];
+    for (final payment in payments) {
+      final owner = accountByOwnNumber(
+        bank: bank,
+        accounts: accounts,
+        payment: payment,
+        messageBody: messages[payment.reference],
+      );
+      if (owner == null ||
+          registeredAccountNumbersMatch(
+            bank,
+            payment.ownerAccountNumber,
+            owner.accountNumber,
+          )) {
+        continue;
+      }
+      updates.add(TransactionOwnershipUpdate(
+        reference: payment.reference,
+        ownerAccountNumber: owner.accountNumber,
+        ownerAssignmentSource: Transaction.automaticOwnerAssignment,
+      ));
+    }
+    final moved =
+        await _transactionRepository.updateTransactionOwnerships(updates);
+    await refreshStoredBalances(bankId: bankId, before: before);
+    return moved;
+  }
+
+  /// Stores for every account the balance that its own newest SMS shows. Call
+  /// it when old messages came in: the web dashboard shows the stored balance.
+  /// Returns whether one changed.
+  ///
+  /// When payments went to another account, pass them as they were [before]
+  /// that. An account that has no balance left then goes back to nothing: the
+  /// one it had stored is the other account's.
+  Future<bool> refreshStoredBalances({
+    int? bankId,
+    Iterable<Transaction> before = const <Transaction>[],
+  }) =>
+      _refreshAccountBalances(bankId: bankId, before: before);
+
   Future<AccountOwnershipReconciliationResult> _reconcile({int? bankId}) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return const AccountOwnershipReconciliationResult();
@@ -235,8 +315,23 @@ class AccountOwnershipService {
 
     final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
     var accounts = await _accountRepository.getAccounts();
+    // For payments whose message is gone from the phone.
+    var movedByNumber = 0;
+    for (final id in accounts.map((account) => account.bank).toSet()) {
+      if (bankId != null && id != bankId) continue;
+      movedByNumber += await movePaymentsToTheirAccount(id);
+    }
     final transactions = await _transactionRepository.getTransactions();
     final updates = <TransactionOwnershipUpdate>[];
+    final protected = {
+      for (final payment in transactions)
+        if (payment.hasManualOwnerAssignment ||
+            payment.selectedCategoryIds.isNotEmpty ||
+            payment.hasCategorySplit ||
+            (payment.note?.trim().isNotEmpty ?? false) ||
+            isManuallyAddedTransaction(payment))
+          payment.reference,
+    };
     final obsoleteReferences = <String>{};
     var learnedSubscriptions = 0;
     var unresolvedTransactions = 0;
@@ -332,9 +427,28 @@ class AccountOwnershipService {
           .toList(growable: false);
       final bankTransactions = <Transaction>[];
       for (final transaction in allBankTransactions) {
+        if (isManuallyAddedTransaction(transaction)) continue;
+        final message = _sourceMessage(
+          transaction,
+          messagesById: messagesById,
+          messagesByFingerprint: messagesByFingerprint,
+          messagesByReference: messagesByReference,
+        );
+        // A reference from a different message must never overrule the source.
+        if (protected.contains(transaction.reference) ||
+            ((transaction.sourceFingerprint?.trim().isNotEmpty ?? false) &&
+                message == null)) {
+          bankTransactions.add(transaction);
+          continue;
+        }
         final transactionType = (transaction.type ?? '').trim().toUpperCase();
+        final byReference =
+            transaction.sourceFingerprint?.trim().isEmpty ?? true;
         if (bank.id == 6 &&
             transactionType == 'CREDIT' &&
+            (byReference ||
+                SmsMessageClassifier.isTelebirrAirtimeReceipt(
+                    message?.body ?? '')) &&
             obsoleteTelebirrCreditReferences.contains(
               SmsTransactionSource.canonicalReference(
                 bankId: bank.id,
@@ -346,6 +460,7 @@ class AccountOwnershipService {
         }
         if (bank.id == 6 &&
             transactionType == 'DEBIT' &&
+            byReference &&
             obsoleteTelebirrDebitReferences.contains(
               SmsTransactionSource.canonicalReference(
                 bankId: bank.id,
@@ -357,12 +472,6 @@ class AccountOwnershipService {
             ..add(CashConstants.buildAtmReference(transaction.reference));
           continue;
         }
-        final message = _sourceMessage(
-          transaction,
-          messagesById: messagesById,
-          messagesByFingerprint: messagesByFingerprint,
-          messagesByReference: messagesByReference,
-        );
         final messageBody = message?.body;
         if (bank.id == 6 &&
             messageBody != null &&
@@ -438,10 +547,19 @@ class AccountOwnershipService {
       bankAccounts =
           accounts.where((account) => account.bank == bank.id).toList();
 
+      final joinedReferences =
+          await JoinedSmsRepository().joinedReferences(bankTransactions);
+
       // Pass two: use the learned subscription mapping for messages that do
       // not carry a usable owner number or greeting.
       for (final transaction in bankTransactions) {
         if (transaction.hasManualOwnerAssignment) continue;
+        // Two SMS about one payment: the other one can be the one that names
+        // the account, and that was looked at when they were joined.
+        if (joinedReferences.contains(transaction.reference) &&
+            transaction.ownerAccountNumber?.trim().isNotEmpty == true) {
+          continue;
+        }
         final message = _sourceMessage(
           transaction,
           messagesById: messagesById,
@@ -471,8 +589,12 @@ class AccountOwnershipService {
             bank: bank,
             accounts: bankAccounts,
           );
+          // At a bank, a name that two accounts share is no conflict: the
+          // payment stays where it is.
           final hasConflictingGreeting = body != null &&
-              hasUnmatchedSpecificAccountGreeting(body, bankAccounts);
+              (bank.simBased == true
+                  ? hasUnmatchedSpecificAccountGreeting(body, bankAccounts)
+                  : greetsSomeoneElse(body, bankAccounts));
           if (hasConflictingGreeting &&
               (assignedAccount != null ||
                   transaction.ownerAssignmentSource !=
@@ -491,6 +613,25 @@ class AccountOwnershipService {
           transaction.ownerAccountNumber,
           owner.accountNumber,
         );
+        // The default account is only a guess. It doesn't take a payment from
+        // the account that has it, say after another one became the default.
+        if (!alreadyOwned &&
+            bankAccounts.any((account) => registeredAccountNumbersMatch(
+                  bank,
+                  transaction.ownerAccountNumber,
+                  account.accountNumber,
+                )) &&
+            resolveSmsOwnership(
+                  bank: bank,
+                  accounts: bankAccounts,
+                  messageBody: body!,
+                  parsedAccountNumber: transaction.accountNumber,
+                  sourceSubscriptionId: message?.subscriptionId,
+                  allowDefault: false,
+                ) ==
+                null) {
+          continue;
+        }
         final subscriptionId = message?.subscriptionId;
         final hasSameSubscription = subscriptionId == null ||
             subscriptionId < 0 ||
@@ -510,6 +651,7 @@ class AccountOwnershipService {
       }
     }
 
+    obsoleteReferences.removeAll(protected);
     if (obsoleteReferences.isNotEmpty) {
       await _transactionRepository.deleteTransactionsByReferences(
         obsoleteReferences,
@@ -535,15 +677,16 @@ class AccountOwnershipService {
     }
     final assigned =
         await _transactionRepository.updateTransactionOwnerships(updates);
-    final balancesChanged = await _refreshAccountBalances();
+    final balancesChanged = await _refreshAccountBalances(before: transactions);
     if (assigned > 0 ||
+        movedByNumber > 0 ||
         balancesChanged ||
         obsoleteReferences.isNotEmpty ||
         duplicateReferences.isNotEmpty) {
       BackgroundRefreshSignalService.notifyDataChanged();
     }
     return AccountOwnershipReconciliationResult(
-      assignedTransactions: assigned,
+      assignedTransactions: assigned + movedByNumber,
       learnedSubscriptions: learnedSubscriptions,
       unresolvedTransactions: unresolvedTransactions,
     );
@@ -555,16 +698,23 @@ class AccountOwnershipService {
     required Map<String, List<SmsMessage>> messagesByFingerprint,
     required Map<String, List<SmsMessage>> messagesByReference,
   }) {
+    final messageId = transaction.sourceMessageId?.trim();
     final fingerprint = transaction.sourceFingerprint?.trim();
     if (fingerprint != null && fingerprint.isNotEmpty) {
       final matches = messagesByFingerprint[fingerprint];
       if (matches?.length == 1) return matches!.single;
+      if (messageId == null || messageId.isEmpty) return null;
+      return matches?.where((m) => m.id?.toString() == messageId).firstOrNull;
     }
 
-    final messageId = transaction.sourceMessageId?.trim();
     if (messageId != null && messageId.isNotEmpty) {
       final message = messagesById[messageId];
-      if (message != null) return message;
+      // This index contains only messages from the transaction's bank.
+      if (message != null &&
+          SmsTransactionSource.containsAmount(
+              message.body, transaction.amount)) {
+        return message;
+      }
     }
 
     // Very old exports may have neither the modern source fingerprint nor a
@@ -595,80 +745,72 @@ class AccountOwnershipService {
     Bank bank,
     List<Bank> allBanks,
   ) async {
-    final messages = <String, SmsMessage>{};
-    for (final code in bank.codes.toSet()) {
-      final sender = code.trim();
-      if (sender.isEmpty) continue;
-      List<SmsMessage> rows;
-      try {
-        rows = await Telephony.instance.getInboxSms(
-          columns: const [
-            SmsColumn.ID,
-            SmsColumn.ADDRESS,
-            SmsColumn.BODY,
-            SmsColumn.DATE,
-            SmsColumn.SUBSCRIPTION_ID,
-          ],
-          filter: SmsFilter.where(SmsColumn.ADDRESS).like('%$sender%'),
-          sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
-        );
-      } catch (_) {
-        rows = await Telephony.instance.getInboxSms(
-          columns: const [
-            SmsColumn.ID,
-            SmsColumn.ADDRESS,
-            SmsColumn.BODY,
-            SmsColumn.DATE,
-          ],
-          filter: SmsFilter.where(SmsColumn.ADDRESS).like('%$sender%'),
-          sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
-        );
-      }
-      for (final message in rows) {
-        if (!senderAddressMatchesBank(
-          bank,
-          message.address,
-          allBanks: allBanks,
-        )) {
-          continue;
-        }
-        final key = message.id?.toString() ??
-            '${message.date}|${message.address}|${message.body}';
-        messages[key] = message;
-      }
-    }
-    return messages.values.toList(growable: false);
+    final messages = await SmsInbox.instance.ofBank(bank, allBanks: allBanks);
+    return [
+      for (final sms in messages)
+        SmsMessage(
+          id: sms.id,
+          address: sms.address,
+          body: sms.body,
+          date: sms.dateMillis,
+          subscriptionId: sms.subscriptionId,
+        ),
+    ];
   }
 
-  Future<bool> _refreshAccountBalances() async {
+  Future<bool> _refreshAccountBalances({
+    int? bankId,
+    Iterable<Transaction> before = const <Transaction>[],
+  }) async {
     final accounts = await _accountRepository.getAccounts();
     final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
     final bankById = {for (final bank in banks) bank.id: bank};
     final transactions = await _transactionRepository.getTransactions();
     var didChange = false;
     for (final account in accounts) {
+      if (bankId != null && account.bank != bankId) continue;
       final bank = bankById[account.bank];
-      if (bank == null || bank.simBased != true) continue;
-      final balance = resolveRefreshedAccountBalance(
-        account: account,
-        bank: bank,
-        accounts: accounts,
-        banksById: bankById,
-        transactions: transactions,
-      );
+      if (bank == null) continue;
+      var balance = bank.simBased == true
+          ? resolveRefreshedAccountBalance(
+              account: account,
+              bank: bank,
+              accounts: accounts,
+              banksById: bankById,
+              transactions: transactions,
+            )
+          : newestOwnBalance(
+              account: account,
+              bank: bank,
+              accounts: accounts,
+              transactions: transactions,
+            );
+      if (balance == null &&
+          isBalanceOfAnotherAccount(
+            account: account,
+            bank: bank,
+            accounts: accounts,
+            transactions: transactions,
+            before: before,
+          )) {
+        balance = 0;
+      }
       if (balance == null || (balance - account.balance).abs() < 0.0001) {
         continue;
       }
-      await _accountRepository.saveAccount(Account(
-        accountNumber: account.accountNumber,
-        bank: account.bank,
-        balance: balance,
-        accountHolderName: account.accountHolderName,
-        settledBalance: account.settledBalance,
-        pendingCredit: account.pendingCredit,
-        profileId: account.profileId,
-        smsSubscriptionId: account.smsSubscriptionId,
-      ));
+      await _accountRepository.saveAccount(
+        Account(
+          accountNumber: account.accountNumber,
+          bank: account.bank,
+          balance: balance,
+          accountHolderName: account.accountHolderName,
+          settledBalance: account.settledBalance,
+          pendingCredit: account.pendingCredit,
+          profileId: account.profileId,
+          smsSubscriptionId: account.smsSubscriptionId,
+        ),
+        onlyIfThere: true,
+      );
       didChange = true;
     }
     return didChange;

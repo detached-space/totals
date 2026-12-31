@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:totals/_redesign/widgets/reimbursement_link_sheet.dart';
 import 'package:totals/database/database_helper.dart';
+import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/budget.dart';
 import 'package:totals/models/reimbursement_allocation.dart';
 import 'package:totals/models/transaction.dart' as models;
@@ -22,6 +23,7 @@ import 'package:totals/services/budget_service.dart';
 import 'package:totals/services/data_sync/data_sync_settings_service.dart';
 import 'package:totals/services/financial_insights.dart';
 import 'package:totals/services/widget_data_provider.dart';
+import 'package:totals/theme/app_language_option.dart';
 import 'package:totals/utils/map_keys.dart';
 
 void main() {
@@ -439,6 +441,370 @@ void main() {
     );
   });
 
+  test('undoing an unlink puts the link back in its place', () async {
+    await reimbursementRepository.replaceForReimbursement(
+      reimbursementTransactionReference: 'friend-one',
+      allocations: const [
+        ReimbursementAllocationDraft(
+          expenseTransactionReference: 'lunch-one',
+          appliedAmount: 400,
+        ),
+        ReimbursementAllocationDraft(
+          expenseTransactionReference: 'lunch-two',
+          appliedAmount: 200,
+        ),
+      ],
+    );
+    final before =
+        await reimbursementRepository.getForReimbursement('friend-one');
+    final removed = before.first;
+    final creditBefore =
+        await transactionRepository.getTransactionByReference('friend-one');
+
+    await transactionRepository.unlinkReimbursementAllocation(removed.id!);
+    final restored = await transactionRepository.restoreReimbursementAllocation(
+      removed,
+      creditBeforeUnlink: creditBefore,
+    );
+
+    // Another link was left, so the category never changed.
+    expect(restored, isNull);
+    final after =
+        await reimbursementRepository.getForReimbursement('friend-one');
+    expect(after.map((link) => link.id), before.map((link) => link.id));
+    expect(after.first.expenseTransactionReference, 'lunch-one');
+    expect(after.first.appliedAmount, 400);
+    expect(after.first.createdAt, removed.createdAt);
+  });
+
+  test('undoing the final unlink brings the reimbursement category back',
+      () async {
+    final otherIncome = await CategoryRepository().createCategory(
+      name: 'Other income test',
+      essential: false,
+      flow: 'income',
+    );
+    await db.update(
+      'transactions',
+      {
+        'categoryId': reimbursementCategoryId,
+        'categoryIds': jsonEncode([reimbursementCategoryId, otherIncome.id!]),
+      },
+      where: 'reference = ?',
+      whereArgs: const ['friend-one'],
+    );
+    await reimbursementRepository.replaceForReimbursement(
+      reimbursementTransactionReference: 'friend-one',
+      allocations: const [
+        ReimbursementAllocationDraft(
+          expenseTransactionReference: 'lunch-one',
+          appliedAmount: 500,
+        ),
+      ],
+    );
+    final link =
+        (await reimbursementRepository.getForReimbursement('friend-one'))
+            .single;
+    final creditBefore =
+        await transactionRepository.getTransactionByReference('friend-one');
+
+    final unlinked =
+        await transactionRepository.unlinkReimbursementAllocation(link.id!);
+    expect(unlinked!.selectedCategoryIds, [otherIncome.id]);
+
+    // A category picked before Undo stays.
+    final gift = await CategoryRepository().createCategory(
+      name: 'Gift test',
+      essential: false,
+      flow: 'income',
+    );
+    await db.update(
+      'transactions',
+      {
+        'categoryId': otherIncome.id,
+        'categoryIds': jsonEncode([otherIncome.id!, gift.id!]),
+      },
+      where: 'reference = ?',
+      whereArgs: const ['friend-one'],
+    );
+
+    final restored = await transactionRepository.restoreReimbursementAllocation(
+      link,
+      creditBeforeUnlink: creditBefore,
+    );
+
+    expect(restored, isNotNull);
+    expect(restored!.categoryId, reimbursementCategoryId);
+    expect(
+      restored.selectedCategoryIds,
+      [reimbursementCategoryId, otherIncome.id, gift.id],
+    );
+    final stored =
+        await transactionRepository.getTransactionByReference('friend-one');
+    expect(stored!.categoryId, reimbursementCategoryId);
+    expect(stored.selectedCategoryIds, restored.selectedCategoryIds);
+    expect(
+      (await reimbursementRepository.getForReimbursement('friend-one'))
+          .single
+          .id,
+      link.id,
+    );
+  });
+
+  test('undo refuses a link that no longer fits or whose expense is gone',
+      () async {
+    await reimbursementRepository.replaceForReimbursement(
+      reimbursementTransactionReference: 'friend-one',
+      allocations: const [
+        ReimbursementAllocationDraft(
+          expenseTransactionReference: 'lunch-two',
+          appliedAmount: 200,
+        ),
+      ],
+    );
+    final link =
+        (await reimbursementRepository.getForReimbursement('friend-one'))
+            .single;
+    final creditBefore =
+        await transactionRepository.getTransactionByReference('friend-one');
+    await transactionRepository.unlinkReimbursementAllocation(link.id!);
+
+    // The reason goes on the screen, so it has to be there in Amharic too.
+    final refusal = throwsA(
+      isA<StateError>().having(
+        (error) => AppLocalizations.translateText(
+          AppLanguageOption.amharic,
+          error.message,
+        ),
+        'in Amharic',
+        matches(RegExp(r'[\u1200-\u137F]')),
+      ),
+    );
+
+    // Lunch two cost 300, and another reimbursement now covers 200 of it.
+    await reimbursementRepository.replaceForReimbursement(
+      reimbursementTransactionReference: 'friend-two',
+      allocations: const [
+        ReimbursementAllocationDraft(
+          expenseTransactionReference: 'lunch-two',
+          appliedAmount: 200,
+        ),
+      ],
+    );
+    await expectLater(
+      transactionRepository.restoreReimbursementAllocation(
+        link,
+        creditBeforeUnlink: creditBefore,
+      ),
+      refusal,
+    );
+    expect(
+      await reimbursementRepository.getForReimbursement('friend-one'),
+      isEmpty,
+    );
+    expect(
+      (await transactionRepository.getTransactionByReference('friend-one'))!
+          .selectedCategoryIds,
+      isNot(contains(reimbursementCategoryId)),
+    );
+
+    for (final gone in const ['lunch-two', 'friend-one']) {
+      await transactionRepository.deleteTransactionsByReferences([gone]);
+      await expectLater(
+        transactionRepository.restoreReimbursementAllocation(
+          link,
+          creditBeforeUnlink: creditBefore,
+        ),
+        refusal,
+      );
+    }
+  });
+
+  test('provider undo restores the link and what it counts as', () async {
+    await reimbursementRepository.replaceForReimbursement(
+      reimbursementTransactionReference: 'friend-one',
+      allocations: const [
+        ReimbursementAllocationDraft(
+          expenseTransactionReference: 'lunch-one',
+          appliedAmount: 500,
+        ),
+      ],
+    );
+    final provider = TransactionProvider();
+    addTearDown(provider.dispose);
+    await provider.loadData();
+    final link = provider.reimbursementsForCredit('friend-one').single;
+    final creditBefore = provider.transactionByReference('friend-one');
+
+    await provider.unlinkReimbursementAllocation(link.id!);
+    expect(provider.reimbursementsForCredit('friend-one'), isEmpty);
+    expect(
+      provider.isReimbursementTransaction(
+        provider.transactionByReference('friend-one')!,
+      ),
+      isFalse,
+    );
+
+    final restored = await provider.restoreReimbursementAllocation(
+      link,
+      creditBeforeUnlink: creditBefore,
+    );
+    expect(restored?.categoryId, reimbursementCategoryId);
+    expect(provider.reimbursementsForCredit('friend-one').single.id, link.id);
+    final credit = provider.transactionByReference('friend-one')!;
+    expect(credit.categoryId, reimbursementCategoryId);
+    expect(provider.isReimbursementTransaction(credit), isTrue);
+    expect(provider.incomeAmountForTransaction(credit), 0);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  });
+
+  testWidgets('unlink asks for a second tap, and Undo brings the link back',
+      (tester) async {
+    final credit = _transaction(
+      reference: 'friend-one',
+      amount: 700,
+      type: 'CREDIT',
+      time: '2026-08-02T12:00:00.000',
+      categoryId: reimbursementCategoryId,
+    );
+    final provider = _UnlinkTestProvider(
+      credit: credit,
+      expenses: [
+        _transaction(
+          reference: 'lunch-one',
+          amount: 1000,
+          type: 'DEBIT',
+          time: '2026-07-22T12:00:00.000',
+          categoryId: lunchCategoryId,
+        ),
+        _transaction(
+          reference: 'lunch-two',
+          amount: 300,
+          type: 'DEBIT',
+          time: '2026-07-23T12:00:00.000',
+          categoryId: lunchCategoryId,
+        ),
+      ],
+      links: [
+        _allocation(id: 1, expense: 'lunch-one', amount: 500),
+        _allocation(id: 2, expense: 'lunch-two', amount: 200),
+      ],
+    );
+    addTearDown(provider.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ReimbursementRelationshipsSection(
+                transaction: credit,
+                provider: provider,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final firstRow = find.byKey(const ValueKey<String>('friend-one|lunch-one'));
+    final firstUnlinkIcon = find.descendant(
+      of: firstRow,
+      matching: find.byTooltip('Unlink'),
+    );
+    final confirmButton = find.text('Unlink');
+
+    // The first tap only asks, and the question goes away on its own.
+    await tester.tap(firstUnlinkIcon);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: firstRow, matching: confirmButton),
+      findsOneWidget,
+    );
+    expect(provider.links, hasLength(2));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(confirmButton, findsNothing);
+
+    // A tap anywhere else takes it back too.
+    await tester.tap(firstUnlinkIcon);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Applied to expenses'));
+    await tester.pumpAndSettle();
+    expect(confirmButton, findsNothing);
+    expect(provider.links, hasLength(2));
+
+    // The second tap unlinks.
+    await tester.tap(firstUnlinkIcon);
+    await tester.pumpAndSettle();
+    await tester.tap(confirmButton);
+    await tester.pumpAndSettle();
+    expect(provider.links.map((link) => link.id), [2]);
+    expect(firstRow, findsNothing);
+    expect(find.text('Link removed'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(provider.links.map((link) => link.id), [1, 2]);
+    expect(firstRow, findsOneWidget);
+    expect(find.text('Link removed'), findsNothing);
+  });
+
+  testWidgets("in Amharic too, also when Undo can't bring a link back",
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'app_language': AppLanguageOption.amharic.storageValue,
+    });
+    final credit = _transaction(
+      reference: 'friend-one',
+      amount: 700,
+      type: 'CREDIT',
+      time: '2026-08-02T12:00:00.000',
+      categoryId: reimbursementCategoryId,
+    );
+    final provider = _UnlinkTestProvider(
+      credit: credit,
+      expenses: [
+        _transaction(
+          reference: 'lunch-one',
+          amount: 1000,
+          type: 'DEBIT',
+          time: '2026-07-22T12:00:00.000',
+          categoryId: lunchCategoryId,
+        ),
+      ],
+      links: [_allocation(id: 1, expense: 'lunch-one', amount: 500)],
+    )..undoRefusal = 'The expense no longer exists.';
+    addTearDown(provider.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReimbursementRelationshipsSection(
+              transaction: credit,
+              provider: provider,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('አላቅቅ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('አላቅቅ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ግንኙነቱ ተወግዷል'), findsOneWidget);
+    await tester.tap(find.text('መልስ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ወጪው ከእንግዲህ የለም።'), findsOneWidget);
+    expect(provider.links, isEmpty);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   test('batched budget statuses preserve reimbursement-adjusted spending',
       () async {
     final budgetRepository = BudgetRepository();
@@ -683,6 +1049,84 @@ models.Transaction _transaction({
     categoryId: categoryId,
     categoryIds: [categoryId],
   );
+}
+
+ReimbursementAllocation _allocation({
+  required int id,
+  required String expense,
+  required double amount,
+}) {
+  final createdAt = DateTime(2026, 8, 2, 12);
+  return ReimbursementAllocation(
+    id: id,
+    reimbursementTransactionReference: 'friend-one',
+    expenseTransactionReference: expense,
+    appliedAmount: amount,
+    createdAt: createdAt,
+    updatedAt: createdAt,
+  );
+}
+
+/// Keeps one credit's links in memory, so the section can be driven without
+/// a database.
+class _UnlinkTestProvider extends TransactionProvider {
+  final models.Transaction credit;
+  final Map<String, models.Transaction> _byReference;
+  List<ReimbursementAllocation> links;
+
+  /// Why Undo can't bring a link back, when it can't.
+  String? undoRefusal;
+
+  _UnlinkTestProvider({
+    required this.credit,
+    required List<models.Transaction> expenses,
+    required this.links,
+  }) : _byReference = {
+          credit.reference: credit,
+          for (final expense in expenses) expense.reference: expense,
+        };
+
+  @override
+  models.Transaction? transactionByReference(String? reference) =>
+      _byReference[reference];
+
+  @override
+  List<ReimbursementAllocation> reimbursementsForCredit(String reference) =>
+      reference == credit.reference
+          ? List<ReimbursementAllocation>.unmodifiable(links)
+          : const <ReimbursementAllocation>[];
+
+  @override
+  bool isReimbursementTransaction(models.Transaction transaction) =>
+      transaction.reference == credit.reference;
+
+  @override
+  String categoryLabelForTransaction(
+    models.Transaction transaction, {
+    String uncategorizedLabel = 'Uncategorized',
+  }) {
+    return 'Lunch test';
+  }
+
+  @override
+  Future<models.Transaction?> unlinkReimbursementAllocation(
+    int allocationId,
+  ) async {
+    links = links.where((link) => link.id != allocationId).toList();
+    notifyListeners();
+    return null;
+  }
+
+  @override
+  Future<models.Transaction?> restoreReimbursementAllocation(
+    ReimbursementAllocation allocation, {
+    models.Transaction? creditBeforeUnlink,
+  }) async {
+    if (undoRefusal case final reason?) throw StateError(reason);
+    links = [...links, allocation]..sort((a, b) => a.id!.compareTo(b.id!));
+    notifyListeners();
+    return null;
+  }
 }
 
 class _ReimbursementPickerTestProvider extends TransactionProvider {

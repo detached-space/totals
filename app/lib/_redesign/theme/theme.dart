@@ -27,7 +27,7 @@ class RedesignTheme {
       useMaterial3: true,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.slate50,
-      snackBarTheme: _snackBarTheme(),
+      snackBarTheme: _snackBarTheme(AppColors.slate700),
       dividerColor: AppColors.border,
       appBarTheme: const AppBarTheme(
         elevation: 0,
@@ -71,33 +71,55 @@ class RedesignTheme {
     const darkCard = AppColors.darkCard;
     const darkBorder = AppColors.darkBorder;
 
+    // Graphite and silver, after Relay: surfaces step up from the background in plain grey,
+    // and the accent is silver (see AppColors.accent). Every surface role is set, as the
+    // defaults fall back to white (outlineVariant, which M3 dividers use) or to the accent
+    // (surfaceTint).
     final colorScheme = ColorScheme.dark(
-      primary: AppColors.primaryDark,
-      secondary: AppColors.primaryLight,
+      primary: AppColors.darkAccent,
+      onPrimary: AppColors.darkSurface,
+      primaryContainer: AppColors.darkMuted,
+      onPrimaryContainer: AppColors.darkText,
+      secondary: AppColors.darkTextSecondary,
+      onSecondary: AppColors.darkSurface,
+      secondaryContainer: AppColors.darkMuted,
+      onSecondaryContainer: AppColors.darkText,
       surface: AppColors.darkSurface,
+      surfaceContainerLowest: darkBg,
+      surfaceContainerLow: AppColors.darkSurface,
+      surfaceContainer: AppColors.darkSurface,
+      surfaceContainerHigh: AppColors.darkMuted,
+      surfaceContainerHighest: AppColors.darkMuted,
+      surfaceTint: Colors.transparent,
       background: darkBg,
       error: AppColors.red,
-      onPrimary: AppColors.white,
-      onSecondary: AppColors.white,
-      onSurface: AppColors.white,
-      onBackground: AppColors.white,
+      onSurface: AppColors.darkText,
+      onBackground: AppColors.darkText,
       onError: AppColors.white,
       surfaceVariant: darkCard,
-      onSurfaceVariant: AppColors.slate400,
+      onSurfaceVariant: AppColors.darkTextSecondary,
       outline: darkBorder,
+      outlineVariant: darkBorder,
+      inverseSurface: AppColors.darkText,
+      onInverseSurface: AppColors.darkSurface,
     );
 
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: darkBg,
-      snackBarTheme: _snackBarTheme(),
+      snackBarTheme:
+          _snackBarTheme(AppColors.darkRaised, textColor: AppColors.darkText),
       dividerColor: darkBorder,
+      // On the cards' grey rather than the raised one M3 gives dialogs.
+      dialogTheme: const DialogThemeData(
+        backgroundColor: AppColors.darkSurface,
+      ),
       appBarTheme: AppBarTheme(
         elevation: 0,
         scrolledUnderElevation: 0,
         backgroundColor: darkBg,
-        foregroundColor: AppColors.white,
+        foregroundColor: AppColors.darkText,
       ),
       cardTheme: CardThemeData(
         color: AppColors.darkSurface,
@@ -120,23 +142,27 @@ class RedesignTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide:
-              const BorderSide(color: AppColors.primaryLight, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.darkAccent, width: 1.5),
         ),
       ),
     );
     return AppFontTheme.applyRedesign(base, fontOption);
   }
 
-  static SnackBarThemeData _snackBarTheme() {
+  static SnackBarThemeData _snackBarTheme(
+    Color backgroundColor, {
+    Color textColor = AppColors.white,
+  }) {
     return SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: AppColors.slate700,
-      contentTextStyle: const TextStyle(
-        color: AppColors.white,
+      backgroundColor: backgroundColor,
+      contentTextStyle: TextStyle(
+        color: textColor,
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
+      // Dark mode's own is as dark as the note.
+      actionTextColor: textColor,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
       ),

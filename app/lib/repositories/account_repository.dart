@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/account.dart';
@@ -5,10 +7,13 @@ import 'package:totals/models/bank.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/repositories/profile_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/services/data_sync/data_sync_settings_service.dart';
 import 'package:totals/services/data_sync/sync_enqueuer.dart';
 import 'package:totals/services/data_sync/sync_models.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/utils/account_identity.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
+import 'package:totals/utils/paired_sms.dart';
 
 class AccountRepository {
   final ProfileRepository _profileRepo = ProfileRepository();
@@ -56,9 +61,10 @@ class AccountRepository {
     );
   }
 
-  Future<List<Account>> getAccounts() async {
+  /// Of the active profile, unless [profileId] is another one.
+  Future<List<Account>> getAccounts({int? profileId}) async {
     final db = await DatabaseHelper.instance.database;
-    final activeProfileId = await _getActiveProfileId();
+    final activeProfileId = profileId ?? await _getActiveProfileId();
     await _ensureCashAccount(db, activeProfileId);
 
     final List<Map<String, dynamic>> maps = activeProfileId != null
@@ -86,7 +92,177 @@ class AccountRepository {
     }).toList();
   }
 
-  Future<void> saveAccount(Account account) async {
+  /// Deleting a profile leaves its accounts and payments in the database,
+  /// where nobody sees them. They don't count.
+  static const String _hasProfile =
+      '(profileId IS NULL OR profileId IN (SELECT id FROM profiles))';
+
+  /// Every bank any profile has an account at. What was taught is shared by
+  /// all profiles, so it has to last as long as one of them needs it.
+  Future<Set<int>> bankIdsOfAllProfiles() async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT bank FROM accounts WHERE $_hasProfile',
+    );
+    return {for (final row in rows) (row['bank'] as num).toInt()};
+  }
+
+  /// The accounts at [bank] of every profile on this phone.
+  Future<List<({String number, int? profileId})>> numbersAt(int bank) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query(
+      'accounts',
+      columns: const <String>['accountNumber', 'profileId'],
+      where: 'bank = ? AND $_hasProfile',
+      whereArgs: <Object?>[bank],
+    );
+    return [
+      for (final row in rows)
+        (
+          number: row['accountNumber'] as String,
+          profileId: (row['profileId'] as num?)?.toInt(),
+        ),
+    ];
+  }
+
+  /// Whether another profile has the account [accountNumber]. An account can
+  /// only be in one: added here, it would be gone there, and its payments
+  /// would have no account.
+  Future<bool> isInAnotherProfile(String accountNumber, int bank) async {
+    final activeProfileId = await _getActiveProfileId();
+    if (activeProfileId == null) return false;
+    final bankInfo = await _bank(bank);
+    return (await numbersAt(bank)).any((account) =>
+        account.profileId != null &&
+        account.profileId != activeProfileId &&
+        isSameAccount(bankInfo, account.number, accountNumber));
+  }
+
+  /// Before the account [accountNumber] is added: what a deleted profile left
+  /// of it goes, since a number can be there only once. With [withPayments] its
+  /// payments come along. Left behind, their transaction numbers would keep the
+  /// same ones from coming in from the SMS.
+  Future<void> takeOverFromDeletedProfile(
+    String accountNumber,
+    int bank, {
+    required bool withPayments,
+  }) async {
+    final db = await DatabaseHelper.instance.database;
+    final bankInfo = await _bank(bank);
+    final profileId = await _getActiveProfileId();
+    await db.transaction((txn) async {
+      for (final row in await txn.query(
+        'accounts',
+        columns: const <String>['id', 'accountNumber'],
+        where: 'bank = ? AND NOT $_hasProfile',
+        whereArgs: <Object?>[bank],
+      )) {
+        final number = row['accountNumber'] as String;
+        if (!isSameAccount(bankInfo, number, accountNumber)) continue;
+        await txn.delete(
+          'accounts',
+          where: 'id = ?',
+          whereArgs: <Object?>[row['id']],
+        );
+      }
+      if (!withPayments) return;
+
+      Future<List<Map<String, Object?>>> paymentsOf(
+        String whose, [
+        int? profileId,
+      ]) =>
+          txn.query(
+            'transactions',
+            columns: const <String>[
+              'id', 'profileId', 'ownerAccountNumber', 'sourceFingerprint', //
+              'time',
+            ],
+            where: 'bankId = ? AND $whose',
+            whereArgs: <Object?>[bank, if (profileId != null) profileId],
+            orderBy: 'time, id',
+          );
+      final isIts = <String?, bool>{null: true};
+      bool belongs(Map<String, Object?> row) {
+        final number = row['ownerAccountNumber'] as String?;
+        return isIts[number] ??=
+            isSameAccount(bankInfo, number!, accountNumber);
+      }
+
+      final left = [
+        for (final row in await paymentsOf('NOT $_hasProfile'))
+          if (belongs(row)) row,
+      ];
+      final here = profileId == null || left.isEmpty
+          ? const <Map<String, Object?>>[]
+          : await paymentsOf('profileId = ?', profileId);
+      final coming = _notHereYet(left, here);
+      for (final hasNumber in const [true, false]) {
+        final ids = [
+          for (final row in coming)
+            if ((row['ownerAccountNumber'] != null) == hasNumber) row['id'],
+        ];
+        // An older SQLite takes 999 at a time.
+        for (var start = 0; start < ids.length; start += 500) {
+          final some = ids.skip(start).take(500).toList();
+          await txn.update(
+            'transactions',
+            <String, Object?>{
+              'profileId': profileId,
+              // Without one, it is on no account: the bank greets somebody with
+              // another name than the one typed there. It shows up by its
+              // account number, or under the bank, and that stays.
+              if (hasNumber) 'ownerAccountNumber': accountNumber,
+            },
+            where: 'id IN (${List.filled(some.length, '?').join(', ')})',
+            whereArgs: some,
+          );
+        }
+      }
+    });
+  }
+
+  /// Which of the payments that are [left] from deleted profiles aren't [here].
+  /// One can be there twice: the import for another account of the bank brought
+  /// it in again, here or in a profile that is gone as well. The same words
+  /// twice in one profile are two payments.
+  static List<Map<String, Object?>> _notHereYet(
+    List<Map<String, Object?>> left,
+    List<Map<String, Object?>> here,
+  ) {
+    DateTime? at(Map<String, Object?> row) =>
+        DateTime.tryParse(row['time'] as String? ?? '');
+    final byWords = <Object, List<Map<String, Object?>>>{};
+    void add(Map<String, Object?> row) {
+      if (row['sourceFingerprint'] case final words?) {
+        byWords.putIfAbsent(words, () => []).add(row);
+      }
+    }
+
+    here.forEach(add);
+    // Each one stands for one of another profile, not for several.
+    final taken = <(Object?, Object?)>{};
+    final coming = <Map<String, Object?>>[];
+    for (final row in left) {
+      final profile = row['profileId'];
+      final same = (byWords[row['sourceFingerprint']] ?? const []).where(
+        (other) =>
+            other['profileId'] != profile &&
+            !taken.contains((other['id'], profile)) &&
+            isSameSmsTime(at(other), at(row)),
+      );
+      if (same.isEmpty) {
+        coming.add(row);
+        add(row);
+      } else {
+        taken.add((same.first['id'], profile));
+      }
+    }
+    return coming;
+  }
+
+  /// With [onlyIfThere] it only updates: for a balance that was worked out
+  /// for an account that may be gone by now, or have its whole number.
+  Future<void> saveAccount(Account account, {bool onlyIfThere = false}) async {
     final db = await DatabaseHelper.instance.database;
     final activeProfileId = await _getActiveProfileId();
 
@@ -99,6 +275,7 @@ class AccountRepository {
       whereArgs: [account.accountNumber, account.bank],
       limit: 1,
     );
+    if (existing.isEmpty && onlyIfThere) return;
     final bankWhere = <String>['bank = ?'];
     final bankWhereArgs = <Object?>[account.bank];
     if (profileId != null) {
@@ -244,27 +421,199 @@ class AccountRepository {
     );
   }
 
-  Future<bool> accountExists(String accountNumber, int bank) async {
-    final accounts = await getAccounts();
-    final banks = await BankConfigService().getBanks(allowRemoteFetch: false);
-    Bank? bankInfo;
-    for (final candidate in banks) {
-      if (candidate.id == bank) {
-        bankInfo = candidate;
-        break;
+  Future<bool> accountExists(String accountNumber, int bank) async =>
+      await accountWithNumber(accountNumber, bank) != null;
+
+  /// The user's account that [accountNumber] is a number of, also when one of
+  /// the two is written the way an SMS shows it, see [isSameAccount].
+  Future<Account?> accountWithNumber(String accountNumber, int bank) async {
+    final accounts = [
+      for (final account in await getAccounts())
+        if (account.bank == bank) account,
+    ];
+    final bankInfo = await _bank(bank);
+    // The very same number first: "5678" fits another account too.
+    for (final account in accounts) {
+      if (registeredAccountNumbersMatch(
+        bankInfo,
+        account.accountNumber,
+        accountNumber,
+      )) {
+        return account;
       }
     }
-    if (bankInfo == null) {
-      return accounts.any((account) =>
-          account.bank == bank && account.accountNumber == accountNumber);
+    return accounts
+        .where((account) =>
+            isSameAccount(bankInfo, account.accountNumber, accountNumber))
+        .firstOrNull;
+  }
+
+  /// Whether an account has this very number, in any profile. Only one can.
+  Future<bool> isNumberTaken(String accountNumber, int bank) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query(
+      'accounts',
+      columns: const <String>['id'],
+      where: 'bank = ? AND accountNumber = ? AND $_hasProfile',
+      whereArgs: <Object?>[bank, accountNumber.trim()],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<Bank> _bank(int id) async =>
+      (await BankConfigService().getBanks(allowRemoteFetch: false))
+          .where((bank) => bank.id == id)
+          .firstOrNull ??
+      BankConfigService.bankOrPlaceholder(id);
+
+  /// Gives the account that is kept as [number] its [wholeNumber], everywhere
+  /// the number is kept: the account itself, with its preferences and what
+  /// follows it by a trigger, the payments on it and the Data Sync rules
+  /// about it. One step, so the app can be closed at any moment. Returns
+  /// false when there's no such account, or another one has [wholeNumber].
+  Future<bool> completeAccountNumber({
+    required int bank,
+    required String number,
+    required String wholeNumber,
+    String? accountHolderName,
+  }) async {
+    final db = await DatabaseHelper.instance.database;
+    final bankInfo = await _bank(bank);
+    final to = wholeNumber.trim();
+    final isDone = await db.transaction((txn) async {
+      await txn.delete(
+        'accounts',
+        where: 'bank = ? AND accountNumber = ? AND NOT $_hasProfile',
+        whereArgs: <Object?>[bank, to],
+      );
+      final rows = await txn.query(
+        'accounts',
+        columns: const <String>['id', 'accountNumber'],
+        where: 'bank = ? AND accountNumber IN (?, ?)',
+        whereArgs: <Object?>[bank, number, to],
+      );
+      if (rows.length != 1 || rows.single['accountNumber'] != number) {
+        return false;
+      }
+      await txn.update(
+        'accounts',
+        <String, Object?>{
+          'accountNumber': to,
+          if (accountHolderName != null) 'accountHolderName': accountHolderName,
+        },
+        where: 'id = ?',
+        whereArgs: <Object?>[rows.single['id']],
+      );
+      await _movePayments(txn, bankInfo, from: number, to: to);
+      await txn.rawUpdate(
+        'UPDATE sync_rules SET filterJson = REPLACE(filterJson, ?, ?) '
+        'WHERE filterJson IS NOT NULL',
+        <Object?>[jsonEncode('$number|$bank'), jsonEncode('$to|$bank')],
+      );
+      return true;
+    });
+    if (isDone) await _syncCompletedAccount(db, bank, number, to);
+    return isDone;
+  }
+
+  /// Once more for the payments: an import that was at work during
+  /// [completeAccountNumber] still saved some under the old number.
+  Future<void> movePaymentsToWholeNumber({
+    required int bank,
+    required String number,
+    required String wholeNumber,
+  }) async {
+    final db = await DatabaseHelper.instance.database;
+    final bankInfo = await _bank(bank);
+    await db.transaction(
+      (txn) =>
+          _movePayments(txn, bankInfo, from: number, to: wholeNumber.trim()),
+    );
+  }
+
+  static Future<void> _movePayments(
+    DatabaseExecutor txn,
+    Bank bank, {
+    required String from,
+    required String to,
+  }) async {
+    final owners = await txn.query(
+      'transactions',
+      distinct: true,
+      columns: const <String>['ownerAccountNumber'],
+      where: 'bankId = ? AND ownerAccountNumber IS NOT NULL',
+      whereArgs: <Object?>[bank.id],
+    );
+    for (final row in owners) {
+      final owner = row['ownerAccountNumber'];
+      if (owner is! String ||
+          owner == to ||
+          !registeredAccountNumbersMatch(bank, owner, from)) {
+        continue;
+      }
+      await txn.update(
+        'transactions',
+        <String, Object?>{'ownerAccountNumber': to},
+        where: 'bankId = ? AND ownerAccountNumber = ?',
+        whereArgs: <Object?>[bank.id, owner],
+      );
     }
-    return accounts.any((account) =>
-        account.bank == bank &&
-        registeredAccountNumbersMatch(
-          bankInfo!,
-          account.accountNumber,
-          accountNumber,
-        ));
+    // What an SMS showed stays as it is. A payment typed in by hand got the
+    // number of the account.
+    await txn.update(
+      'transactions',
+      <String, Object?>{'accountNumber': to},
+      where: 'bankId = ? AND accountNumber = ? AND sourceType IS NULL '
+          'AND substr(reference, 1, ?) = ?',
+      whereArgs: <Object?>[
+        bank.id,
+        from,
+        manualBankReferencePrefix.length,
+        manualBankReferencePrefix,
+      ],
+    );
+  }
+
+  /// For Data Sync the account under its old number is gone, and there's one
+  /// under the new number with the same payments.
+  Future<void> _syncCompletedAccount(
+    Database db,
+    int bank,
+    String from,
+    String to,
+  ) async {
+    if (!await DataSyncSettingsService.readEnabledFromPrefs()) return;
+    await SyncEnqueuer.instance.onEntityWritten(
+      entity: SyncEntity.accounts,
+      entityRef: '$from|$bank',
+      op: SyncOp.delete,
+      deleteSnapshot: {'accountNumber': from, 'bank': bank},
+    );
+    final accounts = await db.query(
+      'accounts',
+      where: 'bank = ? AND accountNumber = ?',
+      whereArgs: <Object?>[bank, to],
+    );
+    await SyncEnqueuer.instance.onManyWritten(
+      entity: SyncEntity.accounts,
+      records: [for (final row in accounts) MapEntry('$to|$bank', row)],
+    );
+    final payments = await db.query(
+      'transactions',
+      where: 'bankId = ? AND ownerAccountNumber = ?',
+      whereArgs: <Object?>[bank, to],
+    );
+    await SyncEnqueuer.instance.onManyWritten(
+      entity: SyncEntity.transactions,
+      records: [
+        for (final row in payments)
+          MapEntry(
+            row['reference'].toString(),
+            Map<String, dynamic>.from(row)..remove('sourceSubscriptionId'),
+          ),
+      ],
+    );
   }
 
   Future<bool> updateAccountPreferences({

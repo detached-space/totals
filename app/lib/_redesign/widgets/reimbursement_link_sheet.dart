@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
+import 'package:totals/_redesign/widgets/app_toast.dart';
 import 'package:totals/l10n/app_localizations.dart';
 import 'package:totals/models/reimbursement_allocation.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/providers/budget_provider.dart';
+import 'package:totals/providers/theme_provider.dart';
 import 'package:totals/providers/transaction_provider.dart';
 import 'package:totals/repositories/reimbursement_repository.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
@@ -466,20 +469,20 @@ class _ReimbursementLinkSheetState extends State<_ReimbursementLinkSheet> {
                             ? null
                             : _save,
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primaryLight,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppColors.accent(context),
+                          foregroundColor: AppColors.onAccent(context),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                         child: _isSaving
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: AppColors.onAccent(context),
                                 ),
                               )
                             : Text(
@@ -578,7 +581,7 @@ class _ReimbursementLinkSheetState extends State<_ReimbursementLinkSheet> {
           color: error != null
               ? AppColors.red
               : isSelected
-                  ? AppColors.primaryLight
+                  ? AppColors.accent(context)
                   : AppColors.borderColor(context),
           width: isSelected ? 1.4 : 1,
         ),
@@ -645,8 +648,8 @@ class _ReimbursementLinkSheetState extends State<_ReimbursementLinkSheet> {
                     ? null
                     : () => _applyCandidate(candidate),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primaryLight,
-                  side: const BorderSide(color: AppColors.primaryLight),
+                  foregroundColor: AppColors.accent(context),
+                  side: BorderSide(color: AppColors.accent(context)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -769,7 +772,7 @@ class _ExpenseBankLogo extends StatelessWidget {
   }
 }
 
-class ReimbursementRelationshipsSection extends StatelessWidget {
+class ReimbursementRelationshipsSection extends StatefulWidget {
   final Transaction transaction;
   final TransactionProvider provider;
   final ValueChanged<Transaction>? onTransactionUpdated;
@@ -780,6 +783,127 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
     required this.provider,
     this.onTransactionUpdated,
   });
+
+  @override
+  State<ReimbursementRelationshipsSection> createState() =>
+      _ReimbursementRelationshipsSectionState();
+}
+
+class _ReimbursementRelationshipsSectionState
+    extends State<ReimbursementRelationshipsSection> {
+  /// How long an unlink button waits for the tap that confirms it.
+  static const Duration _confirmWindow = Duration(milliseconds: 3500);
+
+  int? _armedAllocationId;
+  final Set<int> _unlinkingAllocationIds = <int>{};
+  Timer? _disarmTimer;
+
+  Transaction get transaction => widget.transaction;
+  TransactionProvider get provider => widget.provider;
+
+  @override
+  void dispose() {
+    _disarmTimer?.cancel();
+    super.dispose();
+  }
+
+  void _disarm() {
+    _disarmTimer?.cancel();
+    if (_armedAllocationId == null || !mounted) return;
+    setState(() => _armedAllocationId = null);
+  }
+
+  /// The first tap arms the unlink button. A second tap on it within
+  /// [_confirmWindow] unlinks.
+  void _onUnlinkTap(
+    ReimbursementAllocation allocation, {
+    required bool isCredit,
+  }) {
+    final id = allocation.id;
+    if (id == null || _unlinkingAllocationIds.contains(id)) return;
+    _disarmTimer?.cancel();
+    if (_armedAllocationId != id) {
+      _disarmTimer = Timer(_confirmWindow, _disarm);
+      setState(() => _armedAllocationId = id);
+      return;
+    }
+    unawaited(_unlink(allocation, isCredit: isCredit));
+  }
+
+  Future<void> _unlink(
+    ReimbursementAllocation allocation, {
+    required bool isCredit,
+  }) async {
+    final id = allocation.id!;
+    final provider = widget.provider;
+    // Unlinking can change the credit's categories, and only the credit's own
+    // details take that update.
+    final onCreditUpdated = isCredit ? widget.onTransactionUpdated : null;
+    final creditBeforeUnlink = provider.transactionByReference(
+      allocation.reimbursementTransactionReference,
+    );
+    BudgetProvider? budgetProvider;
+    try {
+      budgetProvider = context.read<BudgetProvider>();
+    } catch (_) {}
+    // The toast can outlive this sheet, so take what it needs now.
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final language = context.read<ThemeProvider>().appLanguage;
+    final removedMessage = context.l10nTextRead('Link removed');
+    final undoLabel = context.l10nTextRead('Undo');
+    final unlinkFailedMessage =
+        context.l10nTextRead('Could not remove the link');
+    final undoFailedMessage =
+        context.l10nTextRead('Could not restore the link');
+
+    setState(() {
+      _armedAllocationId = null;
+      _unlinkingAllocationIds.add(id);
+    });
+    try {
+      final updated = await provider.unlinkReimbursementAllocation(id);
+      if (updated != null) onCreditUpdated?.call(updated);
+    } catch (_) {
+      showAppToast(overlay, message: unlinkFailedMessage);
+      return;
+    } finally {
+      if (mounted) setState(() => _unlinkingAllocationIds.remove(id));
+    }
+    unawaited(_refreshBudgets(budgetProvider));
+
+    Future<void> undo() async {
+      try {
+        final restored = await provider.restoreReimbursementAllocation(
+          allocation,
+          creditBeforeUnlink: creditBeforeUnlink,
+        );
+        if (restored != null) onCreditUpdated?.call(restored);
+      } catch (error) {
+        showAppToast(
+          overlay,
+          message: error is StateError
+              ? AppLocalizations.translateText(language, error.message)
+              : undoFailedMessage,
+        );
+        return;
+      }
+      await _refreshBudgets(budgetProvider);
+    }
+
+    showAppToast(
+      overlay,
+      message: removedMessage,
+      actionLabel: undoLabel,
+      onAction: () => unawaited(undo()),
+      duration: const Duration(seconds: 5),
+    );
+  }
+
+  static Future<void> _refreshBudgets(BudgetProvider? budgetProvider) async {
+    try {
+      await budgetProvider?.refreshBudgetStatuses(waitForWidget: false);
+    } catch (_) {}
+  }
 
   Future<void> _countAsIncome(BuildContext context) async {
     final currentTransaction =
@@ -801,7 +925,7 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
         categoryIds: categoryIds,
         primaryCategoryId: primaryCategoryId,
       );
-      onTransactionUpdated?.call(updated);
+      widget.onTransactionUpdated?.call(updated);
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -852,9 +976,9 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.currency_exchange_rounded,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     size: 19,
                   ),
                   const SizedBox(width: 8),
@@ -873,7 +997,7 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
                     Text(
                       'ETB ${NumberFormat('#,##0.##').format(total)}',
                       style: theme.textTheme.labelLarge?.copyWith(
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -915,11 +1039,19 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
                 const SizedBox(height: 8),
                 ...allocations.map(
                   (allocation) => _ReimbursementRelationshipRow(
+                    key: ValueKey<String>(
+                      '${allocation.reimbursementTransactionReference}'
+                      '|${allocation.expenseTransactionReference}',
+                    ),
                     allocation: allocation,
                     showExpense: isCredit,
                     provider: provider,
-                    onTransactionUpdated:
-                        isCredit ? onTransactionUpdated : null,
+                    armed: allocation.id != null &&
+                        allocation.id == _armedAllocationId,
+                    unlinking: _unlinkingAllocationIds.contains(allocation.id),
+                    onUnlinkTap: () =>
+                        _onUnlinkTap(allocation, isCredit: isCredit),
+                    onCancelUnlink: _disarm,
                   ),
                 ),
                 if (isCredit) ...[
@@ -947,63 +1079,35 @@ class ReimbursementRelationshipsSection extends StatelessWidget {
   }
 }
 
-class _ReimbursementRelationshipRow extends StatefulWidget {
+class _ReimbursementRelationshipRow extends StatelessWidget {
   final ReimbursementAllocation allocation;
   final bool showExpense;
   final TransactionProvider provider;
-  final ValueChanged<Transaction>? onTransactionUpdated;
+  final bool armed;
+  final bool unlinking;
+  final VoidCallback onUnlinkTap;
+  final VoidCallback onCancelUnlink;
 
   const _ReimbursementRelationshipRow({
+    super.key,
     required this.allocation,
     required this.showExpense,
     required this.provider,
-    this.onTransactionUpdated,
+    required this.armed,
+    required this.unlinking,
+    required this.onUnlinkTap,
+    required this.onCancelUnlink,
   });
 
   @override
-  State<_ReimbursementRelationshipRow> createState() =>
-      _ReimbursementRelationshipRowState();
-}
-
-class _ReimbursementRelationshipRowState
-    extends State<_ReimbursementRelationshipRow> {
-  bool _isRemoving = false;
-
-  Future<void> _unlink() async {
-    final id = widget.allocation.id;
-    if (id == null || _isRemoving) return;
-    setState(() => _isRemoving = true);
-    try {
-      final updated = await widget.provider.unlinkReimbursementAllocation(id);
-      if (updated != null) {
-        widget.onTransactionUpdated?.call(updated);
-      }
-      if (!mounted) return;
-      try {
-        await context
-            .read<BudgetProvider>()
-            .refreshBudgetStatuses(waitForWidget: false);
-      } catch (_) {}
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _isRemoving = false);
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final reference = widget.showExpense
-        ? widget.allocation.expenseTransactionReference
-        : widget.allocation.reimbursementTransactionReference;
-    final linked = widget.provider.transactionByReference(reference);
+    final reference = showExpense
+        ? allocation.expenseTransactionReference
+        : allocation.reimbursementTransactionReference;
+    final linked = provider.transactionByReference(reference);
     final category = linked == null
         ? context.l10nText('Deleted transaction')
-        : widget.provider.categoryLabelForTransaction(linked);
+        : provider.categoryLabelForTransaction(linked);
     final timestamp = DateTime.tryParse(linked?.time?.trim() ?? '');
     final date =
         timestamp == null ? null : DateFormat('MMM d, y').format(timestamp);
@@ -1039,7 +1143,7 @@ class _ReimbursementRelationshipRowState
             ),
           ),
           Text(
-            'ETB ${NumberFormat('#,##0.##').format(widget.allocation.appliedAmount)}',
+            'ETB ${NumberFormat('#,##0.##').format(allocation.appliedAmount)}',
             style: TextStyle(
               color: AppColors.textSecondary(context),
               fontSize: 12,
@@ -1047,20 +1151,111 @@ class _ReimbursementRelationshipRowState
             ),
           ),
           const SizedBox(width: 2),
-          IconButton(
-            tooltip: context.l10nText('Unlink'),
-            visualDensity: VisualDensity.compact,
-            onPressed: _isRemoving ? null : _unlink,
-            icon: _isRemoving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.link_off_rounded, size: 18),
-            color: AppColors.textSecondary(context),
+          _UnlinkButton(
+            armed: armed,
+            busy: unlinking,
+            onPressed: onUnlinkTap,
+            onCancel: onCancelUnlink,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A quiet unlink icon that asks for a second tap: the first tap turns it
+/// into a red Unlink button, which turns back after a few seconds or a tap
+/// anywhere else.
+class _UnlinkButton extends StatelessWidget {
+  final bool armed;
+  final bool busy;
+  final VoidCallback onPressed;
+  final VoidCallback onCancel;
+
+  const _UnlinkButton({
+    required this.armed,
+    required this.busy,
+    required this.onPressed,
+    required this.onCancel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget button;
+    if (busy) {
+      button = const SizedBox(
+        key: ValueKey<String>('unlinking'),
+        width: 40,
+        height: 40,
+        child: Center(
+          child: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    } else if (armed) {
+      const danger = AppColors.red;
+      button = SizedBox(
+        key: const ValueKey<String>('armed'),
+        height: 40,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 6),
+          child: Center(
+            child: Tooltip(
+              message: context.l10nText('Tap again to unlink'),
+              child: TextButton.icon(
+                onPressed: onPressed,
+                icon: const Icon(Icons.link_off_rounded, size: 15),
+                label: Text(
+                  context.l10nText('Unlink'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: danger,
+                  backgroundColor: danger.withValues(alpha: 0.12),
+                  side: BorderSide(color: danger.withValues(alpha: 0.45)),
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.standard,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      button = IconButton(
+        key: const ValueKey<String>('idle'),
+        tooltip: context.l10nText('Unlink'),
+        visualDensity: VisualDensity.compact,
+        onPressed: onPressed,
+        icon: const Icon(Icons.link_off_rounded, size: 18),
+        color: AppColors.textSecondary(context),
+      );
+    }
+
+    return TapRegion(
+      enabled: armed,
+      onTapOutside: (_) => onCancel(),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        alignment: AlignmentDirectional.centerEnd,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 160),
+          layoutBuilder: (current, previous) => Stack(
+            alignment: AlignmentDirectional.centerEnd,
+            children: [...previous, if (current != null) current],
+          ),
+          child: button,
+        ),
       ),
     );
   }

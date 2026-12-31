@@ -113,7 +113,7 @@ class SharedExpenseCryptoService {
     try {
       return await _storage.read(key: key);
     } catch (error) {
-      _cryptoLog('safeRead failed key=$key error=$error');
+      _cryptoLog('safeRead failed key=$key error=${error.runtimeType}');
       throw StateError('Shared expense identity storage is unavailable.');
     }
   }
@@ -254,7 +254,7 @@ class SharedExpenseCryptoService {
       }
       return Map<String, dynamic>.from(decoded);
     } catch (error) {
-      _cryptoLog('decryptPayloadWithKey failed: $error');
+      _cryptoLog('decryptPayloadWithKey failed: ${error.runtimeType}');
       return null;
     }
   }

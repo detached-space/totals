@@ -1107,20 +1107,30 @@ class _SpendingMapPageState extends State<SpendingMapPage>
     );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
+    // Dark mode's accent is silver, which would melt into the white ring; there the puck
+    // is dark, like the place labels, so the ring shows.
+    final isDark = AppColors.isDark(context);
 
     final shadowPath = Path()
       ..addOval(Rect.fromCircle(center: center, radius: 58));
     canvas.drawShadow(shadowPath, AppColors.black, 7, true);
     canvas.drawCircle(center, 60, Paint()..color = AppColors.white);
-    canvas.drawCircle(center, 54, Paint()..color = AppColors.primaryLight);
     canvas.drawCircle(
       center,
       54,
       Paint()
-        ..color = AppColors.primaryDark
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
+        ..color = isDark ? AppColors.slate900 : AppColors.accent(context),
     );
+    if (!isDark) {
+      canvas.drawCircle(
+        center,
+        54,
+        Paint()
+          ..color = AppColors.accentFill(context)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
 
     final fontSize = switch (label.length) {
       <= 2 => 48.0,
@@ -1132,7 +1142,7 @@ class _SpendingMapPageState extends State<SpendingMapPage>
       text: TextSpan(
         text: label,
         style: TextStyle(
-          color: AppColors.white,
+          color: isDark ? AppColors.white : AppColors.onAccent(context),
           fontSize: fontSize,
           fontWeight: FontWeight.w900,
           letterSpacing: -1.5,
@@ -2159,13 +2169,13 @@ class _MapIdentityPill extends StatelessWidget {
                 Container(
                   width: 34,
                   height: 34,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     AppIcons.map_rounded,
-                    color: AppColors.white,
+                    color: AppColors.onAccent(context),
                     size: 18,
                   ),
                 ),
@@ -2280,7 +2290,7 @@ class _MapFilterActionButton extends StatelessWidget {
         children: [
           Material(
             color: isActive
-                ? AppColors.primaryDark.withValues(alpha: 0.1)
+                ? AppColors.accentFill(context).withValues(alpha: 0.1)
                 : AppColors.cardColor(context).withValues(alpha: 0.96),
             elevation: 3,
             shadowColor: AppColors.black.withValues(alpha: 0.14),
@@ -2288,7 +2298,7 @@ class _MapFilterActionButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(borderRadius),
               side: BorderSide(
                 color: isActive
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.borderColor(context),
               ),
             ),
@@ -2301,7 +2311,7 @@ class _MapFilterActionButton extends StatelessWidget {
                 child: Icon(
                   AppIcons.filter_list,
                   color: isActive
-                      ? AppColors.primaryDark
+                      ? AppColors.accentFill(context)
                       : AppColors.textSecondary(context),
                   size: 22,
                 ),
@@ -2316,14 +2326,14 @@ class _MapFilterActionButton extends StatelessWidget {
                 constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Text(
                   '$activeCount',
-                  style: const TextStyle(
-                    color: AppColors.white,
+                  style: TextStyle(
+                    color: AppColors.onAccent(context),
                     fontSize: 9,
                     fontWeight: FontWeight.w900,
                   ),
@@ -2493,14 +2503,14 @@ class _SpendingMapFilterSheetState extends State<_SpendingMapFilterSheet> {
         return Theme(
           data: Theme.of(pickerContext).copyWith(
             colorScheme: dark
-                ? const ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                ? ColorScheme.dark(
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -2578,15 +2588,17 @@ class _SpendingMapFilterSheetState extends State<_SpendingMapFilterSheet> {
       selected: selected,
       showCheckmark: false,
       onSelected: (_) => onTap(),
-      selectedColor: AppColors.primaryLight.withValues(alpha: 0.14),
+      selectedColor: AppColors.accent(context).withValues(alpha: 0.14),
       backgroundColor: AppColors.surfaceColor(context),
       side: BorderSide(
-        color:
-            selected ? AppColors.primaryLight : AppColors.borderColor(context),
+        color: selected
+            ? AppColors.accent(context)
+            : AppColors.borderColor(context),
       ),
       labelStyle: TextStyle(
-        color:
-            selected ? AppColors.primaryLight : AppColors.textPrimary(context),
+        color: selected
+            ? AppColors.accent(context)
+            : AppColors.textPrimary(context),
         fontSize: 13,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
       ),
@@ -2622,7 +2634,7 @@ class _SpendingMapFilterSheetState extends State<_SpendingMapFilterSheet> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.primaryLight),
+          borderSide: BorderSide(color: AppColors.accent(context)),
         ),
       ),
     );
@@ -2942,8 +2954,8 @@ class _SpendingMapFilterSheetState extends State<_SpendingMapFilterSheet> {
                         child: ElevatedButton(
                           onPressed: _apply,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -3132,11 +3144,13 @@ class _MapBackdropPainter extends CustomPainter {
       );
     canvas.drawPath(minorPath, minorRoadPaint);
 
+    // AppColors.accent, for a painter.
+    final accent = isDark ? AppColors.darkAccent : AppColors.primaryLight;
     final pulsePaint = Paint()
       ..shader = RadialGradient(
         colors: [
-          AppColors.primaryLight.withValues(alpha: 0.22),
-          AppColors.primaryLight.withValues(alpha: 0),
+          accent.withValues(alpha: 0.22),
+          accent.withValues(alpha: 0),
         ],
       ).createShader(
         Rect.fromCircle(
@@ -3362,7 +3376,7 @@ class _MapOptionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = foregroundColor ??
-        (selected ? AppColors.primaryLight : AppColors.textPrimary(context));
+        (selected ? AppColors.accent(context) : AppColors.textPrimary(context));
     return ListTile(
       contentPadding: EdgeInsets.zero,
       onTap: onTap,
@@ -3387,9 +3401,9 @@ class _MapOptionRow extends StatelessWidget {
         ),
       ),
       trailing: selected
-          ? const Icon(
+          ? Icon(
               AppIcons.check_rounded,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
               size: 20,
             )
           : null,
@@ -3427,12 +3441,12 @@ class _MapLongPressHint extends StatelessWidget {
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                color: AppColors.primaryLight.withValues(alpha: 0.12),
+                color: AppColors.accent(context).withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 AppIcons.add_rounded,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
                 size: 17,
               ),
             ),

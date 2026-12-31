@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:totals/_redesign/screens/feature_discovery_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
 import 'package:totals/_redesign/screens/tools_page.dart';
 import 'package:totals/_redesign/screens/advanced_settings_page.dart';
 import 'package:totals/_redesign/screens/telegram_backup_page.dart';
@@ -304,7 +305,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                           '${sheetCtx.l10nText('Current size')}: ${_scaleLabel(selectedScale)}',
                           style: TextStyle(
                             fontSize: 12 * selectedScale,
-                            color: AppColors.primaryLight,
+                            color: AppColors.accent(context),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -327,7 +328,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                     max: (scaleOptions.length - 1).toDouble(),
                     divisions: scaleOptions.length - 1,
                     label: _scaleLabel(selectedScale),
-                    activeColor: AppColors.primaryLight,
+                    activeColor: AppColors.accent(context),
                     inactiveColor: AppColors.borderColor(sheetCtx),
                     onChanged: (v) => updateScale(v.round()),
                   ),
@@ -341,15 +342,15 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                           label: Text(_scaleLabel(scaleOptions[i])),
                           selected: i == selectedScaleIndex,
                           selectedColor:
-                              AppColors.primaryLight.withValues(alpha: 0.2),
+                              AppColors.accent(context).withValues(alpha: 0.2),
                           side: BorderSide(
                             color: i == selectedScaleIndex
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.borderColor(sheetCtx),
                           ),
                           labelStyle: TextStyle(
                             color: i == selectedScaleIndex
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.textPrimary(sheetCtx),
                             fontWeight: FontWeight.w600,
                           ),
@@ -384,15 +385,15 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                           label: Text(_paddingLabel(paddingOptions[i])),
                           selected: i == selectedPaddingIndex,
                           selectedColor:
-                              AppColors.primaryLight.withValues(alpha: 0.2),
+                              AppColors.accent(context).withValues(alpha: 0.2),
                           side: BorderSide(
                             color: i == selectedPaddingIndex
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.borderColor(sheetCtx),
                           ),
                           labelStyle: TextStyle(
                             color: i == selectedPaddingIndex
-                                ? AppColors.primaryLight
+                                ? AppColors.accent(context)
                                 : AppColors.textPrimary(sheetCtx),
                             fontWeight: FontWeight.w600,
                           ),
@@ -426,8 +427,8 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                         child: ElevatedButton(
                           onPressed: () => Navigator.of(sheetCtx).pop(true),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -509,7 +510,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                     RadioListTile<AppFontOption>(
                       value: option,
                       groupValue: selectedFont,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         option.label,
@@ -557,8 +558,8 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                           onPressed: () =>
                               Navigator.of(sheetCtx).pop(selectedFont),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -648,7 +649,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                     RadioListTile<AppLanguageOption>(
                       value: option,
                       groupValue: selectedLanguage,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         option.nativeLabel,
@@ -704,8 +705,8 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                           onPressed: () =>
                               Navigator.of(sheetCtx).pop(selectedLanguage),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -787,7 +788,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                     RadioListTile<AppCalendarOption>(
                       value: option,
                       groupValue: selectedCalendar,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         sheetCtx.l10nText(option.label),
@@ -832,8 +833,8 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                           onPressed: () =>
                               Navigator.of(sheetCtx).pop(selectedCalendar),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -1179,6 +1180,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                   );
                 },
               ),
+              const WrappedEntry(),
               const SizedBox(height: 24),
 
               // ── Preferences ─────────────────────────────────────────────
@@ -1189,7 +1191,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
 
               _SettingTile(
                 icon: AppIcons.palette_outlined,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10n('settings.theme', 'Theme'),
                 subtitle: context.l10n(
                   'settings.themeSubtitle',
@@ -1200,7 +1202,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                   icon: Icon(
                     _themeModeIcon(themeProvider.themeMode),
                     size: 16,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                   label: Text(
                     themeProvider.themeModeLabel,
@@ -1313,7 +1315,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
 
               _SettingTile(
                 icon: Icons.calendar_today_rounded,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10n('settings.calendar', 'Calendar'),
                 subtitle: context.l10n(
                   'settings.calendarSubtitle',
@@ -1351,7 +1353,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
               //     trailing: Switch(
               //       value: _useRedesign,
               //       onChanged: _toggleRedesign,
-              //       activeColor: AppColors.primaryLight,
+              //       activeColor: AppColors.accent(context),
               //     ),
               //   ),
 
@@ -1378,7 +1380,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
               //     trailing: Switch(
               //       value: _autoCategorizeEnabled,
               //       onChanged: _toggleAutoCategorize,
-              //       activeColor: AppColors.primaryLight,
+              //       activeColor: AppColors.accent(context),
               //     ),
               //   ),
 
@@ -1452,7 +1454,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                         height: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                         ),
                       )
                     : null,
@@ -1476,7 +1478,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                         builder: (context, config, _) {
                           return _SettingTile(
                             icon: Icons.send_rounded,
-                            iconColor: AppColors.primaryLight,
+                            iconColor: AppColors.accent(context),
                             title: context.l10nText('Telegram Backup'),
                             subtitle: config == null
                                 ? context.l10nText(
@@ -1513,7 +1515,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                         height: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                         ),
                       )
                     : null,
@@ -1535,7 +1537,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                         height: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                         ),
                       )
                     : null,
@@ -1576,7 +1578,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                         height: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                         ),
                       )
                     : null,
@@ -1590,7 +1592,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
                   height: 40,
                   fit: BoxFit.cover,
                 ),
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10nText('Discover Totals'),
                 subtitle: context.l10nText(
                   'Preview new features and tutorials',
@@ -1604,7 +1606,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
 
               _SettingTile(
                 icon: AppIcons.info_outline_rounded,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10n('settings.about', 'About'),
                 subtitle: context.l10n(
                   'settings.versionPrivacyCredits',
@@ -1620,7 +1622,7 @@ class _RedesignSettingsPageState extends State<RedesignSettingsPage> {
 
               _SettingTile(
                 icon: AppIcons.shield_check,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10n('settings.privacyPolicy', 'Privacy Policy'),
                 subtitle: context.l10n(
                   'settings.privacyPolicySubtitle',
@@ -1718,15 +1720,15 @@ class _ProfileCard extends StatelessWidget {
               Container(
                 width: 52,
                 height: 52,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: Text(
                     initials,
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: AppColors.onAccent(context),
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1879,29 +1881,29 @@ class _SupportDevelopersCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             gradient: LinearGradient(
               colors: [
-                AppColors.primaryDark.withValues(alpha: 0.12),
-                AppColors.primaryLight.withValues(alpha: 0.08),
+                AppColors.accentFill(context).withValues(alpha: 0.12),
+                AppColors.accent(context).withValues(alpha: 0.08),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             border: Border.all(
-              color: AppColors.primaryLight.withValues(alpha: 0.2),
+              color: AppColors.accent(context).withValues(alpha: 0.2),
             ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(
+              Icon(
                 AppIcons.favorite_rounded,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
                 size: 20,
               ),
               const SizedBox(width: 10),
               Text(
                 context.l10n('settings.supportProject', 'Support the Project'),
                 style: theme.textTheme.bodyLarge?.copyWith(
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2113,7 +2115,7 @@ class _RedesignAboutPage extends StatelessWidget {
             const SizedBox(height: 8),
             Center(
               child: Text(
-                '${context.l10nText('Version')} 1.7.5',
+                '${context.l10nText('Version')} 1.8.0',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color:
                       AppColors.textSecondary(context).withValues(alpha: 0.6),
@@ -2159,12 +2161,12 @@ class _AboutFeatureCard extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: AppColors.primaryLight.withValues(alpha: 0.1),
+                color: AppColors.accent(context).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
                 icon,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
                 size: 20,
               ),
             ),
@@ -2227,14 +2229,14 @@ class _AboutStepCard extends StatelessWidget {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: AppColors.primaryLight.withValues(alpha: 0.1),
+                color: AppColors.accent(context).withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Center(
                 child: Text(
                   '$step',
-                  style: const TextStyle(
-                    color: AppColors.primaryLight,
+                  style: TextStyle(
+                    color: AppColors.accent(context),
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
                   ),
@@ -2287,8 +2289,8 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
       'question': 'How do I categorize transactions?',
       'answer':
           'Tap any transaction to open its details, then choose a category. '
-              'Totals will remember and auto-categorize future transactions '
-              'to the same recipient.',
+              'Totals will remember and auto-categorize past and future '
+              'transactions to the same recipient.',
     },
     {
       'icon': 'account',
@@ -2315,9 +2317,9 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
     {
       'icon': 'failed',
       'question': 'My SMS was not parsed. What can I do?',
-      'answer': 'Open the Failed Parses page from the home screen. You can '
-          'retry parsing from there. If it still fails, the bank format '
-          'may not be supported yet.',
+      'answer': 'On Home, tap the button with the four squares, then “Teach a '
+          'bank”. Pick the bank and answer a few questions about the message. '
+          'Totals adds the payment, and the next ones like it by itself.',
     },
   ];
 
@@ -2455,12 +2457,12 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withValues(alpha: 0.1),
+                      color: AppColors.accent(context).withValues(alpha: 0.1),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       AppIcons.sms_outlined,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                       size: 20,
                     ),
                   ),
@@ -2489,8 +2491,8 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
                     child: OutlinedButton(
                       onPressed: _openSupportChat,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primaryLight,
-                        side: const BorderSide(color: AppColors.primaryLight),
+                        foregroundColor: AppColors.accent(context),
+                        side: BorderSide(color: AppColors.accent(context)),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -2557,12 +2559,12 @@ class _RedesignFAQPageState extends State<_RedesignFAQPage> {
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight.withValues(alpha: 0.1),
+                          color: AppColors.accent(context).withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
                           _iconForKey(item['icon']!),
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                           size: 18,
                         ),
                       ),

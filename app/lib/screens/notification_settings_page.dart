@@ -217,10 +217,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
   Future<void> _sendTestMonthlySummary() async {
     try {
-      final now = DateTime.now();
       final totalSpent = await WidgetDataProvider().getCurrentMonthSpending();
-      print(
-          "debug: Monthly summary test — month: ${now.month}/${now.year}, totalSpent: $totalSpent");
       final shown = await NotificationService.instance
           .showMonthlySpendingTestNotification(
         amount: totalSpent,
@@ -394,7 +391,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
                         return Material(
                           color: selected
-                              ? AppColors.primaryLight.withValues(alpha: 0.08)
+                              ? AppColors.accent(context)
+                                  .withValues(alpha: 0.08)
                               : AppColors.surfaceColor(ctx),
                           borderRadius: BorderRadius.circular(12),
                           child: InkWell(
@@ -420,7 +418,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: selected
-                                      ? AppColors.primaryLight
+                                      ? AppColors.accent(context)
                                       : AppColors.borderColor(ctx),
                                 ),
                               ),
@@ -431,7 +429,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                                     height: 36,
                                     decoration: BoxDecoration(
                                       color: (selected
-                                              ? AppColors.primaryLight
+                                              ? AppColors.accent(context)
                                               : AppColors.textTertiary(ctx))
                                           .withValues(alpha: 0.12),
                                       borderRadius: BorderRadius.circular(10),
@@ -440,7 +438,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                                       iconForCategoryKey(cat.iconKey),
                                       size: 18,
                                       color: selected
-                                          ? AppColors.primaryLight
+                                          ? AppColors.accent(context)
                                           : AppColors.textSecondary(ctx),
                                     ),
                                   ),
@@ -462,20 +460,20 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
                                       color: selected
-                                          ? AppColors.primaryLight
+                                          ? AppColors.accent(context)
                                           : Colors.transparent,
                                       border: Border.all(
                                         color: selected
-                                            ? AppColors.primaryLight
+                                            ? AppColors.accent(context)
                                             : AppColors.textTertiary(ctx),
                                         width: 2,
                                       ),
                                     ),
                                     child: selected
-                                        ? const Icon(
+                                        ? Icon(
                                             Icons.check_rounded,
                                             size: 14,
-                                            color: AppColors.white,
+                                            color: AppColors.onAccent(context),
                                           )
                                         : null,
                                   ),
@@ -523,8 +521,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                             }
                           },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.white,
+                            backgroundColor: AppColors.accentFill(context),
+                            foregroundColor: AppColors.onAccent(context),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -635,7 +633,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: AppColors.primaryLight.withValues(alpha: 0.1),
+            color: AppColors.accent(context).withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -644,15 +642,15 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
               Icon(
                 iconForCategoryKey(cat.iconKey),
                 size: 14,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
               ),
               const SizedBox(width: 4),
               Text(
                 context.l10nText(cat.name),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                 ),
               ),
             ],
@@ -693,7 +691,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       body: _loading
           ? Center(
               child: CircularProgressIndicator(
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
               ),
             )
           : SingleChildScrollView(
@@ -707,20 +705,20 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
                   _SettingTile(
                     icon: Icons.swap_vert_rounded,
-                    iconColor: AppColors.primaryLight,
+                    iconColor: AppColors.accent(context),
                     title: context.l10nText('Transaction alerts'),
                     subtitle: context
                         .l10nText('Notify when a new transaction is detected'),
                     trailing: Switch(
                       value: _transactionEnabled,
                       onChanged: _setTransactionEnabled,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                     ),
                   ),
 
                   // _SettingTile(
                   //   icon: Icons.notification_add_rounded,
-                  //   iconColor: AppColors.primaryLight,
+                  //   iconColor: AppColors.accent(context),
                   //   title: 'Send test transaction notification',
                   //   subtitle:
                   //       'Create a test cash transaction with no sender/receiver and notify now',
@@ -741,7 +739,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _failedParseReviewEnabled,
                       onChanged: _setFailedParseReviewEnabled,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                     ),
                   ),
 
@@ -754,13 +752,13 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _budgetEnabled,
                       onChanged: _setBudgetEnabled,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                     ),
                   ),
 
                   _SettingTile(
                     icon: Icons.cloud_done_outlined,
-                    iconColor: AppColors.primaryLight,
+                    iconColor: AppColors.accent(context),
                     title: context.l10nText('Data Sync updates'),
                     subtitle: context.l10nText(
                       'Notify when records finish syncing to your backend',
@@ -768,7 +766,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _dataSyncNotificationsEnabled,
                       onChanged: _setDataSyncNotificationsEnabled,
-                      activeThumbColor: AppColors.primaryLight,
+                      activeThumbColor: AppColors.accent(context),
                     ),
                   ),
 
@@ -782,7 +780,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _loanDebtReturnRemindersEnabled,
                       onChanged: _setLoanDebtReturnRemindersEnabled,
-                      activeThumbColor: AppColors.primaryLight,
+                      activeThumbColor: AppColors.accent(context),
                     ),
                   ),
 
@@ -810,7 +808,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _sharedExpensesEnabled,
                       onChanged: _setSharedExpensesEnabled,
-                      activeThumbColor: AppColors.primaryLight,
+                      activeThumbColor: AppColors.accent(context),
                     ),
                   ),
 
@@ -861,7 +859,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _dailyEnabled,
                       onChanged: _setDailyEnabled,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                     ),
                   ),
 
@@ -874,7 +872,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _weeklyEnabled,
                       onChanged: _setWeeklyEnabled,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                     ),
                   ),
 
@@ -888,13 +886,13 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     trailing: Switch(
                       value: _monthlyEnabled,
                       onChanged: _setMonthlyEnabled,
-                      activeColor: AppColors.primaryLight,
+                      activeColor: AppColors.accent(context),
                     ),
                   ),
 
                   _SettingTile(
                     icon: Icons.schedule_rounded,
-                    iconColor: AppColors.primaryLight,
+                    iconColor: AppColors.accent(context),
                     title: context.l10nText('Summary time'),
                     subtitle:
                         '${_dailyTime.format(context)} ${context.l10nText('shared for all summaries')}',
@@ -931,7 +929,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
                   _SettingTile(
                     icon: Icons.notification_add_rounded,
-                    iconColor: AppColors.primaryLight,
+                    iconColor: AppColors.accent(context),
                     title: context.l10nText('Send test monthly summary'),
                     subtitle: context.l10nText(
                       'Send a sample monthly summary notification now',
@@ -964,7 +962,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
                   _SettingTile(
                     icon: Icons.notifications_active_outlined,
-                    iconColor: AppColors.primaryLight,
+                    iconColor: AppColors.accent(context),
                     title: context.l10nText('Request permission'),
                     subtitle:
                         context.l10nText('Enable notifications if blocked'),

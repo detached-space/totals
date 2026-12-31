@@ -1017,8 +1017,8 @@ class _LogSearchFilterRow extends StatelessWidget {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(
-                    color: AppColors.primaryLight,
+                  borderSide: BorderSide(
+                    color: AppColors.accent(context),
                     width: 1.3,
                   ),
                 ),
@@ -1061,19 +1061,19 @@ class _LogFilterButton extends StatelessWidget {
             height: 44,
             decoration: BoxDecoration(
               color: hasFilters
-                  ? AppColors.primaryDark.withValues(alpha: 0.1)
+                  ? AppColors.accentFill(context).withValues(alpha: 0.1)
                   : AppColors.cardColor(context),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: hasFilters
-                    ? AppColors.primaryDark
+                    ? AppColors.accentFill(context)
                     : AppColors.borderColor(context),
               ),
             ),
             child: Icon(
               AppIcons.filter_list,
               color: hasFilters
-                  ? AppColors.primaryDark
+                  ? AppColors.accentFill(context)
                   : AppColors.textSecondary(context),
               size: 22,
             ),
@@ -1086,14 +1086,14 @@ class _LogFilterButton extends StatelessWidget {
                 width: 18,
                 height: 18,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryDark,
+                decoration: BoxDecoration(
+                  color: AppColors.accentFill(context),
                   shape: BoxShape.circle,
                 ),
                 child: Text(
                   activeFilterCount.toString(),
-                  style: const TextStyle(
-                    color: AppColors.white,
+                  style: TextStyle(
+                    color: AppColors.onAccent(context),
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1128,20 +1128,21 @@ class _LogStatusChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryDark
+              ? AppColors.accentFill(context)
               : AppColors.surfaceColor(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: selected
-                ? AppColors.primaryDark
+                ? AppColors.accentFill(context)
                 : AppColors.borderColor(context),
           ),
         ),
         child: Text(
           '$label $count',
           style: TextStyle(
-            color:
-                selected ? AppColors.white : AppColors.textSecondary(context),
+            color: selected
+                ? AppColors.onAccent(context)
+                : AppColors.textSecondary(context),
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
@@ -1451,14 +1452,14 @@ class _LogFilterSheetState extends State<_LogFilterSheet> {
         return Theme(
           data: Theme.of(ctx).copyWith(
             colorScheme: dark
-                ? const ColorScheme.dark(
-                    primary: AppColors.primaryLight,
-                    onPrimary: AppColors.white,
+                ? ColorScheme.dark(
+                    primary: AppColors.accent(context),
+                    onPrimary: AppColors.onAccent(context),
                     surface: AppColors.darkCard,
-                    onSurface: AppColors.white,
+                    onSurface: AppColors.darkText,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.primaryDark,
+                : ColorScheme.light(
+                    primary: AppColors.accentFill(context),
                     onPrimary: AppColors.white,
                     surface: AppColors.white,
                     onSurface: AppColors.slate900,
@@ -1972,8 +1973,8 @@ class _LogFilterSheetState extends State<_LogFilterSheet> {
 
   Widget _activeCountBadge() {
     final foreground = AppColors.isDark(context)
-        ? AppColors.primaryLight
-        : AppColors.primaryDark;
+        ? AppColors.accent(context)
+        : AppColors.accentFill(context);
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 140),
       child: Container(
@@ -2038,8 +2039,8 @@ class _LogFilterSheetState extends State<_LogFilterSheet> {
             child: ElevatedButton(
               onPressed: _apply,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accentFill(context),
+                foregroundColor: AppColors.onAccent(context),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -2172,12 +2173,12 @@ class _LogFilterChoice extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: selected
-                ? AppColors.primaryDark
+                ? AppColors.accentFill(context)
                 : AppColors.surfaceColor(context),
             borderRadius: radius,
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDark
+                  ? AppColors.accentFill(context)
                   : AppColors.borderColor(context),
             ),
           ),
@@ -2185,10 +2186,10 @@ class _LogFilterChoice extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (selected) ...[
-                const Icon(
+                Icon(
                   AppIcons.check_rounded,
                   size: 13,
-                  color: AppColors.white,
+                  color: AppColors.onAccent(context),
                 ),
                 const SizedBox(width: 5),
               ],
@@ -2200,7 +2201,7 @@ class _LogFilterChoice extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: selected
-                        ? AppColors.white
+                        ? AppColors.onAccent(context)
                         : AppColors.textSecondary(context),
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -2285,7 +2286,7 @@ class _LogAmountField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(
-            color: hasError ? AppColors.red : AppColors.primaryLight,
+            color: hasError ? AppColors.red : AppColors.accent(context),
           ),
         ),
       ),

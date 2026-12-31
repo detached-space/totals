@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/_redesign/widgets/feature_preview_sheet.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/providers/theme_provider.dart';
 
 void main() {
@@ -23,8 +24,11 @@ void main() {
   });
 
   test('default previews use versioned R2 videos and cache keys', () {
-    expect(totalsFeaturePreviews, hasLength(6));
-    final autoCategorizationPreview = totalsFeaturePreviews.first;
+    expect(totalsFeaturePreviews, hasLength(8));
+    final addBankAccountsPreview = totalsFeaturePreviews.first;
+    final autoCategorizationPreview = totalsFeaturePreviews.firstWhere(
+      (preview) => preview.title == 'Auto-Categorization',
+    );
     final quickAccessAccountPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Quick Account Access',
     );
@@ -37,9 +41,25 @@ void main() {
     final reimbursementPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Link Reimbursements',
     );
+    final teachBankPreview = totalsFeaturePreviews.firstWhere(
+      (preview) => preview.title == 'Teach a Bank',
+    );
     final telegramBackupPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Telegram Backup',
     );
+
+    expect(addBankAccountsPreview.title, 'Add Bank Accounts');
+    expect(addBankAccountsPreview.videoUrl, addBankAccountsPreviewUrl);
+    expect(
+      addBankAccountsPreview.videoUrl,
+      'https://tutorials.example.invalid/tutorials/v1/add_account.mp4',
+    );
+    expect(addBankAccountsPreview.videoCacheKey, addBankAccountsPreviewCacheKey);
+    expect(
+      addBankAccountsPreview.videoPlaceholderAsset,
+      addBankAccountsPreviewPlaceholderAsset,
+    );
+    expect(addBankAccountsPreview.isNew, isFalse);
 
     expect(autoCategorizationPreview.videoUrl, autoCategorizationPreviewUrl);
     expect(
@@ -91,6 +111,21 @@ void main() {
     );
     expect(reimbursementPreview.isNew, isFalse);
 
+    // Uploaded under these names.
+    expect(
+      teachBankPreview.videoUrl,
+      'https://tutorials.example.invalid/tutorials/v1/teach_bank_light.mp4',
+    );
+    expect(
+      teachBankPreview.darkVideo!.url,
+      'https://tutorials.example.invalid/dark-tutorials/teach_bank_dark.mp4',
+    );
+    expect(teachBankPreview.videoCacheKey, teachBankPreviewCacheKey);
+    expect(
+      teachBankPreview.videoPlaceholderAsset,
+      teachBankPreviewPlaceholderAsset,
+    );
+
     expect(telegramBackupPreview.videoUrl, telegramBackupPreviewUrl);
     expect(
       telegramBackupPreview.videoUrl,
@@ -130,17 +165,55 @@ void main() {
       totalsFeaturePreviews.where((preview) => preview.isNew).map(
             (preview) => preview.videoCacheKey,
           ),
-      <String>[categorySplitPreviewCacheKey, spendingMapPreviewCacheKey],
+      <String>[
+        categorySplitPreviewCacheKey,
+        spendingMapPreviewCacheKey,
+        teachBankPreviewCacheKey,
+      ],
+    );
+  });
+
+  test('there is no clip about teaching a bank while that is switched off', () {
+    CustomPatternConstants.teaching.value = false;
+    addTearDown(() => CustomPatternConstants.teaching.value = true);
+    expect(totalsFeaturePreviews, hasLength(7));
+    expect(
+      [for (final preview in totalsFeaturePreviews) preview.title],
+      isNot(contains('Teach a Bank')),
+    );
+  });
+
+  test('every preview has a dark-mode recording for dark mode', () {
+    for (final preview in totalsFeaturePreviews) {
+      final dark = preview.darkVideo;
+      expect(dark, isNotNull, reason: preview.title);
+      expect(dark!.cacheKey, startsWith('dark-tutorials/'));
+      expect(dark.cacheKey, isNot(preview.videoCacheKey));
+      expect(Uri.parse(dark.url).path, '/${dark.cacheKey}');
+      expect(dark.placeholderAsset, isNot(preview.videoPlaceholderAsset));
+
+      expect(preview.videoFor(Brightness.dark), same(dark));
+      final light = preview.videoFor(Brightness.light);
+      expect(light.url, preview.videoUrl);
+      expect(light.cacheKey, preview.videoCacheKey);
+      expect(light.placeholderAsset, preview.videoPlaceholderAsset);
+    }
+    expect(
+      totalsFeaturePreviews.first.darkVideo!.url,
+      'https://tutorials.example.invalid/dark-tutorials/add_account.mp4',
     );
   });
 
   test('blurred first-frame placeholders are bundled as app assets', () async {
     for (final preview in totalsFeaturePreviews) {
-      final placeholder = await rootBundle.load(
+      for (final asset in <String>[
         preview.videoPlaceholderAsset,
-      );
+        preview.darkVideo!.placeholderAsset,
+      ]) {
+        final placeholder = await rootBundle.load(asset);
 
-      expect(placeholder.lengthInBytes, greaterThan(0));
+        expect(placeholder.lengthInBytes, greaterThan(0), reason: asset);
+      }
     }
   });
 
@@ -172,14 +245,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('Auto-Categorization'), findsOneWidget);
+    expect(find.text('Add Bank Accounts'), findsOneWidget);
     expect(
-      find.text(autoCategorizationPreviewDescription),
+      find.text(addBankAccountsPreviewDescription),
       findsOneWidget,
     );
     expect(
       tester
-          .widget<Text>(find.text(autoCategorizationPreviewDescription))
+          .widget<Text>(find.text(addBankAccountsPreviewDescription))
           .textAlign,
       TextAlign.justify,
     );
@@ -190,7 +263,7 @@ void main() {
     );
     expect(find.text('Okay'), findsOneWidget);
     expect(
-      tester.getBottomLeft(find.text(autoCategorizationPreviewDescription)).dy,
+      tester.getBottomLeft(find.text(addBankAccountsPreviewDescription)).dy,
       lessThan(
         tester.getTopLeft(find.widgetWithText(FilledButton, 'Okay')).dy,
       ),
@@ -356,7 +429,7 @@ void main() {
       expect(playerController.dataSources, hasLength(1));
       expect(
         playerController.dataSources.single.url,
-        autoCategorizationPreviewUrl,
+        addBankAccountsPreviewUrl,
       );
       expect(playerController.maximumConcurrentSetups, 1);
 
@@ -390,7 +463,7 @@ void main() {
       expect(playerController.dataSources, hasLength(2));
       expect(
         playerController.dataSources.last.url,
-        quickAccessAccountPreviewUrl,
+        autoCategorizationPreviewUrl,
       );
       expect(playerController.maximumConcurrentSetups, 1);
       expect(playerController.concurrentSetups, 1);
@@ -406,6 +479,124 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets('the video spans the sheet even when the sheet is short', (
+    tester,
+  ) async {
+    // A short screen leaves the video less than its full height.
+    await tester.binding.setSurfaceSize(const Size(360, 560));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(initialThemeMode: ThemeMode.light),
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showFeaturePreviewSheet(
+                  context,
+                  playerControllerFactory: _ControllableBetterPlayerController.new,
+                ),
+                child: const Text('Open preview'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open preview'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final area = tester.getSize(
+      find.byKey(const Key('feature-preview-video-area')),
+    );
+    expect(area.height, lessThan(360 / featurePreviewAspectRatio));
+    expect(area.width, 360);
+  });
+
+  /// Opens the default previews in dark mode on [platform] and checks which recording the
+  /// first one streams and which placeholder it shows.
+  Future<void> expectDarkModeRecording(
+    WidgetTester tester, {
+    required TargetPlatform platform,
+    required String url,
+    required String cacheKey,
+    required String placeholderAsset,
+  }) async {
+    late _ControllableBetterPlayerController playerController;
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(initialThemeMode: ThemeMode.dark),
+        child: MaterialApp(
+          theme: ThemeData.light().copyWith(platform: platform),
+          darkTheme: ThemeData.dark().copyWith(platform: platform),
+          themeMode: ThemeMode.dark,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showFeaturePreviewSheet(
+                  context,
+                  playerControllerFactory: (configuration) =>
+                      playerController = _ControllableBetterPlayerController(
+                    configuration,
+                  ),
+                ),
+                child: const Text('Open dark preview'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open dark preview'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    final source = playerController.dataSources.single;
+    expect(source.url, url);
+    expect(source.cacheConfiguration?.key, cacheKey);
+    final placeholder = tester.widget<Image>(
+      find.byKey(const Key('feature-preview-placeholder')),
+    );
+    expect((placeholder.image as AssetImage).assetName, placeholderAsset);
+
+    await tester.tap(find.byKey(const Key('feature-preview-close')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    playerController.completeNextSetup();
+    await tester.pump();
+  }
+
+  testWidgets('dark mode on Android shows and streams the dark-mode recording', (
+    tester,
+  ) async {
+    await expectDarkModeRecording(
+      tester,
+      platform: TargetPlatform.android,
+      url: addBankAccountsDarkPreviewUrl,
+      cacheKey: addBankAccountsDarkPreviewCacheKey,
+      placeholderAsset: addBankAccountsDarkPreviewPlaceholderAsset,
+    );
+  });
+
+  testWidgets('dark mode on iOS keeps the light recording for now', (
+    tester,
+  ) async {
+    await expectDarkModeRecording(
+      tester,
+      platform: TargetPlatform.iOS,
+      url: addBankAccountsPreviewUrl,
+      cacheKey: addBankAccountsPreviewCacheKey,
+      placeholderAsset: addBankAccountsPreviewPlaceholderAsset,
+    );
+  });
 }
 
 class _ControllableBetterPlayerController extends BetterPlayerController {

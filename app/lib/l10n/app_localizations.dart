@@ -429,6 +429,18 @@ class AppLocalizations {
   };
 
   static const Map<String, String> _amharicByEnglish = <String, String>{
+    "Your {year} is ready": "የ{year} ታሪክዎ ዝግጁ ነው",
+    "Your {year}": "የ{year} ታሪክዎ",
+    "Show amounts": "መጠኑን አሳይ",
+    "Hide amounts": "መጠኑን ደብቅ",
+    "Getting ready": "በመዘጋጀት ላይ",
+    "Play film": "ፊልሙን አጫውት",
+    "Share picture": "ምስሉን አጋራ",
+    "Share this page": "ይህን ገጽ አጋራ",
+    "Watch again": "እንደገና ይመልከቱ",
+    "Could not share the picture.": "ምስሉን ማጋራት አልተቻለም።",
+    "Could not open your year. Please try again.": "የዓመትዎን ታሪክ መክፈት አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+    "There are too few payments for a film.": "ለፊልሙ የሚበቁ ክፍያዎች የሉም።",
     "Home": "ዋና ገጽ",
     "Money": "ገንዘብ",
     "Budget": "በጀት",
@@ -583,6 +595,7 @@ class AppLocalizations {
         "እርግጠኛ ነዎት ይህን አካውንት መሰረዝ ይፈልጋሉ?",
     "Cash Wallet": "የጥሬ ገንዘብ ቦርሳ",
     "On-hand cash": "በእጅ ያለ ጥሬ ገንዘብ",
+    "Not in total balance": "በአጠቃላይ ቀሪ ሂሳብ ውስጥ አይቆጠርም",
     "Show in total balance": "በጠቅላላ ቀሪ ሂሳብ ውስጥ አሳይ",
     "Cash wallet included in total balance.":
         "የጥሬ ገንዘብ ቦርሳ በጠቅላላ ቀሪ ሂሳብ ውስጥ ተካቷል።",
@@ -684,7 +697,12 @@ class AppLocalizations {
     "Category name": "የምድብ ስም",
     "Manage transaction categories": "የትራንዛክሽን ምድቦችን ያስተዳድሩ",
     "Transaction categorized successfully.": "ትራንዛክሽን በተሳካ ሁኔታ ተመድቧል።",
-    "Auto-categorize future transactions": "የወደፊት ትራንዛክሽኖችን በራስ-ሰር መድብ",
+    "Auto-categorize past and future transactions": "ያለፉና የወደፊት ትራንዛክሽኖችን በራስ-ሰር መድብ",
+    "{category} added to 1 earlier transaction": "{category} ለ1 ቀደም ያለ ትራንዛክሽን ተጨምሯል",
+    "{category} added to {count} earlier transactions": "{category} ለ{count} ቀደም ያሉ ትራንዛክሽኖች ተጨምሯል",
+    "Could not categorize the earlier transactions": "ቀደም ያሉትን ትራንዛክሽኖች መመደብ አልተቻለም",
+    "1 earlier transaction categorized.": "1 ቀደም ያለ ትራንዛክሽን ተመድቧል።",
+    "{count} earlier transactions categorized.": "{count} ቀደም ያሉ ትራንዛክሽኖች ተመድበዋል።",
     "Dismiss categories you do not want to remember":
         "ማስታወስ የማይፈልጉትን ምድቦች ያስወግዱ",
     "Categorize by receiver automatically": "በተቀባይ በራስ-ሰር መድብ",
@@ -1232,6 +1250,9 @@ class AppLocalizations {
     "Verify Payments": "ክፍያዎችን ያረጋግጡ",
     "Web Dashboard": "የድር ዳሽቦርድ",
     "Failed Parsings": "ያልተሳኩ ትንታኔዎች",
+    "This payment is in Totals now.": "ይህ ክፍያ አሁን በTotals ውስጥ አለ።",
+    "Not added yet. You can add it later in Tools, under Failed Parsings.":
+        "ገና አልተጨመረም። በኋላ በመሳሪያዎች ውስጥ ካለው ያልተሳኩ ትንታኔዎች ማከል ይችላሉ።",
     "Loans": "ብድሮች",
     "Loans & debts": "ብድሮች እና እዳዎች",
     "Track who owes whom from transactions.": "ከትራንዛክሽኖች ማን ለማን እንዳለበት ይከታተሉ።",
@@ -1289,6 +1310,13 @@ class AppLocalizations {
         "ይህ ሰውዬውን ከዚህ ብድር ወይም እዳ ያስወግዳል። ትራንዛክሽኑ ወደ “ሰው ያስፈልገዋል” ይመለሳል።",
     "Unlink": "አላቅቅ",
     "Could not unlink person": "ሰውዬውን ማላቀቅ አልተቻለም",
+    "Link removed": "ግንኙነቱ ተወግዷል",
+    "Could not remove the link": "ግንኙነቱን ማስወገድ አልተቻለም",
+    "Could not restore the link": "ግንኙነቱን መመለስ አልተቻለም",
+    "The reimbursement no longer exists.": "ካሳው ከእንግዲህ የለም።",
+    "The expense no longer exists.": "ወጪው ከእንግዲህ የለም።",
+    "Other links now use this amount, so this link cannot come back.":
+        "ይህን መጠን አሁን ሌሎች ግንኙነቶች ስለሚጠቀሙበት ይህ ግንኙነት ሊመለስ አይችልም።",
     "Mark as settled?": "እንደተከፈለ ምልክት ላድርግ?",
     "Use this when the money has been paid back. It will be removed from open balances.":
         "ገንዘቡ ተመልሶ ሲከፈል ይህን ይጠቀሙ። ከክፍት ቀሪ ሂሳቦች ይወገዳል።",
@@ -1548,16 +1576,16 @@ class AppLocalizations {
     "TIPS": "ጠቃሚ ምክሮች",
     "Totals reads SMS messages from your bank and automatically extracts transaction details like amount, date, and balance.":
         "Totals ከባንክዎ የሚመጡ የኤስኤምኤስ መልዕክቶችን ያነባል እና መጠን፣ ቀን እና ቀሪ ሂሳብ ያሉ የትራንዛክሽን ዝርዝሮችን በራስ-ሰር ያወጣል።",
-    "Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize future transactions to the same recipient.":
-        "ዝርዝሩን ለመክፈት ማንኛውንም ትራንዛክሽን ይንኩ፣ ከዚያ ምድብ ይምረጡ። Totals ያስታውሳል እና ወደፊት ለዚያው ተቀባይ የሚሆኑ ትራንዛክሽኖችን በራስ-ሰር ይመድባል።",
+    "Tap any transaction to open its details, then choose a category. Totals will remember and auto-categorize past and future transactions to the same recipient.":
+        "ዝርዝሩን ለመክፈት ማንኛውንም ትራንዛክሽን ይንኩ፣ ከዚያ ምድብ ይምረጡ። Totals ያስታውሳል እና ለዚያው ተቀባይ የተደረጉ ያለፉና የወደፊት ትራንዛክሽኖችን በራስ-ሰር ይመድባል።",
     "Yes. Totals automatically detects accounts from your SMS and tracks each one separately. You can view balances and transactions per account.":
         "አዎ። Totals አካውንቶችን ከኤስኤምኤስዎ በራስ-ሰር ያገኛል እና እያንዳንዱን ለብቻ ይከታተላል። ቀሪ ሂሳቦችን እና ትራንዛክሽኖችን በአካውንት ማየት ይችላሉ።",
     "Go to Settings > Export Data. You can save the file directly or share it with other apps.":
         "ወደ ቅንብሮች > ዳታ ላክ ይሂዱ። ፋይሉን በቀጥታ ማስቀመጥ ወይም ከሌሎች መተግበሪያዎች ጋር ማጋራት ይችላሉ።",
     "Yes. Use Export Data to create a backup, then use Import Data on your other device to restore it.":
         "አዎ። ምትኬ ለመፍጠር ዳታ ላክን ይጠቀሙ፣ ከዚያ በሌላ መሳሪያዎ ላይ ዳታ አስገባን በመጠቀም ይመልሱት።",
-    "Open the Failed Parses page from the home screen. You can retry parsing from there. If it still fails, the bank format may not be supported yet.":
-        "ከመነሻ ገጽ የያልተሳኩ ትንታኔዎች ገጽን ይክፈቱ። ከዚያ እንደገና መተንተን ይችላሉ። አሁንም ካልተሳካ፣ የባንኩ ቅርጸት እስካሁን ያልተደገፈ ሊሆን ይችላል።",
+    "On Home, tap the button with the four squares, then “Teach a bank”. Pick the bank and answer a few questions about the message. Totals adds the payment, and the next ones like it by itself.":
+        "በመነሻ ገጽ ላይ አራት ካሬዎች ያሉትን አዝራር፣ ከዚያ “Teach a bank”ን ይንኩ። ባንኩን ይምረጡ እና ስለ መልዕክቱ ጥቂት ጥያቄዎችን ይመልሱ። Totals ክፍያውን ይጨምራል፣ ቀጣይ ተመሳሳይ ክፍያዎችንም በራሱ ይጨምራል።",
     "In Today's transactions, tap the refresh button to rescan today's bank SMS and pick up anything that was missed.":
         "በየዛሬ ትራንዛክሽኖች ውስጥ የዛሬን የባንክ ኤስኤምኤስ እንደገና ለመቃኘት እና ያመለጠውን ለመያዝ የማደሻ አዝራሩን ይንኩ።",
     "Create a budget in the Budget tab with a spending limit and time period. Totals tracks your spending against it and notifies you when you are close to your limit.":
@@ -2226,6 +2254,8 @@ class AppLocalizations {
     "Wegagen Bank": "ወጋገን ባንክ",
     "Zamzam": "ዘምዘም",
     "Zamzam Bank": "ዘምዘም ባንክ",
+    "Abay": "ዓባይ",
+    "Abay Bank": "ዓባይ ባንክ",
     "Apollo": "አፖሎ",
     "CBEBirr": "CBE ብር",
     "CBE Birr": "CBE ብር",
@@ -2264,6 +2294,11 @@ class AppLocalizations {
     "No custom income categories yet.": "እስካሁን ብጁ የገቢ ምድቦች የሉም።",
     "Auto-Categorization": "ራስ-ሰር ምደባ",
     "Future transactions matched automatically": "የወደፊት ትራንዛክሽኖች በራስ-ሰር ይዛመዳሉ",
+    "Add Bank Accounts": "የባንክ አካውንቶችን ያክሉ",
+    "Add the banks Totals finds in your SMS":
+        "Totals በኤስኤምኤስዎ ውስጥ ያገኛቸውን ባንኮች ያክሉ",
+    "Open Money, then Accounts, and tap a bank Totals found in your SMS, or Add Account for any other. Enter your account number (your phone number for Telebirr) and name, and keep Sync SMS History on to import past transactions.":
+        "ገንዘብን፣ ከዚያ አካውንቶችን ይክፈቱና Totals በኤስኤምኤስዎ ውስጥ ያገኘውን ባንክ ይንኩ፤ ለሌላ ባንክ አካውንት አክልን ይንኩ። የአካውንት ቁጥርዎን (ለቴሌብር ስልክ ቁጥርዎን) እና ስምዎን ያስገቡ፣ ያለፉ ትራንዛክሽኖችን ለማስገባትም የኤስኤምኤስ ታሪክ አመሳስልን እንደበራ ይተዉት።",
     "Auto-categorization is turned off": "ራስ-ሰር ምደባ ጠፍቷል",
     "No auto-categorization rules yet.": "እስካሁን የራስ-ሰር ምደባ ደንቦች የሉም።",
     "Share or scan rules": "ደንቦችን አጋራ ወይም ቃኝ",
@@ -2415,5 +2450,23 @@ extension AppLocalizationsContext on BuildContext {
   String l10nTextRead(String fallback) {
     final language = read<ThemeProvider>().appLanguage;
     return AppLocalizations.translateText(language, fallback);
+  }
+
+  /// A whole sentence with blanks, e.g. `'{read} of {total} messages'`. The
+  /// sentence is translated first and the blanks filled after, so another
+  /// language can put them in its own order.
+  String l10nFilled(String sentence, Map<String, Object> blanks) =>
+      _fillBlanks(l10nText(sentence), blanks);
+
+  /// [l10nFilled] outside of build methods.
+  String l10nFilledRead(String sentence, Map<String, Object> blanks) =>
+      _fillBlanks(l10nTextRead(sentence), blanks);
+
+  static String _fillBlanks(String sentence, Map<String, Object> blanks) {
+    var filled = sentence;
+    for (final entry in blanks.entries) {
+      filled = filled.replaceAll('{${entry.key}}', '${entry.value}');
+    }
+    return filled;
   }
 }

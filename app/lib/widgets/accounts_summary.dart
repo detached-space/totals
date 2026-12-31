@@ -47,7 +47,7 @@ class _AccountsSummaryListState extends State<AccountsSummaryList> {
         });
       }
     } catch (e) {
-      print("debug: Error loading banks: $e");
+      print("debug: Error loading banks: ${e.runtimeType}");
     }
   }
 
@@ -644,7 +644,7 @@ class _AccountsSummaryListState extends State<AccountsSummaryList> {
         );
       }
     } catch (e) {
-      print("debug: Error deleting account: $e");
+      print("debug: Error deleting account: ${e.runtimeType}");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

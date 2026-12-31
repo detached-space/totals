@@ -212,7 +212,7 @@ class _PinField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primaryLight),
+          borderSide: BorderSide(color: AppColors.accent(context)),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -238,19 +238,19 @@ class _PrimaryButton extends StatelessWidget {
       child: FilledButton(
         onPressed: busy ? null : onPressed,
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primaryLight,
-          foregroundColor: AppColors.white,
+          backgroundColor: AppColors.accent(context),
+          foregroundColor: AppColors.onAccent(context),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
         ),
         child: busy
-            ? const SizedBox(
+            ? SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppColors.white,
+                  color: AppColors.onAccent(context),
                 ),
               )
             : Text(
@@ -564,7 +564,7 @@ class SharedExpenseVaultRestoreLink extends StatelessWidget {
           icon: const Icon(Icons.restore, size: 18),
           label: Text(context.l10nText('Restore from another device')),
           style: TextButton.styleFrom(
-            foregroundColor: AppColors.primaryLight,
+            foregroundColor: AppColors.accent(context),
             textStyle: const TextStyle(fontWeight: FontWeight.w700),
           ),
         );
@@ -995,7 +995,7 @@ class _VaultRestoreSheetState extends State<_VaultRestoreSheet> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: AppColors.primaryLight),
+                borderSide: BorderSide(color: AppColors.accent(context)),
               ),
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

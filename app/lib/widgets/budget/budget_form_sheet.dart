@@ -237,8 +237,8 @@ class _BudgetFormSheetState extends State<BudgetFormSheet> {
                         elevation: 0,
                       ),
                       child: _isLoading
-                          ? const CupertinoActivityIndicator(
-                              color: Colors.white)
+                          ? CupertinoActivityIndicator(
+                              color: Theme.of(context).colorScheme.onPrimary)
                           : Text(
                               widget.budget == null
                                   ? 'Create Budget'

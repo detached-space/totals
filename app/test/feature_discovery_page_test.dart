@@ -20,6 +20,10 @@ void main() {
   });
 
   testWidgets('lists tutorials and opens the selected preview', (tester) async {
+    // Tall enough for every card to be built.
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ChangeNotifierProvider<ThemeProvider>(
         create: (_) => ThemeProvider(initialThemeMode: ThemeMode.system),
@@ -28,6 +32,11 @@ void main() {
     );
 
     expect(find.text('Discover Totals'), findsOneWidget);
+    expect(find.text('Add Bank Accounts'), findsOneWidget);
+    expect(
+      find.text('Add the banks Totals finds in your SMS'),
+      findsOneWidget,
+    );
     expect(find.text('Auto-Categorization'), findsOneWidget);
     expect(
       find.text('Future transactions matched automatically'),
@@ -50,12 +59,22 @@ void main() {
       find.text('Track returned money against past spending'),
       findsOneWidget,
     );
+    expect(find.text('Teach a Bank'), findsOneWidget);
+    expect(find.text('Show Totals how to read a new SMS'), findsOneWidget);
     expect(find.text('Telegram Backup'), findsOneWidget);
     expect(
       find.text('Encrypted backups in your private bot chat'),
       findsOneWidget,
     );
-    expect(find.text('New'), findsNWidgets(2));
+    expect(find.text('New'), findsNWidgets(3));
+    expect(
+      find.byKey(
+        const ValueKey<String>(
+          'feature-discovery-new-tutorials/v1/teach_bank_light.mp4',
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.byKey(
         const ValueKey<String>(
@@ -173,6 +192,21 @@ void main() {
     expect(
       (spendingMapPlaceholder.image as AssetImage).assetName,
       spendingMapPreviewPlaceholderAsset,
+    );
+
+    await tester.tap(find.byKey(const Key('feature-preview-close')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Teach a Bank'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text(teachBankPreviewDescription), findsOneWidget);
+    final teachBankPlaceholder = tester.widget<Image>(
+      find.byKey(const Key('feature-preview-placeholder')),
+    );
+    expect(
+      (teachBankPlaceholder.image as AssetImage).assetName,
+      teachBankPreviewPlaceholderAsset,
     );
   });
 }

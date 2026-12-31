@@ -1,3 +1,5 @@
+import 'package:totals/utils/account_number.dart';
+
 enum SharedExpenseGroupStatus {
   ready,
   pendingApproval,
@@ -67,7 +69,11 @@ class SharedPaymentAddress {
     this.accountHolderName = '',
   });
 
-  bool get isValid => bankId > 0 && accountNumber.trim().isNotEmpty;
+  /// Nobody can pay to a number with hidden digits, so that is none.
+  bool get isValid =>
+      bankId > 0 &&
+      accountNumber.trim().isNotEmpty &&
+      !hasHiddenDigits(accountNumber);
 
   factory SharedPaymentAddress.fromJson(Map<String, dynamic> json) {
     return SharedPaymentAddress(

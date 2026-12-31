@@ -7,9 +7,12 @@ import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/_redesign/wrapped/entry/wrapped_entry.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/_redesign/screens/custom_patterns/add_unread_payment.dart';
 import 'package:totals/_redesign/screens/home_page.dart';
 import 'package:totals/_redesign/screens/lock_screen.dart';
 import 'package:totals/_redesign/screens/account_reparse_result_page.dart';
@@ -17,8 +20,11 @@ import 'package:totals/_redesign/screens/money/money_page.dart';
 import 'package:totals/_redesign/screens/budget_page.dart';
 import 'package:totals/_redesign/screens/settings_page.dart';
 import 'package:totals/_redesign/screens/shared_expenses_page.dart';
+import 'package:totals/_redesign/widgets/feature_preview_sheet.dart';
+import 'package:totals/_redesign/widgets/full_account_number_sheet.dart';
 import 'package:totals/_redesign/widgets/redesign_bottom_nav.dart';
 import 'package:totals/screens/accounts_page.dart';
+import 'package:totals/screens/failed_parses_page.dart';
 import 'package:totals/screens/verify_payments_page.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/models/profile.dart';
@@ -36,6 +42,7 @@ import 'package:totals/services/bank_detection_startup_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/notification_intent_bus.dart';
+import 'package:totals/services/onboarding_service.dart';
 import 'package:totals/services/shared_expense_notification_coordinator.dart';
 import 'package:totals/services/shared_expense_push_notification_service.dart';
 import 'package:totals/services/shared_expense_vault_service.dart';
@@ -43,9 +50,11 @@ import 'package:totals/services/background_refresh_signal_service.dart';
 import 'package:totals/services/background_sync_signal_service.dart';
 import 'package:totals/services/connectivity_service.dart';
 import 'package:totals/services/data_sync/sync_service.dart';
+import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/sms_service.dart';
 import 'package:totals/services/widget_launch_intent_service.dart';
+import 'package:totals/utils/account_number.dart';
 import 'package:totals/utils/account_share_payload.dart';
 import 'package:totals/utils/account_sort.dart';
 import 'package:totals/utils/text_utils.dart';
@@ -103,10 +112,13 @@ class RedesignShellState extends State<RedesignShell>
   bool _isAuthenticating = false;
   bool _hasInitializedSmsPermissions = false;
   bool _hasCheckedNotificationPermissions = false;
+  bool _isFirstRunTutorialPending = false;
   WidgetLaunchTarget? _pendingWidgetLaunchTarget;
   String? _pendingNotificationReference;
   OpenSharedExpensesIntent? _pendingSharedExpensesIntent;
   OpenAccountReparseResultIntent? _pendingReparseResultIntent;
+  bool _pendingUnreadPayments = false;
+  FailedParseReviewQuestion? _pendingUnreadPayment;
 
   @override
   void initState() {
@@ -148,6 +160,12 @@ class RedesignShellState extends State<RedesignShell>
           unawaited(_handleSharedExpensesNotification(intent));
         } else if (intent is OpenAccountReparseResultIntent) {
           unawaited(_handleAccountReparseResultNotification(intent));
+        } else if (intent is OpenUnreadPaymentsIntent) {
+          unawaited(_handleUnreadPaymentsNotification());
+        } else if (intent is AddUnreadPaymentIntent) {
+          unawaited(_handleAddUnreadPayment(intent.questionId));
+        } else if (intent is OpenBankPaymentsIntent) {
+          unawaited(_openBankPayments(intent.bankId));
         }
       },
     );
@@ -243,7 +261,10 @@ class RedesignShellState extends State<RedesignShell>
     if (state == AppLifecycleState.resumed) {
       unawaited(SmsConfigService().syncRemoteConfig());
       unawaited(SyncService.instance.requestDrain(reason: 'resume'));
-      if (_isAuthenticated && !_hasInitializedSmsPermissions) {
+      // Not over the first-run tutorial: its prompts come once it's closed.
+      if (_isAuthenticated &&
+          !_hasInitializedSmsPermissions &&
+          !_isFirstRunTutorialPending) {
         unawaited(_initSmsPermissions());
       }
     }
@@ -266,10 +287,10 @@ class RedesignShellState extends State<RedesignShell>
   }
 
   void _preloadHomeDataWhileLocked() {
-    if (!mounted || _isAuthenticated) return;
-
+    if (!mounted) return;
     final provider = Provider.of<TransactionProvider>(context, listen: false);
-    if (provider.dataVersion > 0 || provider.isLoading) return;
+    WrappedEntry.preload(provider).ignore();
+    if (_isAuthenticated || provider.dataVersion > 0 || provider.isLoading) return;
     unawaited(provider.loadData());
   }
 
@@ -306,8 +327,15 @@ class RedesignShellState extends State<RedesignShell>
 
   void _onAuthSuccess() {
     if (!mounted) return;
+    // Claimed now rather than once the sheet is up: closing the unlock prompt resumes the
+    // app right away, and that resume mustn't put the SMS prompt over the tutorial.
+    _isFirstRunTutorialPending = OnboardingService.instance.shouldShow;
     setState(() => _isAuthenticated = true);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !_isAuthenticated) return;
+      // On a fresh install the tutorial comes first; the permission prompts wait for it to
+      // be closed.
+      await _showFirstRunTutorial();
       if (!mounted || !_isAuthenticated) return;
       await _initSmsPermissions();
       if (!mounted || !_isAuthenticated) return;
@@ -333,6 +361,17 @@ class RedesignShellState extends State<RedesignShell>
         _openSharedExpensesFromNotification(pendingSharedExpensesIntent);
       }
 
+      if (_pendingUnreadPayments) {
+        _pendingUnreadPayments = false;
+        unawaited(_openUnreadPayments());
+      }
+
+      final pendingUnreadPayment = _pendingUnreadPayment;
+      if (pendingUnreadPayment != null && mounted) {
+        _pendingUnreadPayment = null;
+        unawaited(addUnreadPayment(context, pendingUnreadPayment));
+      }
+
       final pendingReparseResultIntent = _pendingReparseResultIntent;
       if (pendingReparseResultIntent != null) {
         _pendingReparseResultIntent = null;
@@ -343,6 +382,26 @@ class RedesignShellState extends State<RedesignShell>
         unawaited(AppUpdateService.instance.checkOnLaunch(context));
       }
     });
+  }
+
+  /// On a fresh install, the video of how to add a bank account, once (see
+  /// [OnboardingService]). Completes when the sheet is closed, whichever way.
+  Future<void> _showFirstRunTutorial() async {
+    try {
+      final onboarding = OnboardingService.instance;
+      if (!onboarding.shouldShow) return;
+      await onboarding.markCompleted();
+      if (!mounted) return;
+      final FeaturePreviewItem tutorial;
+      try {
+        tutorial = addBankAccountsPreview;
+      } on StateError {
+        return; // This build has no tutorial videos configured.
+      }
+      await showFeaturePreviewSheet(context, items: [tutorial]);
+    } finally {
+      _isFirstRunTutorialPending = false;
+    }
   }
 
   Future<void> _handleNotificationCategorize(String reference) async {
@@ -446,23 +505,44 @@ class RedesignShellState extends State<RedesignShell>
     });
   }
 
-  void openMoneyAccountsPage() {
+  void openMoneyAccountsPage() =>
+      _openMoney((money) => money.openAccountsTab());
+
+  /// The payments of one bank, over everything that is open. Behind them waits
+  /// the bank on Money.
+  Future<void> _openBankPayments(int bankId) async {
+    final payments = bankPaymentsRoute(bankId);
+    unawaited(
+      Navigator.of(context)
+          .pushAndRemoveUntil(payments, (route) => route.isFirst),
+    );
+    _onTabSelected(_moneyIndex);
+    await payments.popped;
+    // Unless a notification led somewhere else since. Money itself isn't there
+    // before it can be seen.
+    if (mounted && _currentIndex == _moneyIndex) {
+      _openMoney((money) => money.openBank(bankId));
+    }
+  }
+
+  /// Goes to Money and has it [show] something once it's there.
+  void _openMoney(void Function(RedesignMoneyPageState money) show) {
     _onTabSelected(_moneyIndex);
 
-    void openAccountsWhenReady([int attempts = 0]) {
+    void showWhenReady([int attempts = 0]) {
       final moneyState = _moneyPageKey.currentState;
       if (moneyState != null && moneyState.mounted) {
-        moneyState.openAccountsTab();
+        show(moneyState);
         return;
       }
 
       if (attempts >= 3) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        openAccountsWhenReady(attempts + 1);
+        showWhenReady(attempts + 1);
       });
     }
 
-    openAccountsWhenReady();
+    showWhenReady();
   }
 
   void openSettingsPage() {
@@ -668,6 +748,42 @@ class RedesignShellState extends State<RedesignShell>
     await _openAccountReparseResult(intent.resultId);
   }
 
+  Future<void> _handleUnreadPaymentsNotification() async {
+    if (!_isAuthenticated) {
+      _pendingUnreadPayments = true;
+      await _authenticateIfAvailable();
+      return;
+    }
+    await _openUnreadPayments();
+  }
+
+  /// "Yes": the message goes on the list of unread ones first, so it's kept
+  /// when the app doesn't get unlocked.
+  Future<void> _handleAddUnreadPayment(String questionId) async {
+    final question =
+        await FailedParseReviewService.instance.confirmCandidate(questionId);
+    final canTeach = await CustomPatternConstants.load();
+    if (!mounted) return;
+    // Answered before, or the bank has no account any more.
+    if (question == null || !canTeach) {
+      await _handleUnreadPaymentsNotification();
+      return;
+    }
+    if (!_isAuthenticated) {
+      _pendingUnreadPayment = question;
+      await _authenticateIfAvailable();
+      return;
+    }
+    await addUnreadPayment(context, question);
+  }
+
+  Future<void> _openUnreadPayments() async {
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const FailedParsesPage()),
+    );
+  }
+
   void _showReparseResultSnackBar(AccountReparseDebugResult result) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
@@ -788,40 +904,43 @@ class RedesignShellState extends State<RedesignShell>
               MaterialPageRoute(builder: (_) => const AccountsPage()),
             );
           },
-          onCopyAccount: (account) async {
+          onCopyAccount: (account) {
             Navigator.of(sheetContext).pop();
-            await Clipboard.setData(
-              ClipboardData(text: account.accountNumber),
-            );
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${account.accountNumber} ${context.l10nTextRead('copied to clipboard')}',
-                ),
-                behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 2),
-              ),
-            );
+            unawaited(_copyAccountNumber(account.accountNumber));
           },
           onCopyUserAccount: (account) async {
+            // Asked over this sheet, so closing the question leads back here.
+            final number = await fullAccountNumber(
+              sheetContext,
+              bankId: account.bank,
+              accountNumber: account.accountNumber,
+            );
+            if (number == null || !sheetContext.mounted) return;
             Navigator.of(sheetContext).pop();
-            await Clipboard.setData(
-              ClipboardData(text: account.accountNumber),
-            );
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${account.accountNumber} ${context.l10nTextRead('copied to clipboard')}',
-                ),
-                behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 2),
-              ),
-            );
+            await _copyAccountNumber(number);
           },
         );
       },
+    );
+  }
+
+  Future<void> _copyAccountNumber(String accountNumber) async {
+    final isHidden = hasHiddenDigits(accountNumber);
+    if (!isHidden) await Clipboard.setData(ClipboardData(text: accountNumber));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isHidden
+              ? context.l10nTextRead(
+                  "Some digits of this number are hidden, so it can't be "
+                  'copied.',
+                )
+              : '$accountNumber ${context.l10nTextRead('copied to clipboard')}',
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: isHidden ? 4 : 2),
+      ),
     );
   }
 
@@ -921,7 +1040,7 @@ class RedesignShellState extends State<RedesignShell>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: isActive
-                      ? AppColors.primaryLight
+                      ? AppColors.accent(context)
                       : AppColors.mutedFill(context),
                 ),
                 alignment: Alignment.center,
@@ -931,7 +1050,7 @@ class RedesignShellState extends State<RedesignShell>
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: isActive
-                        ? Colors.white
+                        ? AppColors.onAccent(context)
                         : AppColors.textSecondary(context),
                   ),
                 ),
@@ -949,10 +1068,10 @@ class RedesignShellState extends State<RedesignShell>
                 ),
               ),
               if (isActive)
-                const Icon(
+                Icon(
                   AppIcons.check_rounded,
                   size: 16,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                 ),
             ],
           ),
@@ -1143,6 +1262,23 @@ class _SharedExpensesShellFab extends StatelessWidget {
   }
 }
 
+/// The Account Hub, for tests.
+@visibleForTesting
+Widget accountHubSheet({
+  required List<UserAccount> quickAccessAccounts,
+  required List<Account> userAccounts,
+  required Map<int, Bank> banksById,
+  required ValueChanged<Account> onCopyUserAccount,
+}) =>
+    _QuickAccessAccountsSheet(
+      quickAccessAccounts: quickAccessAccounts,
+      userAccounts: userAccounts,
+      banksById: banksById,
+      onManageAccounts: () {},
+      onCopyAccount: (_) {},
+      onCopyUserAccount: onCopyUserAccount,
+    );
+
 class _QuickAccessAccountsSheet extends StatefulWidget {
   final List<UserAccount> quickAccessAccounts;
   final List<Account> userAccounts;
@@ -1171,6 +1307,10 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   int _selectedTabIndex = 0;
+  late List<Account> _userAccounts = widget.userAccounts;
+
+  /// Short numbers that the user typed once more: they are whole.
+  final Set<String> _wholeNumbers = <String>{};
 
   @override
   void initState() {
@@ -1212,8 +1352,40 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
     }).toList(growable: false);
   }
 
-  List<Account> get _filteredUserAccounts {
-    return widget.userAccounts;
+  bool _hasWholeNumber(Account account) =>
+      account.hasWholeNumber || _wholeNumbers.contains(account.accountNumber);
+
+  /// Not in the QR code: Totals doesn't have their whole number.
+  List<Account> get _accountsWithoutNumber => [
+        for (final account in _userAccounts)
+          if (!_hasWholeNumber(account)) account,
+      ];
+
+  /// Asks for the whole number of [account], which then is in the QR code.
+  Future<void> _addToQrCode(Account account) async {
+    final number = await fullAccountNumber(
+      context,
+      bankId: account.bank,
+      accountNumber: account.accountNumber,
+    );
+    if (number == null) return;
+    final accounts = await AccountRepository().getAccounts();
+    if (!mounted) return;
+    setState(() {
+      _wholeNumbers.add(number);
+      _userAccounts = [
+        for (final own in _userAccounts)
+          if (identical(own, account))
+            accounts
+                    .where((candidate) =>
+                        candidate.bank == own.bank &&
+                        candidate.accountNumber == number)
+                    .firstOrNull ??
+                own
+          else
+            own,
+      ];
+    });
   }
 
   bool _matchesQuery({
@@ -1229,13 +1401,13 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
   }
 
   AccountSharePayload? get _sharePayload {
-    if (widget.userAccounts.isEmpty) return null;
-    final name = widget.userAccounts
+    final accounts = _userAccounts.where(_hasWholeNumber).toList();
+    final name = accounts
         .map((account) => account.accountHolderName.trim())
         .firstWhere((name) => name.isNotEmpty, orElse: () => '');
     if (name.isEmpty) return null;
 
-    final entries = widget.userAccounts
+    final entries = accounts
         .map(
           (account) => AccountShareEntry(
             bankId: account.bank,
@@ -1313,7 +1485,7 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                           gradient: LinearGradient(
                             colors: [
                               AppColors.blue.withValues(alpha: 0.18),
-                              AppColors.primaryLight.withValues(alpha: 0.12),
+                              AppColors.accent(context).withValues(alpha: 0.12),
                             ],
                           ),
                         ),
@@ -1360,11 +1532,12 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                     child: TabBar(
                       controller: _tabController,
                       indicator: BoxDecoration(
-                        color: AppColors.primaryDark,
+                        color: AppColors.accentFill(context),
                         borderRadius: BorderRadius.circular(8),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.primaryDark.withValues(alpha: 0.2),
+                            color: AppColors.accentFill(context)
+                                .withValues(alpha: 0.2),
                             blurRadius: 10,
                             offset: const Offset(0, 4),
                           ),
@@ -1372,7 +1545,7 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                       ),
                       indicatorSize: TabBarIndicatorSize.tab,
                       dividerColor: Colors.transparent,
-                      labelColor: Colors.white,
+                      labelColor: AppColors.onAccent(context),
                       unselectedLabelColor: AppColors.textSecondary(context),
                       labelStyle: const TextStyle(
                         fontWeight: FontWeight.w600,
@@ -1415,11 +1588,12 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           child: _UserAccountsTab(
-                            accounts: _filteredUserAccounts,
-                            totalAccountCount: widget.userAccounts.length,
+                            accounts: _userAccounts,
+                            withoutNumber: _accountsWithoutNumber,
                             banksById: widget.banksById,
                             payload: _sharePayload,
                             onCopyAccount: widget.onCopyUserAccount,
+                            onAddToQrCode: _addToQrCode,
                           ),
                         ),
                       ],
@@ -1439,8 +1613,8 @@ class _QuickAccessAccountsSheetState extends State<_QuickAccessAccountsSheet>
                           ),
                           onPressed: widget.onManageAccounts,
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryLight,
-                            foregroundColor: Colors.white,
+                            backgroundColor: AppColors.accent(context),
+                            foregroundColor: AppColors.onAccent(context),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
@@ -1583,23 +1757,26 @@ class _QuickAccessAccountsSearchField extends StatelessWidget {
 
 class _UserAccountsTab extends StatelessWidget {
   final List<Account> accounts;
-  final int totalAccountCount;
+  final List<Account> withoutNumber;
   final Map<int, Bank> banksById;
   final AccountSharePayload? payload;
   final ValueChanged<Account> onCopyAccount;
+  final ValueChanged<Account> onAddToQrCode;
 
   const _UserAccountsTab({
     required this.accounts,
-    required this.totalAccountCount,
+    required this.withoutNumber,
     required this.banksById,
     required this.payload,
     required this.onCopyAccount,
+    required this.onAddToQrCode,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasAccounts = accounts.isNotEmpty;
+    final sharedCount = accounts.length - withoutNumber.length;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -1618,7 +1795,8 @@ class _UserAccountsTab extends StatelessWidget {
         const SizedBox(height: 12),
         _AccountsQrCard(
           payload: payload,
-          totalAccountCount: totalAccountCount,
+          withoutNumber: withoutNumber,
+          onAddToQrCode: onAddToQrCode,
         ),
         const SizedBox(height: 12),
         if (hasAccounts)
@@ -1636,10 +1814,10 @@ class _UserAccountsTab extends StatelessWidget {
             subtitle:
                 'Once your accounts are added to Totals, they will appear here and in the QR section above.',
           ),
-        if (hasAccounts) ...[
+        if (sharedCount > 0) ...[
           const SizedBox(height: 12),
           Text(
-            '$totalAccountCount ${context.l10nText(totalAccountCount == 1 ? 'registered account' : 'registered accounts')} ${context.l10nText('available for sharing')}.',
+            '$sharedCount ${context.l10nText(sharedCount == 1 ? 'registered account' : 'registered accounts')} ${context.l10nText('available for sharing')}.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: AppColors.textTertiary(context),
             ),
@@ -1652,17 +1830,20 @@ class _UserAccountsTab extends StatelessWidget {
 
 class _AccountsQrCard extends StatelessWidget {
   final AccountSharePayload? payload;
-  final int totalAccountCount;
+  final List<Account> withoutNumber;
+  final ValueChanged<Account> onAddToQrCode;
 
   const _AccountsQrCard({
     required this.payload,
-    required this.totalAccountCount,
+    required this.withoutNumber,
+    required this.onAddToQrCode,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasData = payload != null;
+    final count = payload?.accounts.length ?? 0;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1681,15 +1862,17 @@ class _AccountsQrCard extends StatelessWidget {
               color: AppColors.textPrimary(context),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            hasData
-                ? '$totalAccountCount ${context.l10nText(totalAccountCount == 1 ? 'account' : 'accounts')} ${context.l10nText('included')}'
-                : context.l10nText('No QR data available yet'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary(context),
+          if (hasData || withoutNumber.isEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              hasData
+                  ? '$count ${context.l10nText(count == 1 ? 'account' : 'accounts')} ${context.l10nText('included')}'
+                  : context.l10nText('No QR data available yet'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary(context),
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 18),
           if (hasData)
             AccountShareQrCode(
@@ -1715,12 +1898,36 @@ class _AccountsQrCard extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               child: Text(
                 context.l10nText(
-                  'Add accounts first, then long-press Tools again to see your QR here.',
+                  withoutNumber.isEmpty
+                      ? 'Add accounts first, then long-press Tools again to see your QR here.'
+                      : 'Your QR code needs your full account number.',
                 ),
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: AppColors.textSecondary(context),
                 ),
+              ),
+            ),
+          if (withoutNumber.isNotEmpty) const SizedBox(height: 10),
+          for (final account in withoutNumber)
+            TextButton(
+              onPressed: () => onAddToQrCode(account),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.accent(context),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                textStyle: theme.textTheme.labelLarge?.copyWith(
+                  fontSize: 13,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: Text(
+                context.l10nFilled(
+                  'Type the full number of {number} to add it.',
+                  {'number': account.accountNumber},
+                ),
+                textAlign: TextAlign.center,
               ),
             ),
         ],

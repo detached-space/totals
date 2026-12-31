@@ -70,7 +70,7 @@ void main() {
     final exported = await service.exportAllData();
     final payload = jsonDecode(exported) as Map<String, dynamic>;
 
-    expect(payload['schemaVersion'], 14);
+    expect(payload['schemaVersion'], 15);
     final exportedLocation =
         (payload['transactionLocations'] as List<dynamic>).single as Map;
     final exportedTransaction =

@@ -217,9 +217,9 @@ class _InlineBankSelectorState extends State<InlineBankSelector> {
             : context.l10nText('No supported banks available'));
     final subtitleText = hasSupportedOptions
         ? selectedOption != null
-            ? '${context.l10nText(selectedOption.bank.shortName)} · ${context.l10nText('Tap to change')}'
+            ? context.l10nText('Tap to change')
             : context.l10nText('Tap to browse supported banks')
-        : context.l10nText('Banks without parsing patterns stay disabled');
+        : context.l10nText("Totals can't read any bank right now.");
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -258,7 +258,7 @@ class _InlineBankSelectorState extends State<InlineBankSelector> {
                           fontWeight: FontWeight.w600,
                           color: colorScheme.onSurface,
                         ),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
@@ -367,7 +367,7 @@ class _InlineBankSelectorState extends State<InlineBankSelector> {
                               Expanded(
                                 child: Text(
                                   context.l10nText(
-                                    'Only banks with SMS parsing support can be selected right now.',
+                                    'Only banks whose SMS Totals can read are here.',
                                   ),
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colorScheme.onSurfaceVariant,

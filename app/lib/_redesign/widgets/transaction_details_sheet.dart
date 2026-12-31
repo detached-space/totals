@@ -5,8 +5,10 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/_redesign/widgets/fix_payment_row.dart';
 import 'package:totals/_redesign/widgets/place_name_editor_sheet.dart';
 import 'package:totals/_redesign/widgets/reimbursement_link_sheet.dart';
+import 'package:totals/_redesign/widgets/rule_fill_in.dart';
 import 'package:totals/_redesign/widgets/saved_location_editor_sheet.dart';
 import 'package:totals/_redesign/widgets/transaction_split_sheet.dart';
 import 'package:totals/models/category.dart';
@@ -15,6 +17,7 @@ import 'package:totals/models/summary_models.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/models/transaction_location.dart';
 import 'package:totals/providers/transaction_provider.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:totals/repositories/loan_debt_repository.dart';
 import 'package:totals/repositories/reimbursement_repository.dart';
 import 'package:totals/repositories/saved_location_repository.dart';
@@ -25,6 +28,7 @@ import 'package:totals/services/transaction_sms_source_service.dart';
 import 'package:totals/utils/app_date_format.dart';
 import 'package:totals/utils/account_sort.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
 import 'package:totals/utils/category_sort.dart';
 import 'package:totals/utils/spending_map_clustering.dart';
@@ -105,8 +109,12 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   bool _accountExpanded = false;
   bool _sourceSmsExpanded = false;
   bool _isApplyingAccount = false;
+
+  /// "Fix it" is at work on this payment.
+  bool _isFixing = false;
   bool _isSavingCounterparty = false;
   bool _isSavingNote = false;
+  bool _isSavingDate = false;
   bool _isApplyingCategory = false;
   bool _isLoadingLocation = true;
   bool _locationLoadFailed = false;
@@ -114,11 +122,15 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   bool _isAssigningSavedLocation = false;
   bool _showNewCategoryForm = false;
   bool _showColorChoices = false;
+  late final RuleFillIn _ruleFillIn = RuleFillIn(_provider);
   bool _autoCategorizeFutureTransactions = false;
   String _draftColorKey = _kCategoryColorOptions.first.key;
   List<int> _quickCategoryIds = const [];
   List<int> _autoCategorizationDraftCategoryIds = const [];
   Future<TransactionSourceSms?>? _sourceSmsFuture;
+
+  /// The transaction number, when only the second SMS about it shows one.
+  String? _numberFromSecondSms;
   TransactionLocation? _transactionLocation;
   List<SavedLocation> _savedLocations = const <SavedLocation>[];
   List<TransactionLocation> _knownTransactionLocations =
@@ -178,6 +190,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     _transaction = widget.transaction;
     if (TransactionSmsSourceService.hasSmsSource(_transaction)) {
       _sourceSmsFuture = TransactionSmsSourceService().resolve(_transaction);
+      unawaited(_loadNumberFromSecondSms());
     }
     _syncAutoCategorizationCheckbox();
     _counterpartyController.text = _storedCounterpartyValue ?? '';
@@ -189,6 +202,18 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     }
     unawaited(_loadTransactionLocation());
   }
+
+  Future<void> _loadNumberFromSecondSms() async {
+    try {
+      final number = await JoinedSmsRepository().numberOf(_transaction);
+      if (number == null || !mounted) return;
+      setState(() => _numberFromSecondSms = number);
+    } catch (_) {
+      // The reference that Totals made is shown then.
+    }
+  }
+
+  String get _shownReference => _numberFromSecondSms ?? _tx.displayReference;
 
   Future<void> _loadTransactionLocation() async {
     try {
@@ -673,7 +698,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
               'transaction-saved-location-option-${savedLocation.id}',
             ),
             label: savedLocation.name,
-            color: AppColors.primaryLight,
+            color: AppColors.accent(context),
             isSelected: _isSavedLocationSelected(savedLocation),
             showColorDot: false,
             onTap: _isAssigningSavedLocation
@@ -689,7 +714,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
               'transaction-known-location-option-${knownLocation.key}',
             ),
             label: knownLocation.name,
-            color: AppColors.primaryLight,
+            color: AppColors.accent(context),
             isSelected: _isKnownLocationSelected(knownLocation),
             showColorDot: false,
             onTap: _isAssigningSavedLocation
@@ -884,6 +909,100 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     }
   }
 
+  bool get _canEditDate => isManuallyAddedTransaction(_tx);
+
+  Widget _buildPickerTheme(BuildContext pickerContext, Widget? child) {
+    final dark = AppColors.isDark(pickerContext);
+    return Theme(
+      data: Theme.of(pickerContext).copyWith(
+        colorScheme: dark
+            ? ColorScheme.dark(
+                primary: AppColors.accent(pickerContext),
+                onPrimary: AppColors.onAccent(pickerContext),
+                surface: AppColors.darkCard,
+                onSurface: AppColors.darkText,
+              )
+            : ColorScheme.light(
+                primary: AppColors.accentFill(pickerContext),
+                onPrimary: AppColors.white,
+                surface: AppColors.white,
+                onSurface: AppColors.slate900,
+              ),
+      ),
+      child: child!,
+    );
+  }
+
+  /// Lets the user move a transaction they added to the day and time it
+  /// really happened, using the same pickers as adding one.
+  Future<void> _changeTransactionDate() async {
+    if (!_canEditDate || _isSavingDate) return;
+    _dismissComposerState();
+
+    final current = _parseTime(_tx.time) ?? DateTime.now();
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime.now().add(const Duration(days: 3650));
+    final initialDate = current.isBefore(firstDate)
+        ? firstDate
+        : (current.isAfter(lastDate) ? lastDate : current);
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      builder: _buildPickerTheme,
+    );
+    if (!mounted || pickedDate == null) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(current),
+      builder: _buildPickerTheme,
+    );
+    if (!mounted) return;
+
+    final time = pickedTime ?? TimeOfDay.fromDateTime(current);
+    final next = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      time.hour,
+      time.minute,
+    );
+    final unchanged = next ==
+        DateTime(
+          current.year,
+          current.month,
+          current.day,
+          current.hour,
+          current.minute,
+        );
+    if (unchanged) return;
+
+    final previous = _tx;
+    setState(() {
+      _transaction = previous.copyWith(time: next.toIso8601String());
+      _isSavingDate = true;
+    });
+    try {
+      await _provider.updateTimeForTransaction(previous, next);
+      if (!mounted) return;
+      setState(() => _isSavingDate = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _transaction = previous;
+        _isSavingDate = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10nTextRead('Could not change the date')),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Category? get _currentCategory => _provider.getCategoryById(_tx.categoryId);
   List<Category> get _currentCategories =>
       _provider.categoriesForTransaction(_tx);
@@ -1029,16 +1148,21 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
 
     if (_autoCategorizeFutureTransactions &&
         _autoCategorizationDraftCategoryIds.isNotEmpty) {
-      await _provider.syncAutoCategorizationRulesForSelection(
-        transaction: _tx,
-        categoryIds: _autoCategorizationDraftCategoryIds,
-        primaryCategoryId: _resolveAutoCategorizationPrimaryCategoryId(
-          _autoCategorizationDraftCategoryIds,
+      await _ruleFillIn.follow(
+        context,
+        _tx,
+        rule: _provider.syncAutoCategorizationRulesForSelection(
+          transaction: _tx,
+          categoryIds: _autoCategorizationDraftCategoryIds,
+          primaryCategoryId: _resolveAutoCategorizationPrimaryCategoryId(
+            _autoCategorizationDraftCategoryIds,
+          ),
+          shouldAutoCategorize: true,
         ),
-        shouldAutoCategorize: true,
       );
     } else if (hadExistingRules) {
       await _provider.clearAutoCategorizationRuleForTransaction(_tx);
+      await _ruleFillIn.drop();
     }
   }
 
@@ -1488,14 +1612,16 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
   }
 
   void _copyReference({String message = 'Reference copied'}) {
-    Clipboard.setData(ClipboardData(text: _tx.displayReference));
+    Clipboard.setData(ClipboardData(text: _shownReference));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
   }
 
   Future<void> _handleReferenceTap() async {
-    final link = TransactionLinkUtils.resolveReferenceLink(_tx);
+    final link = TransactionLinkUtils.resolveReferenceLink(
+      _tx.copyWith(reference: _numberFromSecondSms),
+    );
     if (link == null) {
       _copyReference();
       return;
@@ -1711,9 +1837,13 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     if (sourceSmsFuture == null) return const SizedBox.shrink();
 
     return FutureBuilder<TransactionSourceSms?>(
+      // "Fix it" in here can bring the payment a balance or a fee, and then
+      // there are more rows above this one.
+      key: const ValueKey<String>('transaction-details-source-sms'),
       future: sourceSmsFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return _DetailRow(
             label: 'Source SMS',
             value: context.l10nText('Loading…'),
@@ -1745,10 +1875,43 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                   : AppIcons.keyboard_arrow_down,
             ),
             if (_sourceSmsExpanded) _buildExpandedSourceSms(sms),
+            FixPaymentRow(
+              transaction: _tx,
+              sms: sms,
+              provider: _provider,
+              valueWidth: _detailValueColumnWidth(context),
+              onFixed: _showFixed,
+              onBusy: (isBusy) {
+                if (mounted) setState(() => _isFixing = isBusy);
+              },
+            ),
           ],
         );
       },
     );
+  }
+
+  /// The payment after new answers corrected it, unless the user is typing in
+  /// its name right now. Or another one, that this one was joined to.
+  void _showFixed(Transaction updated) {
+    if (!mounted) return;
+    final isOther = updated.reference != _transaction.reference;
+    setState(() {
+      _transaction = updated;
+      if (isOther) {
+        _sourceSmsFuture = TransactionSmsSourceService().resolve(updated);
+        _numberFromSecondSms = null;
+      }
+    });
+    if (isOther) {
+      _noteController.text = updated.note?.trim() ?? '';
+      unawaited(_loadNumberFromSecondSms());
+      unawaited(_loadTransactionLocation());
+    }
+    if (!_counterpartyFocus.hasFocus) {
+      _counterpartyController.text = _storedCounterpartyValue ?? '';
+    }
+    _syncAutoCategorizationCheckbox();
   }
 
   Widget _buildExpandedSourceSms(TransactionSourceSms sms) {
@@ -2157,7 +2320,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     }
     _lastKeyboardInset = keyboardInset;
 
-    return AnimatedPadding(
+    final sheet = AnimatedPadding(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       padding: EdgeInsets.only(bottom: keyboardInset),
@@ -2278,7 +2441,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                     children: [
                       _DetailRow(
                         label: 'Reference',
-                        value: _tx.displayReference,
+                        value: _shownReference,
                         onTap: () {
                           unawaited(_handleReferenceTap());
                         },
@@ -2298,7 +2461,17 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                         _buildAccountPicker(),
                       if (_formattedDate != null)
                         _DetailRow(
-                            label: 'Date & Time', value: _formattedDate!),
+                          key: const ValueKey<String>(
+                            'transaction-details-date-row',
+                          ),
+                          label: 'Date & Time',
+                          value: _formattedDate!,
+                          // No trailing icon: the date only fits its column
+                          // without one, and would scroll instead.
+                          onTap: _canEditDate && !_isSavingDate
+                              ? () => unawaited(_changeTransactionDate())
+                              : null,
+                        ),
                       if (_formattedBalance != null)
                         _DetailRow(
                             label: 'Balance After', value: _formattedBalance!),
@@ -2328,13 +2501,19 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                       _buildLocationRow(),
                       if (_locationExpanded) _buildLocationPicker(),
 
-                      ReimbursementRelationshipsSection(
-                        transaction: _tx,
-                        provider: _provider,
-                        onTransactionUpdated: (updated) {
-                          if (!mounted) return;
-                          setState(() => _transaction = updated);
-                        },
+                      // Unlinked rows leave, and come back on Undo, smoothly.
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: ReimbursementRelationshipsSection(
+                          transaction: _tx,
+                          provider: _provider,
+                          onTransactionUpdated: (updated) {
+                            if (!mounted) return;
+                            setState(() => _transaction = updated);
+                          },
+                        ),
                       ),
 
                       const SizedBox(height: 20),
@@ -2373,6 +2552,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
         ),
       ),
     );
+    return AbsorbPointer(absorbing: _isFixing, child: sheet);
   }
 
   Widget _buildSplitWithGroupButton() {
@@ -2387,8 +2567,8 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
           ),
         ),
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primaryLight,
-          foregroundColor: AppColors.white,
+          backgroundColor: AppColors.accent(context),
+          foregroundColor: AppColors.onAccent(context),
           disabledBackgroundColor:
               AppColors.textTertiary(context).withValues(alpha: 0.16),
           disabledForegroundColor: AppColors.textSecondary(context),
@@ -2680,7 +2860,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                     'transaction-details-split-action',
                   ),
                   label: 'Split',
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   isSelected: _tx.hasCategorySplit,
                   showColorDot: false,
                   onTap: _isApplyingCategory ? null : _openAmountSplit,
@@ -2698,7 +2878,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     if (counterparty == null) return const SizedBox.shrink();
 
     final isChecked = _autoCategorizeFutureTransactions;
-    const activeColor = AppColors.primaryLight;
+    final activeColor = AppColors.accent(context);
     final borderColor =
         isChecked ? activeColor : AppColors.borderColor(context);
 
@@ -2747,7 +2927,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                     children: [
                       Text(
                         context.l10nText(
-                          'Auto-categorize future transactions',
+                          'Auto-categorize past and future transactions',
                         ),
                         style: TextStyle(
                           color: AppColors.textPrimary(context),
@@ -2827,7 +3007,7 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
     final textFieldBorderColor =
         isDuplicateName ? AppColors.red : AppColors.borderColor(context);
     final focusedBorderColor =
-        isDuplicateName ? AppColors.red : AppColors.primaryLight;
+        isDuplicateName ? AppColors.red : AppColors.accent(context);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -2916,8 +3096,8 @@ class _TransactionDetailsSheetState extends State<_TransactionDetailsSheet> {
                 child: ElevatedButton(
                   onPressed: canSubmit ? _createNewCategoryInline : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
@@ -3041,6 +3221,7 @@ class _DetailRow extends StatelessWidget {
   final IconData? trailingIcon;
 
   const _DetailRow({
+    super.key,
     required this.label,
     required this.value,
     this.onTap,
@@ -3121,7 +3302,7 @@ class _TransactionAccountChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground =
-        selected ? AppColors.white : AppColors.textPrimary(context);
+        selected ? AppColors.onAccent(context) : AppColors.textPrimary(context);
     return InkWell(
       onTap: isLoading ? null : onTap,
       borderRadius: BorderRadius.circular(18),
@@ -3129,12 +3310,12 @@ class _TransactionAccountChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryLight
+              ? AppColors.accent(context)
               : AppColors.surfaceColor(context),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.borderColor(context),
           ),
         ),

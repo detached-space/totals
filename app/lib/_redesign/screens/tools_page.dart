@@ -1,4 +1,6 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:flutter/material.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_sender_picker_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/screens/accounts_page.dart';
 import 'package:totals/screens/failed_parses_page.dart';
@@ -11,7 +13,12 @@ class RedesignToolsPage extends StatelessWidget {
   const RedesignToolsPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildTools(context),
+      );
+
+  Widget _buildTools(BuildContext context) {
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -39,7 +46,7 @@ class RedesignToolsPage extends StatelessWidget {
               const SizedBox(height: 20),
               _ToolTile(
                 icon: AppIcons.dashboard_outlined,
-                iconColor: AppColors.primaryLight,
+                iconColor: AppColors.accent(context),
                 title: context.l10nText('Web Dashboard'),
                 subtitle: context.l10nText('View your finances in a browser'),
                 onTap: () => Navigator.push(
@@ -79,6 +86,21 @@ class RedesignToolsPage extends StatelessWidget {
                   MaterialPageRoute(builder: (_) => const FailedParsesPage()),
                 ),
               ),
+              if (CustomPatternConstants.enabled)
+                _ToolTile(
+                  icon: AppIcons.school_rounded,
+                  iconColor: AppColors.accent(context),
+                  title: context.l10nText('Teach a bank'),
+                  subtitle: context.l10nText(
+                    'Show Totals how to read a bank it doesn\'t know yet',
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const TeachSenderPickerPage(),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

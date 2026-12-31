@@ -50,6 +50,16 @@ class SmsTransactionSource {
     );
   }
 
+  static final _amounts = RegExp(r'(?<![\d.,])\d+(?:,\d{3})*(?:\.\d+)?(?!\d)');
+
+  /// Whether [body] names [amount], as a number of its own: 630 isn't in
+  /// "ETB 6,630.00".
+  static bool containsAmount(String? body, double amount) =>
+      _amounts.allMatches(body ?? '').any((match) {
+        final value = double.tryParse(match[0]!.replaceAll(',', ''));
+        return value != null && (value - amount).abs() < 0.005;
+      });
+
   bool get hasIdentity =>
       _hasText(sourceMessageId) || _hasText(sourceFingerprint);
 
@@ -134,6 +144,29 @@ class SmsTransactionSource {
       if (_hasText(sourceFingerprint)) 'sourceFingerprint': sourceFingerprint,
     };
   }
+
+  /// Identifies an SMS by its letters alone, without its spaces.
+  ///
+  /// When a long SMS arrives, its parts are joined on the phone and a space
+  /// between two of them can get lost. The copy that was read on arrival and
+  /// the one in the inbox then have different fingerprints, but one key.
+  static String? textKey({required int bankId, required String? body}) {
+    final letters = body == null ? null : _lettersOf(body);
+    if (!_hasText(letters)) return null;
+    return _fnv1a64('sms|text|$bankId|$letters');
+  }
+
+  /// Whether two bodies are one SMS, also when a space got lost in one of
+  /// them, see [textKey].
+  static bool isSameText(String left, String right) =>
+      _lettersOf(left) == _lettersOf(right);
+
+  static String _lettersOf(String body) => body.replaceAll(RegExp(r'\s+'), '');
+
+  /// Whether a reference was made from the bank and the date, because the
+  /// message shows no transaction number: "98_2026-08-12T11:47:49.000".
+  static bool isMadeFromDate(String reference) =>
+      RegExp(r'^\d+_\d{4}-\d{2}-\d{2}T').hasMatch(reference);
 
   static String? _buildFingerprint({
     required int bankId,

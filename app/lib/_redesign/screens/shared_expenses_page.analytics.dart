@@ -833,7 +833,7 @@ class _SharedAnalyticsChartSheetOption extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected
-          ? AppColors.primaryLight.withValues(alpha: 0.12)
+          ? AppColors.accent(context).withValues(alpha: 0.12)
           : AppColors.surfaceColor(context),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -853,9 +853,9 @@ class _SharedAnalyticsChartSheetOption extends StatelessWidget {
                 ),
               ),
               if (selected)
-                const Icon(
+                Icon(
                   AppIcons.check_rounded,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   size: 20,
                 ),
             ],
@@ -1001,12 +1001,12 @@ class _SharedAnalyticsPeriodChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryLight.withValues(alpha: 0.14)
+              ? AppColors.accent(context).withValues(alpha: 0.14)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: selected
-                ? AppColors.primaryLight.withValues(alpha: 0.34)
+                ? AppColors.accent(context).withValues(alpha: 0.34)
                 : Colors.transparent,
           ),
         ),
@@ -1015,7 +1015,7 @@ class _SharedAnalyticsPeriodChip extends StatelessWidget {
           curve: Curves.easeOutCubic,
           style: TextStyle(
             color: selected
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.textSecondary(context),
             fontSize: 13,
             fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
@@ -1769,7 +1769,7 @@ class _SharedWeeklyExpenseBarChart extends StatelessWidget {
           toY: bucket.total,
           width: 24,
           borderRadius: BorderRadius.circular(7),
-          color: AppColors.primaryLight.withValues(alpha: 0.18),
+          color: AppColors.accent(context).withValues(alpha: 0.18),
           rodStackItems: stackItems,
         ),
       ],
@@ -2058,6 +2058,10 @@ class _SharedSpendingByDayPanel extends StatelessWidget {
     final infoText = maxValue > 0
         ? '${context.l10nText('Peak')}: $peakLabel'
         : context.l10nText('No shared spending in this range.');
+    // Dark mode is monochrome: the other days' bars are grey rather than indigo.
+    final barColors = AppColors.isDark(context)
+        ? const [AppColors.darkTextSecondary, Color(0xFF868E96)]
+        : const [Color(0xFF7C83EA), Color(0xFF5B60D9)];
 
     return Container(
       width: double.infinity,
@@ -2160,17 +2164,14 @@ class _SharedSpendingByDayPanel extends StatelessWidget {
                                         Color(0xFF4ADE80),
                                         Color(0xFF22C55E),
                                       ]
-                                    : const [
-                                        Color(0xFF7C83EA),
-                                        Color(0xFF5B60D9),
-                                      ],
+                                    : barColors,
                               ),
                               borderRadius: BorderRadius.circular(7),
                               boxShadow: [
                                 BoxShadow(
                                   color: (isPeak
                                           ? const Color(0xFF22C55E)
-                                          : const Color(0xFF5B60D9))
+                                          : barColors.last)
                                       .withValues(alpha: 0.18),
                                   blurRadius: 10,
                                   offset: const Offset(0, 4),
@@ -2246,7 +2247,7 @@ class _SharedMoneyFlowSection extends StatelessWidget {
           subtitle: analytics.largestExpenseAmount <= 0
               ? context.l10nText('No expenses yet')
               : '$largestExpenseName · $largestExpensePayer',
-          color: AppColors.primaryLight,
+          color: AppColors.accent(context),
         ),
         _SharedMoneyFlowRow(
           label: context.l10nText('Largest debt'),
@@ -2363,7 +2364,7 @@ class _SharedAnalyticsSummaryGrid extends StatelessWidget {
             Expanded(
               child: _SharedMetricTile(
                 icon: AppIcons.receipt_long_rounded,
-                accentColor: AppColors.primaryLight,
+                accentColor: AppColors.accent(context),
                 label: context.l10nText('Split volume'),
                 value: _formatEtb(analytics.splitTotal, context),
                 subtitle:

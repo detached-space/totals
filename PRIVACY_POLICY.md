@@ -31,6 +31,7 @@ Totals is a personal finance application published by Detached. This Privacy Pol
 ## Data We Access
 
 - SMS messages from supported bank notification senders.
+- When you open Teach a bank, the sender, text, and date of the other SMS messages on your device, to find banks Totals can't read yet. This happens on your device. Totals keeps only the messages you teach it from or mark as not a payment.
 - SMS-derived financial information, such as transaction amount, balance, date, account number, sender or receiver labels, references, service charges, VAT, bank identifiers, and transaction type.
 - Account information you enter or import, such as account holder name, account number, bank, nickname, balance, and related account settings.
 - Budget, category, auto-categorization, insight, widget, and notification settings.
@@ -64,6 +65,7 @@ Totals is a personal finance application published by Detached. This Privacy Pol
 ## When Data Leaves Your Device
 
 - Core SMS tracking: SMS contents used for normal transaction tracking stay on your device unless you explicitly create an export or enable Telegram Backup. Available original source messages linked to exported transactions are included in those backups.
+- Your phone's own backup: If backup is switched on in your phone's settings, Android can include the data Totals stores on your device, with the original SMS messages Totals keeps, in the backup it saves to your Google account. Totals doesn't control this backup. You can turn it off in your phone's settings.
 - Payment verification: If you use the payment verification feature, the data you submit may be transmitted over HTTPS to our verification service hosted at `sms-parsing-visualizer.vercel.app` to process your request.
 - Shared expenses: If you use shared expenses, Totals may connect over HTTPS to the configured Totals Engine relay endpoint.
 - Shared expense contents: Group names, member display names, expense details, settlement records, and activity entries are encrypted on your device before being sent to the relay service. The relay service is designed to handle encrypted blobs and not read the plaintext contents.

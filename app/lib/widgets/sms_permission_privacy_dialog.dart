@@ -172,6 +172,12 @@ class SmsPermissionPrivacyDialog extends StatelessWidget {
             const SizedBox(height: 16),
             _PrivacyDetail(
               text: context.l10nText(
+                "Teach a bank looks through your other messages too, to find banks Totals can't read yet. That also happens only on this device.",
+              ),
+            ),
+            const SizedBox(height: 10),
+            _PrivacyDetail(
+              text: context.l10nText(
                 'Your full transaction history stays on this device and is not uploaded unless you explicitly enable Data Sync. Even then, you choose which records to send and which server receives them.',
               ),
             ),

@@ -6,6 +6,7 @@ import 'package:totals/_redesign/screens/loans_page.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/_redesign/widgets/reimbursement_link_sheet.dart';
+import 'package:totals/_redesign/widgets/rule_fill_in.dart';
 import 'package:totals/_redesign/widgets/transaction_split_sheet.dart';
 import 'package:totals/models/category.dart';
 import 'package:totals/models/transaction.dart';
@@ -452,8 +453,8 @@ class _BatchTransactionCategorySheetState
                         icon: const Icon(AppIcons.category, size: 18),
                         label: Text(context.l10nText('Apply category')),
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primaryLight,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppColors.accent(context),
+                          foregroundColor: AppColors.onAccent(context),
                           disabledBackgroundColor:
                               AppColors.borderColor(context),
                           padding: const EdgeInsets.symmetric(vertical: 13),
@@ -613,7 +614,7 @@ class _BatchTransactionCategorySheetState
                       borderSide: BorderSide(
                         color: isDuplicate
                             ? AppColors.red
-                            : AppColors.primaryLight,
+                            : AppColors.accent(context),
                         width: 1.2,
                       ),
                     ),
@@ -653,20 +654,20 @@ class _BatchTransactionCategorySheetState
                 child: FilledButton(
                   onPressed: canCreate ? _createNewCategory : null,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   child: _isCreatingCategory
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: AppColors.onAccent(context),
                           ),
                         )
                       : Text(
@@ -759,6 +760,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
   bool _showNewCategoryForm = false;
   bool _showColorChoices = false;
   bool _isApplyingCategory = false;
+  late final RuleFillIn _ruleFillIn = RuleFillIn(_provider);
   bool _autoCategorizeFutureTransactions = false;
   String _draftColorKey = _kCategoryColorOptions.first.key;
   List<int> _autoCategorizationDraftCategoryIds = const [];
@@ -894,16 +896,21 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
 
     if (_autoCategorizeFutureTransactions &&
         _autoCategorizationDraftCategoryIds.isNotEmpty) {
-      await _provider.syncAutoCategorizationRulesForSelection(
-        transaction: _tx,
-        categoryIds: _autoCategorizationDraftCategoryIds,
-        primaryCategoryId: _resolveAutoCategorizationPrimaryCategoryId(
-          _autoCategorizationDraftCategoryIds,
+      await _ruleFillIn.follow(
+        context,
+        _tx,
+        rule: _provider.syncAutoCategorizationRulesForSelection(
+          transaction: _tx,
+          categoryIds: _autoCategorizationDraftCategoryIds,
+          primaryCategoryId: _resolveAutoCategorizationPrimaryCategoryId(
+            _autoCategorizationDraftCategoryIds,
+          ),
+          shouldAutoCategorize: true,
         ),
-        shouldAutoCategorize: true,
       );
     } else if (hadExistingRules) {
       await _provider.clearAutoCategorizationRuleForTransaction(_tx);
+      await _ruleFillIn.drop();
     }
   }
 
@@ -1700,7 +1707,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primaryLight,
+                          foregroundColor: AppColors.accent(context),
                           disabledForegroundColor:
                               AppColors.textTertiary(context),
                           minimumSize: Size.zero,
@@ -1853,7 +1860,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
     if (counterparty == null) return const SizedBox.shrink();
 
     final isChecked = _autoCategorizeFutureTransactions;
-    const activeColor = AppColors.primaryLight;
+    final activeColor = AppColors.accent(context);
     final borderColor =
         isChecked ? activeColor : AppColors.borderColor(context);
 
@@ -1888,10 +1895,10 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                     ),
                   ),
                   child: isChecked
-                      ? const Icon(
+                      ? Icon(
                           Icons.check,
                           size: 14,
-                          color: Colors.white,
+                          color: AppColors.onAccent(context),
                         )
                       : null,
                 ),
@@ -1902,7 +1909,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                     children: [
                       Text(
                         context.l10nText(
-                          'Auto-categorize future transactions',
+                          'Auto-categorize past and future transactions',
                         ),
                         style: TextStyle(
                           color: AppColors.textPrimary(context),
@@ -1971,7 +1978,7 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
     final textFieldBorderColor =
         isDuplicateName ? AppColors.red : AppColors.borderColor(context);
     final focusedBorderColor =
-        isDuplicateName ? AppColors.red : AppColors.primaryLight;
+        isDuplicateName ? AppColors.red : AppColors.accent(context);
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -2061,8 +2068,8 @@ class _TransactionCategorySheetState extends State<_TransactionCategorySheet> {
                 child: ElevatedButton(
                   onPressed: canSubmit ? _createNewCategoryInline : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.accentFill(context),
+                    foregroundColor: AppColors.onAccent(context),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(

@@ -138,10 +138,17 @@ class _CategoriesPageState extends State<CategoriesPage>
     );
     if (result == null || !mounted) return;
 
+    final provider = Provider.of<TransactionProvider>(context, listen: false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(_buildAutoCategorizationImportMessage(result)),
         behavior: SnackBarBehavior.floating,
+        action: result.filledIn.isEmpty
+            ? null
+            : SnackBarAction(
+                label: context.l10nTextRead('Undo'),
+                onPressed: () => provider.takeBackFilledIn(result.filledIn),
+              ),
       ),
     );
   }
@@ -163,8 +170,18 @@ class _CategoriesPageState extends State<CategoriesPage>
         ? ', ${context.l10nTextRead('created')} '
             '${result.createdCategories} $categoryLabel'
         : '';
+    final earlier = result.filledIn.count;
+    final earlierText = switch (earlier) {
+      0 => '',
+      1 => ' ${context.l10nTextRead('1 earlier transaction categorized.')}',
+      _ => ' ${context.l10nFilledRead(
+          '{count} earlier transactions categorized.',
+          {'count': earlier},
+        )}',
+    };
     return '${context.l10nTextRead('Imported')} '
-        '${result.importedRuleGroups} $ruleLabel$createdCategoryText.';
+        '${result.importedRuleGroups} $ruleLabel$createdCategoryText.'
+        '$earlierText';
   }
 
   @override
@@ -765,7 +782,7 @@ class _AutoCategorizationShareSheetState
                     label: Text(context.l10nText('Scan')),
                     style: OutlinedButton.styleFrom(
                       foregroundColor:
-                          AppColors.isDark(context) ? AppColors.white : null,
+                          AppColors.isDark(context) ? AppColors.darkText : null,
                     ),
                   ),
                 ),
@@ -817,7 +834,7 @@ class _AutoCategorizationRulesCard extends StatelessWidget {
         onChanged: (value) {
           onSetEnabled(value);
         },
-        activeColor: AppColors.primaryLight,
+        activeColor: AppColors.accent(context),
       ),
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 180),
@@ -1009,7 +1026,7 @@ class _DismissedPromptRow extends StatelessWidget {
           TextButton(
             onPressed: () async => onClearDismissal(dismissal),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryLight,
+              foregroundColor: AppColors.accent(context),
               textStyle: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -1216,13 +1233,13 @@ class _CreateCategoryButton extends StatelessWidget {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: AppColors.primaryDark,
+            color: AppColors.accentFill(context),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.add_rounded,
             size: 18,
-            color: AppColors.white,
+            color: AppColors.onAccent(context),
           ),
         ),
       ),
@@ -1783,8 +1800,8 @@ class _CategoryEditorSheetState extends State<_CategoryEditorSheet> {
               child: ElevatedButton(
                 onPressed: _save,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: AppColors.white,
+                  backgroundColor: AppColors.accentFill(context),
+                  foregroundColor: AppColors.onAccent(context),
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
@@ -1833,8 +1850,8 @@ class _CategoryEditorSheetState extends State<_CategoryEditorSheet> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(
-            color: AppColors.primaryLight,
+          borderSide: BorderSide(
+            color: AppColors.accent(context),
             width: 2,
           ),
         ),
@@ -1928,7 +1945,7 @@ class _TypeOption extends StatelessWidget {
 
     return Material(
       color: selected
-          ? AppColors.primaryLight.withValues(alpha: 0.08)
+          ? AppColors.accent(context).withValues(alpha: 0.08)
           : AppColors.surfaceColor(context),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -1940,7 +1957,7 @@ class _TypeOption extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryLight
+                  ? AppColors.accent(context)
                   : AppColors.borderColor(context),
               width: selected ? 1.5 : 1,
             ),
@@ -1954,17 +1971,18 @@ class _TypeOption extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: selected
-                        ? AppColors.primaryLight
+                        ? AppColors.accent(context)
                         : AppColors.textTertiary(context),
                     width: 2,
                   ),
-                  color: selected ? AppColors.primaryLight : Colors.transparent,
+                  color:
+                      selected ? AppColors.accent(context) : Colors.transparent,
                 ),
                 child: selected
-                    ? const Icon(
+                    ? Icon(
                         Icons.check_rounded,
                         size: 14,
-                        color: AppColors.white,
+                        color: AppColors.onAccent(context),
                       )
                     : null,
               ),

@@ -103,7 +103,7 @@ class _RegisterAccountFormState extends State<RegisterAccountForm> {
         ...await FallbackSmsParser.supportedBankIds(),
       };
     } catch (e) {
-      debugPrint("debug: Error loading SMS patterns: $e");
+      debugPrint("debug: Error loading SMS patterns: ${e.runtimeType}");
       return FallbackSmsParser.supportedBankIds();
     }
   }
@@ -126,7 +126,7 @@ class _RegisterAccountFormState extends State<RegisterAccountForm> {
         _isLoadingBanks = false;
       });
     } catch (e) {
-      debugPrint("debug: Error loading banks: $e");
+      debugPrint("debug: Error loading banks: ${e.runtimeType}");
       if (!mounted) return;
 
       setState(() {
@@ -190,7 +190,7 @@ class _RegisterAccountFormState extends State<RegisterAccountForm> {
         );
       }
     } catch (e) {
-      debugPrint("debug: Error registering account: $e");
+      debugPrint("debug: Error registering account: ${e.runtimeType}");
     }
   }
 
@@ -440,7 +440,7 @@ class _RegisterAccountFormState extends State<RegisterAccountForm> {
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     backgroundColor: colorScheme.primary,
-                    foregroundColor: Colors.white,
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     elevation: 0,
                     shadowColor: Colors.transparent,
                     shape: RoundedRectangleBorder(

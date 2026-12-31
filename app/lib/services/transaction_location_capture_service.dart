@@ -64,7 +64,9 @@ class TransactionLocationCaptureService {
       }
       return LocationCapturePermission.whileInUse;
     } catch (error) {
-      debugPrint('debug: Could not request location permission: $error');
+      debugPrint(
+        'debug: Could not request location permission: ${error.runtimeType}',
+      );
       return LocationCapturePermission.unavailable;
     }
   }
@@ -123,7 +125,7 @@ class TransactionLocationCaptureService {
       return true;
     } catch (error) {
       debugPrint(
-        'debug: Location capture skipped for ${transaction.reference}: $error',
+        'debug: Location capture skipped: ${error.runtimeType}',
       );
       return false;
     }

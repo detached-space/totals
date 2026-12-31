@@ -1,11 +1,17 @@
 import 'dart:convert';
+import 'package:totals/constants/custom_patterns.dart';
+import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/services/sms_service.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:totals/models/sms_pattern.dart';
+import 'package:totals/services/sms_config_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:totals/database/database_helper.dart';
 import 'package:totals/models/bank.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 
 class BankConfigService {
   static const String _banksAssetPath = 'assets/banks.json';
@@ -206,7 +212,114 @@ class BankConfigService {
     }
   }
 
+  /// Official banks plus the ones users added while teaching the app a new
+  /// sender. For a bank that's already in the list, a taught sender only adds
+  /// its sender code.
   Future<List<Bank>> getBanks({bool allowRemoteFetch = true}) async {
+    final banks = await _getOfficialBanks(allowRemoteFetch: allowRemoteFetch);
+    List<Bank> merged;
+    try {
+      final custom = await CustomSmsPatternRepository().getBanks();
+      if (await CustomPatternConstants.load()) {
+        merged = mergeCustomBanks(banks, await _withObservedSenders(custom));
+      } else {
+        // Keep account labels and existing balances available while paused.
+        merged = [
+          ...banks,
+          for (final bank in custom)
+            if (!banks.any((b) => b.id == bank.id))
+              Bank.fromJson({...bank.toJson(), 'codes': <String>[]})
+        ];
+      }
+    } catch (e) {
+      print("debug: Error loading custom banks: ${e.runtimeType}");
+      merged = banks;
+    }
+    _knownBanks = {for (final bank in merged) bank.id: bank};
+    return merged;
+  }
+
+  static Map<int, Bank> _knownBanks = const <int, Bank>{};
+
+  /// A bank from the last [getBanks], for code that can't wait for it: the
+  /// name and logo of a bank that's in banks.json, or added by the user, but
+  /// not in the app's built-in list.
+  static Bank? cachedBank(int id) => _knownBanks[id];
+
+  /// [cachedBank], or a plain stand-in named after the id when the bank isn't
+  /// known any more, e.g. after it was dropped from banks.json.
+  static Bank bankOrPlaceholder(int id) {
+    return cachedBank(id) ??
+        Bank(
+          id: id,
+          name: 'Bank $id',
+          shortName: 'Bank $id',
+          codes: const [],
+          image: '',
+        );
+  }
+
+  /// Taught banks with every name they have sent a payment from. Otherwise a
+  /// bank that Totals gets to know later, under exactly that name, would take
+  /// their messages away.
+  Future<List<Bank>> _withObservedSenders(List<Bank> custom) async {
+    if (!custom.any((b) => CustomPatternConstants.isCustomBankId(b.id))) {
+      return custom;
+    }
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.rawQuery('''
+      SELECT DISTINCT t.bankId, s.senderAddress FROM transactions t
+      JOIN transaction_source_sms s ON t.reference = s.transactionReference
+      WHERE t.bankId >= ? AND s.senderAddress IS NOT NULL
+    ''', [CustomPatternConstants.firstCustomBankId]);
+    return [
+      for (final bank in custom)
+        Bank.fromJson({
+          ...bank.toJson(),
+          'codes': {
+            ...bank.codes,
+            for (final row in rows)
+              if (row['bankId'] == bank.id &&
+                  senderAddressMatchesBank(
+                      bank, row['senderAddress'] as String))
+                row['senderAddress'] as String,
+          }.toList()
+        }),
+    ];
+  }
+
+  static List<Bank> mergeCustomBanks(List<Bank> official, List<Bank> custom) {
+    if (custom.isEmpty) return official;
+    final merged = List<Bank>.from(official);
+    for (final bank in custom) {
+      final index = merged.indexWhere((item) => item.id == bank.id);
+      if (index < 0) {
+        merged.add(bank);
+        continue;
+      }
+      final existing = merged[index];
+      final codes = List<String>.from(existing.codes);
+      for (final code in bank.codes) {
+        if (!codes.any((item) => item.toLowerCase() == code.toLowerCase())) {
+          codes.add(code);
+        }
+      }
+      merged[index] = Bank(
+        id: existing.id,
+        name: existing.name,
+        shortName: existing.shortName,
+        codes: codes,
+        image: existing.image,
+        maskPattern: existing.maskPattern ?? bank.maskPattern,
+        uniformMasking: existing.uniformMasking ?? bank.uniformMasking,
+        simBased: existing.simBased ?? bank.simBased,
+        colors: existing.colors ?? bank.colors,
+      );
+    }
+    return merged;
+  }
+
+  Future<List<Bank>> _getOfficialBanks({bool allowRemoteFetch = true}) async {
     final db = await DatabaseHelper.instance.database;
 
     // First, try to load from database
@@ -243,7 +356,7 @@ class BankConfigService {
         print("debug: Loaded ${banks.length} banks from database");
         return banks;
       } catch (e) {
-        print("debug: Error parsing stored banks: $e");
+        print("debug: Error parsing stored banks: ${e.runtimeType}");
         // Fall through to fetch from remote
       }
     }
@@ -253,9 +366,8 @@ class BankConfigService {
       final hasInternet = await _hasInternetConnection();
       if (hasInternet) {
         try {
-          final banks = await _fetchRemoteBanks();
+          final (banks, _) = await SmsConfigService().downloadConfig();
           if (banks.isNotEmpty) {
-            await saveBanks(banks);
             return banks;
           }
         } catch (e) {
@@ -297,7 +409,8 @@ class BankConfigService {
     }
   }
 
-  List<Bank> _parseBanksFromJson(String body) {
+  List<Bank> _parseBanksFromJson(String body,
+      {void Function(bool)? onTeaching}) {
     String normalizedBody = body.trim();
     if (normalizedBody.startsWith('export') ||
         normalizedBody.startsWith('const') ||
@@ -317,6 +430,7 @@ class BankConfigService {
           .toList();
     }
     if (jsonData is Map && jsonData.containsKey('banks')) {
+      onTeaching?.call('${jsonData['teachEnabled']}' != 'false');
       final banksList = jsonData['banks'] as List;
       return banksList
           .map((item) => Bank.fromJson(item as Map<String, dynamic>))
@@ -325,37 +439,33 @@ class BankConfigService {
     return [];
   }
 
-  Future<List<Bank>> _fetchRemoteBanks() async {
-    const String url = "https://sms-parsing-visualizer.vercel.app/banks.json";
-
-    try {
-      final response = await http.get(Uri.parse(url)).timeout(
-            const Duration(seconds: 10),
-          );
-
-      if (response.statusCode == 200) {
-        final banks = _normalizeKnownBankAliases(
-          _filterCashBanks(_parseBanksFromJson(response.body)),
-        );
-        print("debug: Fetched ${banks.length} banks from remote");
-        return banks;
-      } else {
-        print("debug: Remote fetch failed with status ${response.statusCode}");
-        return [];
-      }
-    } catch (e) {
-      print("debug: Exception fetching remote banks: $e");
-      return [];
+  /// Saves the lists from the server, both or neither, and the switch for
+  /// teaching that can stand next to the banks: when it's missing, it's on. An
+  /// empty or a broken list changes nothing.
+  ///
+  /// A single rule that doesn't work is no reason to turn all the others down:
+  /// the parser skips it.
+  Future<List<Bank>> applyRemoteBanks(String body,
+      {List<SmsPattern>? patterns}) async {
+    var enabled = true;
+    final banks = _normalizeKnownBankAliases(
+      _filterCashBanks(
+          _parseBanksFromJson(body, onTeaching: (value) => enabled = value)),
+    );
+    if (banks.isEmpty) return banks;
+    if (patterns != null && patterns.isEmpty) {
+      throw const FormatException('Empty SMS rules');
     }
+    await saveBanks(banks, patterns: patterns);
+    await CustomPatternConstants.remember(enabled);
+    return banks;
   }
 
-  Future<void> saveBanks(List<Bank> banks) async {
+  Future<void> saveBanks(List<Bank> banks, {List<SmsPattern>? patterns}) async {
     final db = await DatabaseHelper.instance.database;
 
-    // Clear existing banks and insert new ones
-    await db.delete('banks');
-
-    final batch = db.batch();
+    // One SQLite batch commits the delete and all replacements together.
+    final batch = db.batch()..delete('banks');
     for (var bank in banks) {
       batch.insert(
           'banks',
@@ -374,32 +484,10 @@ class BankConfigService {
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
+    if (patterns != null) SmsConfigService.replacePatterns(batch, patterns);
     await batch.commit(noResult: true);
+    SmsService.invalidateBankCache();
     print("debug: Saved ${banks.length} banks to database");
-  }
-
-  // Method to force fetch remote config (background sync)
-  Future<void> syncRemoteConfig({bool showError = false}) async {
-    final hasInternet = await _hasInternetConnection();
-    if (!hasInternet) {
-      print("debug: No internet connection, skipping remote sync");
-      return;
-    }
-
-    try {
-      final banks = await _fetchRemoteBanks();
-      if (banks.isNotEmpty) {
-        await saveBanks(banks);
-        print("debug: Successfully synced remote banks config");
-      } else {
-        print("debug: Remote sync returned empty banks");
-      }
-    } catch (e) {
-      print("debug: Error syncing remote banks config: $e");
-      if (showError) {
-        rethrow;
-      }
-    }
   }
 
   // Initialize banks on app launch
@@ -426,9 +514,8 @@ class BankConfigService {
 
     // Fetch and save banks
     try {
-      final banks = await _fetchRemoteBanks();
+      final (banks, _) = await SmsConfigService().downloadConfig();
       if (banks.isNotEmpty) {
-        await saveBanks(banks);
         return false; // Success
       } else {
         final assetBanks = await _loadAssetBanks();

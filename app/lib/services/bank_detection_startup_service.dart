@@ -3,6 +3,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/bank_detection_service.dart';
 import 'package:totals/services/sms_config_service.dart';
+import 'package:totals/services/taught_history_service.dart';
 
 /// Runs bank detection once at app startup so detected banks are available
 /// even before the user unlocks the app UI.
@@ -28,6 +29,10 @@ class BankDetectionStartupService {
 
       await SmsConfigService().syncRemoteConfig();
 
+      // Old payments that were still coming in when the app was closed. There
+      // are seldom any, and then this takes no time.
+      await TaughtHistoryService.instance.finishUnfinished();
+
       // Ensure bank configuration exists before trying to match sender IDs.
       await BankConfigService().initializeBanks();
 
@@ -38,7 +43,7 @@ class BankDetectionStartupService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print("debug: Startup bank detection failed: $e");
+        print("debug: Startup bank detection failed: ${e.runtimeType}");
       }
     } finally {
       _isRunning = false;

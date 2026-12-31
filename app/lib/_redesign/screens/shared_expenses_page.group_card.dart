@@ -727,13 +727,13 @@ class _PendingMemberRow extends StatelessWidget {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.1),
+              color: AppColors.accent(context).withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               AppIcons.person_outline,
               size: 18,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
             ),
           ),
           const SizedBox(width: 10),
@@ -773,8 +773,8 @@ class _PendingMemberRow extends StatelessWidget {
           FilledButton(
             onPressed: isApproving ? null : onApprove,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryLight,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppColors.accent(context),
+              foregroundColor: AppColors.onAccent(context),
               minimumSize: const Size(0, 36),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               shape: RoundedRectangleBorder(
@@ -782,12 +782,12 @@ class _PendingMemberRow extends StatelessWidget {
               ),
             ),
             child: isApproving
-                ? const SizedBox(
+                ? SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.white,
+                      color: AppColors.onAccent(context),
                     ),
                   )
                 : Text(context.l10nText('Approve')),

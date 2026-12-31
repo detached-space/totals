@@ -62,17 +62,14 @@ class TransactionLocationRepository {
       final profileId = owner.isEmpty
           ? fallbackProfileId
           : (owner.single['profileId'] as int?) ?? fallbackProfileId;
-      final match = accuracy == null ||
-              !accuracy.isFinite ||
-              accuracy < 0 ||
-              accuracy > spendingMapSameLocationRadiusMeters
-          ? null
-          : await _matchCapturedPlace(
-              txn,
-              profileId: profileId,
-              latitude: latitude,
-              longitude: longitude,
-            );
+      // Custom names follow the fixed same-place radius used by the map.
+      // Reported GPS uncertainty must not veto a nearby place the user named.
+      final match = await _matchCapturedPlace(
+        txn,
+        profileId: profileId,
+        latitude: latitude,
+        longitude: longitude,
+      );
       matchedName = match?['placeName'] as String?;
       await txn.insert(
         'transaction_locations',
@@ -119,8 +116,7 @@ class TransactionLocationRepository {
 
     final namedRows = await db.rawQuery(
       '''
-      SELECT tl.transactionReference, tl.placeName, tl.latitude, tl.longitude,
-             tl.accuracy
+      SELECT tl.transactionReference, tl.placeName, tl.latitude, tl.longitude
       FROM transaction_locations tl
       INNER JOIN transactions t ON t.reference = tl.transactionReference
       WHERE COALESCE(t.profileId, tl.profileId) IS ?
@@ -164,13 +160,6 @@ class TransactionLocationRepository {
   ) {
     final nearby = <({Map<String, Object?> row, double distance})>[];
     for (final row in rows) {
-      final accuracy = (row['accuracy'] as num?)?.toDouble();
-      if (accuracy != null &&
-          (!accuracy.isFinite ||
-              accuracy < 0 ||
-              accuracy > spendingMapSameLocationRadiusMeters)) {
-        continue;
-      }
       final distance = spendingMapDistanceMeters(
         firstLatitude: latitude,
         firstLongitude: longitude,

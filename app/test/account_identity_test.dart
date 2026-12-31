@@ -510,6 +510,52 @@ debited with ETB 1,000.00 on 27/11/2023. Your current balance is ETB 991.00.''';
       );
     });
 
+    test('numbers differ when a digit that both show differs', () {
+      final bank = Bank(
+        id: 98,
+        name: 'Lakeside Bank',
+        shortName: 'Lakeside',
+        codes: const <String>['LAKESIDE'],
+        image: '',
+        maskPattern: 4,
+        uniformMasking: true,
+      );
+      const different = <(String, String)>[
+        ('1000****9911', '1000****5678'),
+        ('5107********1', '5209********1'),
+        ('1000****11', '2000****11'),
+        ('1000123****', '2000987****'),
+        ('1000123456789', '2000123456789'),
+        ('1000****9911', '2000777779911'),
+      ];
+      const same = <(String?, String?)>[
+        ('5107********1', '5107*****4011'),
+        ('1000****9911', '1000777779911'),
+        ('1*********9911', '1000****9911'),
+        // Only the end of the number, or without the zeros it starts with.
+        ('9911', '1000****9911'),
+        ('9911', '2000777779911'),
+        ('00703***70214201', '70312370214201'),
+        ('0070312370214201', '703***70214201'),
+        // Too little to tell.
+        ('****', '9911'),
+        ('1000****', '****9911'),
+        (null, '9911'),
+      ];
+      for (final (left, right) in different) {
+        final reason = '$left/$right';
+        expect(accountNumbersDiffer(bank, left, right), isTrue, reason: reason);
+        expect(accountNumbersDiffer(bank, right, left), isTrue, reason: reason);
+      }
+      for (final (left, right) in same) {
+        final reason = '$left/$right';
+        expect(accountNumbersDiffer(bank, left, right), isFalse,
+            reason: reason);
+        expect(accountNumbersDiffer(bank, right, left), isFalse,
+            reason: reason);
+      }
+    });
+
     test('does not guess when an older prefix mask fits two accounts', () {
       final dashen = Bank(
         id: 4,

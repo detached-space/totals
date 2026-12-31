@@ -1,30 +1,39 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/bank.dart';
-import 'package:totals/models/transaction.dart';
 import 'package:totals/repositories/account_repository.dart';
-import 'package:totals/services/sms_config_service.dart';
-import 'package:totals/services/bank_config_service.dart';
-import 'package:totals/services/account_sync_status_service.dart';
-import 'package:totals/services/fallback_sms_parser.dart';
-import 'package:totals/services/notification_service.dart';
-import 'package:totals/sms_handler/telephony.dart';
-import 'package:totals/utils/bank_sender_matcher.dart';
-import 'package:totals/utils/pattern_parser.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
-import 'package:totals/utils/sms_transaction_source.dart';
-import 'package:totals/utils/sms_message_classifier.dart';
-import 'package:totals/utils/transaction_duplicate_detector.dart';
+import 'package:totals/services/account_history_choice.dart';
 import 'package:totals/services/account_ownership_service.dart';
+import 'package:totals/services/account_sync_status_service.dart';
+import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/services/bank_import_queue.dart';
+import 'package:totals/services/notification_service.dart';
+import 'package:totals/services/payments_import_tracker.dart';
+import 'package:totals/services/sms_payment_importer.dart';
+import 'package:totals/services/taught_history_service.dart';
+import 'package:totals/services/unfinished_imports.dart';
 import 'package:totals/utils/account_identity.dart';
+import 'package:totals/utils/transaction_duplicate_detector.dart';
 
 const int _dashenBankId = 4;
 
-class _ParsedSmsImportResult {
-  final Map<String, dynamic>? details;
+/// What adding an account number comes down to.
+enum AccountNumberUse {
+  /// A new account.
+  isNew,
 
-  const _ParsedSmsImportResult({this.details});
+  /// The whole number of an account that is there the way an SMS shows it.
+  completes,
 
-  bool get isParsed => details != null;
+  /// An account that is there already, with nothing to add to it.
+  isThere,
+
+  /// An account of another profile on this phone.
+  isInAnotherProfile,
 }
 
 class AccountRegistrationService {
@@ -32,12 +41,97 @@ class AccountRegistrationService {
   final TransactionRepository _transactionRepo = TransactionRepository();
   final AccountSyncStatusService _syncStatusService =
       AccountSyncStatusService.instance;
-  final BankConfigService _bankConfigService = BankConfigService();
   final NotificationService _notificationService = NotificationService.instance;
-  List<Bank>? _cachedBanks;
 
-  /// Registers a new account and optionally syncs previous SMS messages
-  /// Returns the account if created successfully
+  /// How the first import ends, in the notification.
+  static String paymentsAdded(int count) => switch (count) {
+        0 => 'No payments found.',
+        1 => '1 payment added.',
+        _ => '$count payments added.',
+      };
+
+  /// What it says when the phone didn't give the messages, for one.
+  static const String paymentsNotAdded =
+      "Totals couldn't add your old payments yet, but will try again.";
+
+  /// Asked before the form closes, so what was typed isn't lost when there is
+  /// nothing to add.
+  Future<AccountNumberUse> useOf(String accountNumber, int bankId) async {
+    final existing = await _accountRepo.accountWithNumber(
+      accountNumber,
+      bankId,
+    );
+    if (existing == null) {
+      return await _accountRepo.isInAnotherProfile(accountNumber, bankId)
+          ? AccountNumberUse.isInAnotherProfile
+          : AccountNumberUse.isNew;
+    }
+    return await _completes(existing, accountNumber)
+        ? AccountNumberUse.completes
+        : AccountNumberUse.isThere;
+  }
+
+  Future<bool> _completes(Account account, String typed) async =>
+      completesAccountNumber(number: account.accountNumber, typed: typed) &&
+      !await _accountRepo.isNumberTaken(typed, account.bank);
+
+  /// Gives [account], which Totals only has the way an SMS shows it, its
+  /// whole number. Everything it has stays: payments, balance, preferences.
+  /// Returns the account as it is then, or null when [wholeNumber] isn't the
+  /// number of this account, or another one has it, say in another profile.
+  Future<Account?> completeAccount(
+    Account account, {
+    required String wholeNumber,
+    String? accountHolderName,
+  }) async {
+    if (!await _completes(account, wholeNumber)) return null;
+    final bankId = account.bank;
+    final from = account.accountNumber;
+    final to = wholeNumber.trim();
+    final name = _betterName(account.accountHolderName, accountHolderName);
+    await AccountHistoryChoice.copy(bankId: bankId, from: from, to: to);
+    final isDone = await _accountRepo.completeAccountNumber(
+      bank: bankId,
+      number: from,
+      wholeNumber: to,
+      accountHolderName: name,
+    );
+    if (!isDone) return null;
+    await AccountHistoryChoice.move(bankId: bankId, from: from, to: to);
+    await UnfinishedImports.moveAccount(bankId: bankId, from: from, to: to);
+    // An import at work took down the old number before this.
+    unawaited(
+      BankImportQueue.run(
+        bankId,
+        () => _accountRepo.movePaymentsToWholeNumber(
+          bank: bankId,
+          number: from,
+          wholeNumber: to,
+        ),
+      ).catchError((Object error) {
+        debugPrint('debug: Payments not moved: ${error.runtimeType}');
+      }),
+    );
+    return (await _accountRepo.getAccounts())
+        .where(
+            (account) => account.bank == bankId && account.accountNumber == to)
+        .firstOrNull;
+  }
+
+  /// The name [typed] with the whole number, or null to keep [current]:
+  /// "Abebe" says less than "Abebe Kebede" does.
+  static String? _betterName(String current, String? typed) {
+    final name = canonicalAccountHolderName(typed);
+    if (name == null) return null;
+    final words = {...?canonicalAccountHolderName(current)?.split(' ')};
+    return words.containsAll(name.split(' ')) ? null : typed!.trim();
+  }
+
+  /// Registers a new account and, unless [syncPreviousSms] is off, brings in
+  /// the payments from the bank's old SMS after that. The whole number of an
+  /// account that is there with hidden digits completes that one instead.
+  /// Returns the account, or null when it was there already, here or in
+  /// another profile.
   Future<Account?> registerAccount({
     required String accountNumber,
     required String accountHolderName,
@@ -47,419 +141,303 @@ class AccountRegistrationService {
     Function()? onSyncComplete,
   }) async {
     // Check if account already exists
-    final exists = await _accountRepo.accountExists(accountNumber, bankId);
-    if (exists) {
-      print("debug: Account $accountNumber for bank $bankId already exists");
-      return null;
+    final existing = await _accountRepo.accountWithNumber(
+      accountNumber,
+      bankId,
+    );
+    final Account account;
+    var wantsOldPayments = syncPreviousSms;
+    if (existing != null) {
+      final completed = await completeAccount(
+        existing,
+        wholeNumber: accountNumber,
+        accountHolderName: accountHolderName,
+      );
+      if (completed == null) return null;
+      account = completed;
+      // It has its old payments, unless they weren't wanted at first.
+      wantsOldPayments = syncPreviousSms &&
+          await AccountHistoryChoice.startOf(
+                bankId: bankId,
+                accountNumber: account.accountNumber,
+              ) !=
+              null;
+    } else {
+      if (await _accountRepo.isInAnotherProfile(accountNumber, bankId)) {
+        return null;
+      }
+      await _accountRepo.takeOverFromDeletedProfile(
+        accountNumber,
+        bankId,
+        withPayments: syncPreviousSms,
+      );
+      // Create and save the account immediately
+      account = Account(
+        accountNumber: accountNumber,
+        bank: bankId,
+        balance: 0.0,
+        accountHolderName: accountHolderName,
+      );
+      await _accountRepo.saveAccount(account);
+    }
+    try {
+      await AccountOwnershipService.instance.movePaymentsToTheirAccount(bankId);
+    } catch (error) {
+      debugPrint('debug: Payments not sorted by account: '
+          '${error.runtimeType}');
+    }
+    // What is taught later keeps to this answer too.
+    if (existing == null || wantsOldPayments) {
+      await AccountHistoryChoice.remember(
+        bankId: bankId,
+        accountNumber: account.accountNumber,
+        wantsOldPayments: wantsOldPayments,
+      );
     }
 
-    // Create and save the account immediately
-    final account = Account(
-      accountNumber: accountNumber,
-      bank: bankId,
-      balance: 0.0,
-      accountHolderName: accountHolderName,
-    );
-    await _accountRepo.saveAccount(account);
-    print("debug: Account registered: $accountNumber");
-
-    // Sync previous SMS in background if requested
-    if (syncPreviousSms) {
-      // Start sync in background (don't await)
-      _syncPreviousSms(bankId, accountNumber, onProgress).then((_) {
-        onSyncComplete?.call();
-      }).catchError((e) async {
-        print("debug: Error syncing SMS in background: $e");
-        _syncStatusService.clearSyncStatus(accountNumber, bankId);
-        onProgress?.call("Sync failed: $e", 1.0);
-        await _notificationService.dismissAccountSyncNotification(
-          accountNumber: accountNumber,
-          bankId: bankId,
-        );
-        onSyncComplete?.call();
-      });
+    if (wantsOldPayments) {
+      // Start in the background (don't await)
+      unawaited(
+        _addOldPayments(bankId, account.accountNumber, onProgress)
+            .whenComplete(() => onSyncComplete?.call()),
+      );
     }
 
     return account;
   }
 
-  /// Syncs and parses previous SMS messages from the bank
-  Future<void> _syncPreviousSms(
+  /// The first import: every payment in the bank's old SMS that isn't in
+  /// Totals yet.
+  Future<void> _addOldPayments(
     int bankId,
     String accountNumber,
     Function(String stage, double progress)? onProgress,
   ) async {
-    // Fetch banks from database (with caching)
-    if (_cachedBanks == null) {
-      _cachedBanks = await _bankConfigService.getBanks();
+    final tracker = PaymentsImportTracker.instance..started(bankId);
+    UnfinishedImport? entry;
+    var added = 0;
+    try {
+      // On the list until it's done, in case the app is closed meanwhile.
+      final first = await UnfinishedImports.addFirstImport(
+        bankId,
+        accountNumber: accountNumber,
+      );
+      entry = first;
+      added = await BankImportQueue.run(
+        bankId,
+        () => _import(first, accountNumber, onProgress),
+      );
+      // A save that was cut short may have left payments to put right.
+      unawaited(
+        TaughtHistoryService.instance.finishUnfinished(bankId: bankId),
+      );
+    } catch (error) {
+      // Only what kind of error: its text can hold a payment.
+      debugPrint('debug: First import failed: ${error.runtimeType}');
+      onProgress?.call(paymentsNotAdded, 1.0);
+      await _notificationService.showAccountSyncComplete(
+        accountNumber: accountNumber,
+        bankId: bankId,
+        title: BankConfigService.bankOrPlaceholder(bankId).shortName,
+        message: paymentsNotAdded,
+      );
+    } finally {
+      if (entry != null) UnfinishedImports.firstImportOver(entry);
+      tracker.finished(bankId, PaymentsImportResult(added: added));
     }
+  }
 
-    final bank = _cachedBanks!.firstWhere(
-      (element) => element.id == bankId,
-      orElse: () => throw Exception("Bank with id $bankId not found"),
-    );
-
-    Future<void> reportProgress(String stage, {double? progress}) async {
-      final safeProgress = progress?.clamp(0.0, 1.0).toDouble();
-      final notificationProgress = safeProgress ?? 0.0;
+  Future<int> _import(
+    UnfinishedImport entry,
+    String accountNumber,
+    Function(String stage, double progress)? onProgress,
+  ) async {
+    final bankId = entry.bankId;
+    void show(double progress) {
       _syncStatusService.setSyncStatus(
         accountNumber,
         bankId,
-        stage,
-        progress: safeProgress,
+        BankImportQueue.addingPayments,
+        progress: progress,
       );
-      onProgress?.call(stage, notificationProgress);
-      await _notificationService.showAccountSyncProgress(
-        accountNumber: accountNumber,
-        bankId: bankId,
-        bankLabel: bank.shortName,
-        stage: stage,
-        progress: notificationProgress,
-      );
+      onProgress?.call(BankImportQueue.addingPayments, progress);
     }
 
-    await reportProgress("Starting sync...");
-    await reportProgress("Finding bank messages...");
+    Future<SmsPaymentImporter> asItIsNow() async {
+      final importer = await SmsPaymentImporter.forBank(
+        bankId,
+        profileId: entry.profileId,
+      );
+      return importer ?? (throw StateError('Bank not found'));
+    }
 
-    final bankCodes = bank.codes;
-    print("debug: Syncing SMS for bank ${bank.name} with codes: $bankCodes");
-
-    await reportProgress("Fetching SMS messages...");
-
-    // Get all messages from the bank
-    final Telephony telephony = Telephony.instance;
-    List<SmsMessage> allMessages = [];
-
-    // Fetch all messages for every bank code and keep only the best sender match.
+    show(0);
     try {
-      print("debug: bankId: $bankId");
-      final allSms = <SmsMessage>[];
-      for (final code in bankCodes.toSet()) {
-        final trimmedCode = code.trim();
-        if (trimmedCode.isEmpty) continue;
-        final batch = await telephony.getInboxSms(
-          columns: const [
-            SmsColumn.ID,
-            SmsColumn.ADDRESS,
-            SmsColumn.BODY,
-            SmsColumn.DATE,
-            SmsColumn.SUBSCRIPTION_ID,
-          ],
-          sortOrder: [
-            OrderBy(SmsColumn.DATE, sort: Sort.DESC),
-          ],
-          filter: SmsFilter.where(SmsColumn.ADDRESS).like('%$trimmedCode%'),
+      var importer = await asItIsNow();
+      final bank = importer.bank;
+
+      Future<void> report(double progress) async {
+        show(progress);
+        await _notificationService.showAccountSyncProgress(
+          accountNumber: accountNumber,
+          bankId: bankId,
+          title: bank.shortName,
+          stage: BankImportQueue.addingPayments,
+          progress: progress,
         );
-        allSms.addAll(batch);
       }
 
-      // Filter messages that match any bank code
-      final filtered = allSms.where((message) {
-        return senderAddressMatchesBank(
-          bank,
-          message.address,
-          allBanks: _cachedBanks,
-        );
-      }).toList();
-
-      allMessages.addAll(filtered);
-    } catch (e) {
-      print("debug: Error fetching SMS: $e");
-    }
-
-    // Remove duplicates based on body and address
-    final uniqueMessages = <String, SmsMessage>{};
-    for (var msg in allMessages) {
-      final key = msg.id == null
-          ? '${msg.date}_${msg.address}_${msg.body}'
-          : 'id:${msg.id}';
-      if (!uniqueMessages.containsKey(key)) {
-        uniqueMessages[key] = msg;
+      await report(0);
+      final messages = await importer.messages();
+      final payments = <SmsPayment>[];
+      Future<void> readAll() async {
+        for (var triesLeft = 5; triesLeft > 0; triesLeft--) {
+          payments.clear();
+          // In about twenty steps, so the progress moves.
+          final step = (messages.length / 20).ceil().clamp(10, 500).toInt();
+          for (var start = 0; start < messages.length; start += step) {
+            final end =
+                start + step < messages.length ? start + step : messages.length;
+            payments.addAll(await importer.read(messages.sublist(start, end)));
+            await report(end / messages.length);
+          }
+          // "Stop" can have come meanwhile. Then once more, with what is taught
+          // now.
+          if (!await importer.isOutdated()) break;
+          importer = await asItIsNow();
+        }
       }
-    }
 
-    final messages = uniqueMessages.values.toList();
-    print("debug: Found ${messages.length} unique messages from ${bank.name}");
-
-    if (messages.isEmpty) {
-      _syncStatusService.clearSyncStatus(accountNumber, bankId);
-      onProgress?.call("No messages found", 1.0);
-      await _notificationService.showAccountSyncComplete(
-        accountNumber: accountNumber,
-        bankId: bankId,
-        bankLabel: bank.shortName,
-        message: "No messages found to import.",
-      );
-      return;
-    }
-
-    await reportProgress("Loading parsing patterns...");
-
-    // Load patterns for this bank
-    final configService = SmsConfigService();
-    final patterns = await configService.getPatterns(allowRemoteFetch: false);
-    final relevantPatterns = patterns.where((p) => p.bankId == bankId).toList();
-    final hasFallbackParser =
-        await FallbackSmsParser.supportsBankId(bankId, requirePatterns: true);
-
-    if (relevantPatterns.isEmpty && !hasFallbackParser) {
-      print("debug: No patterns found for bank $bankId, skipping parsing");
-      _syncStatusService.clearSyncStatus(accountNumber, bankId);
-      onProgress?.call("No patterns found", 1.0);
-      await _notificationService.showAccountSyncComplete(
-        accountNumber: accountNumber,
-        bankId: bankId,
-        bankLabel: bank.shortName,
-        message: "No patterns found for this bank.",
-      );
-      return;
-    }
-
-    await reportProgress("Parsing messages...", progress: 0.0);
-
-    // Process messages in batches for better performance
-    int importedCount = 0;
-    int skippedCount = 0;
-    int duplicatesRemovedCount = 0;
-    final totalMessages = messages.length;
-    const int batchSize = 10; // Process 10 messages concurrently
-    final existingTransactions = await _transactionRepo.getTransactions();
-    final registeredAccounts = await _accountRepo.getAccounts();
-    final importedReferences = existingTransactions
-        .map((transaction) => transaction.reference)
-        .toSet();
-    final importedSourceMessageIds = existingTransactions
-        .map((transaction) => transaction.sourceMessageId)
-        .whereType<String>()
-        .where((value) => value.trim().isNotEmpty)
-        .toSet();
-    final importedSourceFingerprints = existingTransactions
-        .map((transaction) => transaction.sourceFingerprint)
-        .whereType<String>()
-        .where((value) => value.trim().isNotEmpty)
-        .toSet();
-    final transactionsToImport = <Transaction>[];
-
-    // Process messages in batches
-    for (int batchStart = 0;
-        batchStart < messages.length;
-        batchStart += batchSize) {
-      final batchEnd = (batchStart + batchSize < messages.length)
-          ? batchStart + batchSize
-          : messages.length;
-      final batch = messages.sublist(batchStart, batchEnd);
-
-      // Parse batch concurrently. Saving happens after parsing so duplicate
-      // checks use one in-memory reference set instead of reloading the DB.
-      final results = await Future.wait(
-        batch.map((message) async {
-          if (message.body == null || message.address == null) {
-            return const _ParsedSmsImportResult();
-          }
-          if (bank.id == 6 &&
-              (SmsMessageClassifier.isTelebirrAtmAuthorization(
-                    message.body!,
-                  ) ||
-                  SmsMessageClassifier.isTelebirrAirtimeReceipt(
-                    message.body!,
-                  ))) {
-            return const _ParsedSmsImportResult();
-          }
-
-          try {
-            // Check if message matches any pattern
-            final cleanedBody = configService.cleanSmsText(message.body!);
-            final messageDate = message.date == null
-                ? null
-                : DateTime.fromMillisecondsSinceEpoch(message.date!);
-            var details = relevantPatterns.isEmpty
-                ? null
-                : await PatternParser.extractTransactionDetails(
-                    cleanedBody,
-                    message.address!,
-                    messageDate,
-                    relevantPatterns,
-                    banks: _cachedBanks!,
-                  );
-            details ??= await FallbackSmsParser.extractTransactionDetails(
-              messageBody: cleanedBody,
-              senderAddress: message.address!,
-              messageDate: messageDate,
-              bank: bank,
+      await readAll();
+      var added = const <SmsPayment>[];
+      // The payments that are the bank's since the first look.
+      var cameOver = const <String>{};
+      if (payments.isNotEmpty) {
+        Future<SavedSmsPayments> look() => SavedSmsPayments.load(
+              bank,
+              payments,
+              profileId: importer.profileId,
             );
-
-            if (details != null) {
-              final parsedBankId =
-                  (details['bankId'] as num?)?.toInt() ?? bank.id;
-              final source = SmsTransactionSource.fromMessage(
-                message: message,
-                bankId: parsedBankId,
-              );
-              details.addAll(source.toJson());
-              details['reference'] = source.scopeReference(
-                bankId: parsedBankId,
-                reference: details['reference']?.toString(),
-                transactionType: details['type']?.toString(),
-              );
-              if (message.subscriptionId != null &&
-                  message.subscriptionId! >= 0) {
-                details['sourceSubscriptionId'] = message.subscriptionId;
-              }
-              final owner = resolveSmsOwnership(
-                bank: bank,
-                accounts: registeredAccounts,
-                messageBody: cleanedBody,
-                parsedAccountNumber: details['accountNumber']?.toString(),
-                sourceSubscriptionId: message.subscriptionId,
-              );
-              if (owner != null) {
-                details['ownerAccountNumber'] = owner.accountNumber;
-              }
-              _applyMessageDate(details, messageDate);
-              return _ParsedSmsImportResult(details: details);
-            }
-            return const _ParsedSmsImportResult();
-          } catch (e) {
-            print("debug: Error processing message: $e");
-            return const _ParsedSmsImportResult();
+        var known = await look();
+        // Some are at another bank, where their sender was taught first. They
+        // come over before anything is added, so that what hangs on them stays:
+        // a second SMS about one is joined to it then. On the list first, in
+        // case the app is closed meanwhile.
+        if (importer.hasOnesElsewhere(payments, known)) {
+          Set<String> here() => {
+                for (final payment in known.all)
+                  if (payment.bankId == bankId) payment.reference,
+              };
+          final before = here();
+          await UnfinishedImports.addTaught(
+            bankId,
+            saved:
+                await CustomSmsPatternRepository().getPatterns(bankId: bankId),
+            profileId: entry.profileId,
+          );
+          await TaughtHistoryService.instance
+              .finishInTurn(bankId, entry.profileId);
+          // That goes over all messages too, so there was time for a "Stop".
+          if (await importer.isOutdated()) {
+            importer = await asItIsNow();
+            await readAll();
           }
+          known = await look();
+          cameOver = here().difference(before);
+        }
+        final result = await importer.addMissing(
+          payments,
+          known: known,
+          newAccounts: {accountNumber},
+        );
+        added = result.added;
+      }
+      await UnfinishedImports.done([
+        entry,
+        for (final left in await UnfinishedImports.left(
+          bankId: bankId,
+          profileId: entry.profileId,
+        ))
+          if (left.isFirstImport) left,
+      ]);
+      await importer.takeOffUnread(payments);
+
+      var doubles = 0;
+      if (messages.isNotEmpty) {
+        await _assignToAccounts(bankId);
+        doubles = await _removeImportedDuplicates(
+          importer: importer,
+          accountNumber: accountNumber,
+        );
+      }
+      doubles += await importer.takeBackDoubles(added);
+
+      final said = paymentsAdded(
+        await _paymentsNow(importer, accountNumber, {
+          ...cameOver,
+          for (final payment in added) payment.transaction.reference,
         }),
       );
-
-      // Count results and track latest balance
-      for (var result in results) {
-        final details = result.details;
-        if (!result.isParsed) {
-          skippedCount++;
-          continue;
-        }
-
-        final transaction = _transactionFromDetails(details!);
-        if (transaction == null ||
-            importedReferences.contains(transaction.reference) ||
-            _sourceAlreadyImported(
-              transaction,
-              sourceMessageIds: importedSourceMessageIds,
-              sourceFingerprints: importedSourceFingerprints,
-            )) {
-          skippedCount++;
-          continue;
-        }
-
-        importedReferences.add(transaction.reference);
-        _trackImportedSource(
-          transaction,
-          sourceMessageIds: importedSourceMessageIds,
-          sourceFingerprints: importedSourceFingerprints,
-        );
-        transactionsToImport.add(transaction);
-        importedCount++;
-      }
-
-      // Report parsing progress after this batch finishes.
-      final parsingProgress = batchEnd / totalMessages;
-      final status = "Parsing $batchEnd/$totalMessages messages...";
-      await reportProgress(status, progress: parsingProgress);
-    }
-
-    if (transactionsToImport.isNotEmpty) {
-      await reportProgress("Saving imported transactions...", progress: 1.0);
-      await _transactionRepo.saveAllTransactions(
-        transactionsToImport,
-        skipAutoCategorization: false,
+      onProgress?.call(said, 1.0);
+      await _notificationService.showAccountSyncComplete(
+        accountNumber: accountNumber,
+        bankId: bankId,
+        title: bank.shortName,
+        message: said,
       );
+      return cameOver.length +
+          (added.length > doubles ? added.length - doubles : 0);
+    } finally {
+      _syncStatusService.clearSyncStatus(accountNumber, bankId);
     }
+  }
 
-    await reportProgress("Assigning transactions to account...", progress: 1.0);
-    await AccountOwnershipService.instance.reconcile(bankId: bankId);
-
-    duplicatesRemovedCount = await _removeImportedDuplicates(
-      bank: bank,
-      accountNumber: accountNumber,
+  /// How many payments came with the account: the ones that just [came], and its
+  /// own that were in Totals already, from when the bank had only the other
+  /// account, or because a save on Teach a bank was quicker.
+  Future<int> _paymentsNow(
+    SmsPaymentImporter importer,
+    String accountNumber,
+    Set<String> came,
+  ) async {
+    final account = importer.accounts
+        .where((account) => account.accountNumber == accountNumber)
+        .firstOrNull;
+    final payments = await _transactionRepo.getTransactions(
+      profileId: importer.profileId,
     );
-    final finalImportedCount = importedCount > duplicatesRemovedCount
-        ? importedCount - duplicatesRemovedCount
-        : 0;
-    final completionMessage = "Imported $finalImportedCount transactions.";
-
-    // Clear sync status when complete
-    _syncStatusService.clearSyncStatus(accountNumber, bankId);
-    onProgress?.call(
-      "Complete! Imported $finalImportedCount transactions",
-      1.0,
-    );
-    await _notificationService.showAccountSyncComplete(
-      accountNumber: accountNumber,
-      bankId: bankId,
-      bankLabel: bank.shortName,
-      message: completionMessage,
-    );
-
-    print(
-        "debug: SMS sync complete - Imported: $finalImportedCount, Removed duplicates: $duplicatesRemovedCount, Skipped: $skippedCount");
+    return payments
+        .where(
+          (payment) =>
+              came.contains(payment.reference) ||
+              (account != null &&
+                  transactionBelongsToAccount(
+                    transaction: payment,
+                    account: account,
+                    bank: importer.bank,
+                    accounts: importer.accounts,
+                  )),
+        )
+        .length;
   }
 
   AccountSyncStatusService get syncStatusService => _syncStatusService;
 
-  void _applyMessageDate(
-    Map<String, dynamic> details,
-    DateTime? messageDate,
-  ) {
-    if (messageDate == null) return;
-    details['time'] = messageDate.toIso8601String();
-  }
-
-  Transaction? _transactionFromDetails(Map<String, dynamic> details) {
-    final reference = details['reference']?.toString();
-    if (reference == null || reference.trim().isEmpty) return null;
-
-    return Transaction.fromJson(details);
-  }
-
-  bool _sourceAlreadyImported(
-    Transaction transaction, {
-    required Set<String> sourceMessageIds,
-    required Set<String> sourceFingerprints,
-  }) {
-    final sourceFingerprint = transaction.sourceFingerprint?.trim();
-    if (sourceFingerprint != null &&
-        sourceFingerprint.isNotEmpty &&
-        sourceFingerprints.contains(sourceFingerprint)) {
-      return true;
-    }
-
-    final sourceMessageId = transaction.sourceMessageId?.trim();
-    if (sourceMessageId == null ||
-        sourceMessageId.isEmpty ||
-        !sourceMessageIds.contains(sourceMessageId)) {
-      return false;
-    }
-
-    return sourceFingerprint == null ||
-        sourceFingerprint.isEmpty ||
-        sourceFingerprints.contains(sourceFingerprint);
-  }
-
-  void _trackImportedSource(
-    Transaction transaction, {
-    required Set<String> sourceMessageIds,
-    required Set<String> sourceFingerprints,
-  }) {
-    final sourceMessageId = transaction.sourceMessageId?.trim();
-    if (sourceMessageId != null && sourceMessageId.isNotEmpty) {
-      sourceMessageIds.add(sourceMessageId);
-    }
-
-    final sourceFingerprint = transaction.sourceFingerprint?.trim();
-    if (sourceFingerprint != null && sourceFingerprint.isNotEmpty) {
-      sourceFingerprints.add(sourceFingerprint);
+  /// Looks at whose payment each one is, now that there's another account.
+  /// The payments are in either way.
+  Future<void> _assignToAccounts(int bankId) async {
+    try {
+      await AccountOwnershipService.instance.reconcile(bankId: bankId);
+    } catch (error) {
+      debugPrint('debug: Accounts not looked at: ${error.runtimeType}');
     }
   }
 
   Future<int> _removeImportedDuplicates({
-    required Bank bank,
+    required SmsPaymentImporter importer,
     required String accountNumber,
   }) async {
+    final bank = importer.bank;
     if (bank.id != _dashenBankId) return 0;
 
     final accountSuffix = _accountSuffixForBank(
@@ -471,7 +449,9 @@ class AccountRegistrationService {
     final plans = buildExactAmountAndBalanceDeduplicationPlans(
       bankId: bank.id,
       type: 'DEBIT',
-      transactions: await _transactionRepo.getTransactions(),
+      transactions: await _transactionRepo.getTransactions(
+        profileId: importer.profileId,
+      ),
       accountSuffix: accountSuffix,
     );
     if (plans.isEmpty) return 0;
@@ -482,17 +462,15 @@ class AccountRegistrationService {
         skipAutoCategorization: true,
       );
     }
+    // Their SMS are about payments that are in already, for good.
     await _transactionRepo.deleteTransactionsByReferences(
       plans.expand((plan) => plan.duplicateReferences),
+      remember: true,
     );
 
     final removedCount = plans.fold<int>(
       0,
       (sum, plan) => sum + plan.duplicates.length,
-    );
-    print(
-      "debug: Removed $removedCount duplicate ${bank.shortName} transaction(s) "
-      "after account sync",
     );
     return removedCount;
   }

@@ -446,7 +446,7 @@ class LoanDebtRepository {
         // The stored data is already gone; notification cleanup is best-effort.
         debugPrint(
           'debug: Failed to cancel loan/debt reminder while clearing data: '
-          '$error',
+          '${error.runtimeType}',
         );
       }
     }

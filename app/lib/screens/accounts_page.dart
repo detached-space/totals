@@ -9,6 +9,7 @@ import 'package:totals/widgets/add_user_account_form.dart';
 import 'package:totals/screens/account_share_qr_page.dart';
 import 'package:totals/screens/account_share_scan_page.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/utils/account_number.dart';
 import 'package:totals/utils/account_share_payload.dart';
 import 'package:totals/utils/account_sort.dart';
 
@@ -81,7 +82,7 @@ class _AccountsPageState extends State<AccountsPage> {
       }
     } catch (e) {
       if (mounted) {
-        print("debug: Error loading data: $e");
+        print("debug: Error loading data: ${e.runtimeType}");
         setState(() {
           _isLoading = false;
         });
@@ -193,14 +194,21 @@ class _AccountsPageState extends State<AccountsPage> {
   }
 
   Future<void> _copyAccountNumber(String accountNumber) async {
-    await Clipboard.setData(ClipboardData(text: accountNumber));
+    final isHidden = hasHiddenDigits(accountNumber);
+    if (!isHidden) await Clipboard.setData(ClipboardData(text: accountNumber));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text(context.l10nTextRead('Account number copied to clipboard')),
+          content: Text(
+            context.l10nTextRead(
+              isHidden
+                  ? "Some digits of this number are hidden, so it can't be "
+                      'copied.'
+                  : 'Account number copied to clipboard',
+            ),
+          ),
           behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
+          duration: Duration(seconds: isHidden ? 4 : 2),
         ),
       );
     }

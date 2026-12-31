@@ -1,9 +1,28 @@
 import 'package:totals/models/bank.dart';
+import 'package:totals/models/custom_sms_pattern.dart';
 import 'package:totals/models/sms_pattern.dart';
 import 'package:totals/utils/bank_sender_matcher.dart';
 import 'package:totals/utils/transaction_link_utils.dart';
 
+/// Nothing here is printed: a message, what it says and the patterns (a taught
+/// one can hold the user's own name) don't belong in the phone's log.
 class PatternParser {
+  /// In the details: which pattern read the message, by its regex. Two
+  /// messages with the same one are messages of the same type.
+  static const String patternDetail = 'patternRegex';
+
+  /// In the details: whether the transaction number stands in the message.
+  /// Without one, Totals makes a reference from the date.
+  static const String hasNumberDetail = 'hasTransactionNumber';
+
+  /// In the details: whether the name is a guess from the words around it,
+  /// because the pattern reads none.
+  static const String nameIsGuessDetail = 'nameIsGuess';
+
+  /// In the details: the account number as it stands in the message. At a bank
+  /// that hides digits, `accountNumber` is only the end of it.
+  static const String shownAccountDetail = 'shownAccountNumber';
+
   /// Resolves [senderAddress] to a bank, then checks only that bank's patterns.
   /// Returns a map of extracted data if a match is found, or null otherwise.
   static Future<Map<String, dynamic>?> extractTransactionDetails(
@@ -14,21 +33,13 @@ class PatternParser {
       {required List<Bank> banks}) async {
     String cleanBody = messageBody.trim();
     final senderBank = findBestBankForSenderAddress(senderAddress, banks);
-    if (senderBank == null) {
-      print(
-          "debug: No bank matched sender '$senderAddress'; skipping pattern matching.");
-      return null;
-    }
+    if (senderBank == null) return null;
 
     final bankPatterns = patterns
         .where((pattern) => pattern.bankId == senderBank.id)
         .toList(growable: false);
-    print(
-        "debug: Sender '$senderAddress' resolved to ${senderBank.name} (${senderBank.id}); checking ${bankPatterns.length} patterns.");
 
     for (final pattern in bankPatterns) {
-      print("debug: Pattern Regex: ${[pattern.bankId]} ${pattern.regex}");
-
       // 2. Try to match regex
       try {
         RegExp regExp = RegExp(pattern.regex,
@@ -36,9 +47,6 @@ class PatternParser {
         RegExpMatch? match = regExp.firstMatch(cleanBody);
 
         if (match != null) {
-          print("debug: ✓ Pattern Matched: ${pattern.description}");
-          print("debug: Available named groups: ${match.groupNames.toList()}");
-
           final Map<String, dynamic> extracted = {};
 
           // Extract known named groups
@@ -48,24 +56,21 @@ class PatternParser {
           extracted['type'] = pattern.type;
           extracted['bankId'] = pattern.bankId; // Default bank ID from pattern
           extracted['patternDescription'] = pattern.description;
+          extracted[patternDetail] = pattern.regex;
 
           if (match.groupNames.contains('amount')) {
-            print("debug: Extracted amount: ${match.namedGroup('amount')}");
             final cleanedAmount = _cleanNumber(match.namedGroup('amount'));
             extracted['amount'] = double.tryParse(cleanedAmount ?? "");
-            print("debug: Extracted amount: ${extracted['amount']}");
           }
           if (match.groupNames.contains('balance')) {
             extracted['currentBalance'] =
                 _cleanNumber(match.namedGroup('balance'));
-            print("debug: Extracted balance: ${extracted['currentBalance']}");
           }
           if (match.groupNames.contains('account')) {
-            print("debug: ✓ after account - entering account extraction block");
             String? raw = match.namedGroup('account');
-            print("debug: Raw account value: '$raw'");
 
             if (raw != null) {
+              extracted[shownAccountDetail] = raw;
               // Use bank configuration for account extraction
               if (senderBank.uniformMasking == true &&
                   senderBank.maskPattern != null) {
@@ -73,29 +78,23 @@ class PatternParser {
                 if (raw.length >= senderBank.maskPattern!) {
                   extracted['accountNumber'] =
                       raw.substring(raw.length - senderBank.maskPattern!);
-                  print(
-                      "Cleaned account (masked): ${extracted['accountNumber']}");
                 } else {
                   extracted['accountNumber'] = raw;
-                  print(
-                      "Cleaned account (fallback): ${extracted['accountNumber']}");
                 }
               } else {
                 // No masking or uniformMasking is false - use full account number
                 extracted['accountNumber'] = raw;
-                print(
-                    "Cleaned account (direct): ${extracted['accountNumber']}");
               }
-            } else {
-              print("debug: ✗ Raw account is null!");
             }
-          } else {
-            print("debug: ✗ 'account' group NOT found in named groups");
           }
 
-          if (match.groupNames.contains('reference')) {
-            extracted['reference'] = match.namedGroup('reference');
-            print("debug: Extracted reference: ${extracted['reference']}");
+          final captured = match.groupNames.contains('reference')
+              ? match.namedGroup('reference')?.trim()
+              : null;
+          final wordOnly = captured != null && !_digit.hasMatch(captured);
+          if (captured != null) {
+            extracted['reference'] =
+                wordOnly ? _followingReference(match, captured) : captured;
           }
           if (match.groupNames.contains('type')) {
             final rawType = match.namedGroup('type');
@@ -127,6 +126,21 @@ class PatternParser {
             match,
             const ['vat', 'VAT'],
           );
+          // Other charges taught in the app (e.g. a disaster recovery levy)
+          // have no column of their own, so they count as service charge.
+          final extraFees = <String, dynamic>{};
+          _assignOptionalAmount(
+            extraFees,
+            'extraFee',
+            match,
+            const ['extraFee'],
+          );
+          final extraFee = extraFees['extraFee'] as double?;
+          if (extraFee != null) {
+            final serviceCharge =
+                (extracted['serviceCharge'] as num?)?.toDouble() ?? 0.0;
+            extracted['serviceCharge'] = serviceCharge + extraFee;
+          }
           String? counterparty = _firstNamedGroup(match, const [
             'sender',
             'source',
@@ -137,7 +151,14 @@ class PatternParser {
           final rawType = (extracted['type'] ?? pattern.type).toString();
           final normalized = rawType.toUpperCase();
           if (normalized.contains('CREDIT')) {
-            counterparty ??= _fallbackCounterparty(cleanBody);
+            // Someone who taught the pattern said there is no name, so
+            // Totals doesn't look for one ("from Google Play").
+            if (counterparty == null && !_isTaught(pattern)) {
+              counterparty = _fallbackCounterparty(cleanBody);
+              if (counterparty != null && extracted['creditor'] == null) {
+                extracted[nameIsGuessDetail] = true;
+              }
+            }
             if (counterparty != null && counterparty.trim().isNotEmpty) {
               extracted['creditor'] ??= counterparty.trim();
             }
@@ -165,18 +186,16 @@ class PatternParser {
               transactionLink,
             );
             if ((extracted['reference']?.toString().trim().isEmpty ?? true) &&
-                linkedReference != null) {
+                linkedReference != null &&
+                _digit.hasMatch(linkedReference)) {
               extracted['reference'] = linkedReference;
             }
           }
 
-          print("debug: account ${extracted["accountNumber"]}");
-          print("debug: amount ${extracted["amount"]}");
-          print("debug: balance ${extracted["currentBalance"]}");
-          print("debug: reference ${extracted["reference"]}");
-          print("debug: receiver ${extracted["receiver"]}");
-
-          if (pattern.refRequired == false && extracted["reference"] == null) {
+          extracted[hasNumberDetail] =
+              extracted['reference']?.toString().trim().isNotEmpty ?? false;
+          if ((pattern.refRequired == false || wordOnly) &&
+              extracted["reference"] == null) {
             final fallbackDate = messageDate ?? DateTime.now();
             extracted["reference"] =
                 "${pattern.bankId}_${fallbackDate.toIso8601String()}";
@@ -186,49 +205,70 @@ class PatternParser {
           final requiresAccount = pattern.hasAccount == true &&
               match.groupNames.contains('account');
 
-          if (extracted['amount'] == null) {
-            print(
-                "✗ Pattern '${pattern.description}' matched but amount missing. Skipping.");
-            continue;
-          }
+          // Something the pattern needs is missing: try the next one.
+          if (extracted['amount'] == null) continue;
           if (match.groupNames.contains('balance') &&
               extracted['currentBalance'] == null) {
-            print(
-                "✗ Pattern '${pattern.description}' matched but balance missing. Skipping.");
             continue;
           }
-          if (requiresReference && extracted['reference'] == null) {
-            print(
-                "✗ Pattern '${pattern.description}' matched but reference missing. Skipping.");
-            continue;
-          }
-          if (requiresAccount && extracted['accountNumber'] == null) {
-            print(
-                "✗ Pattern '${pattern.description}' matched but account missing. Skipping.");
-            continue;
-          }
+          if (requiresReference && extracted['reference'] == null) continue;
+          if (requiresAccount && extracted['accountNumber'] == null) continue;
           if (pattern.bankId != senderBank.id ||
               extracted['bankId'] != senderBank.id) {
-            print(
-                "✗ Pattern '${pattern.description}' belongs to bank ${pattern.bankId}, not sender bank ${senderBank.id}. Skipping.");
             continue;
           }
 
-          print(
-              "dubg: ✓ All required fields present. Returning extracted data.");
+          // CBE sometimes reports the gross debit, including the named fees.
+          // Expense totals add those fees back to the principal.
+          if (pattern.bankId == 1 &&
+              !_isTaught(pattern) &&
+              pattern.type == 'DEBIT' &&
+              _inclusive.hasMatch(match[0]!)) {
+            _assignOptionalAmount(
+                extraFees, 'levy', match, const ['disasterRecovery']);
+            int cents(Object? value) => (((value as num?) ?? 0) * 100).round();
+            final charge =
+                cents(extracted['serviceCharge']) + cents(extraFees['levy']);
+            final fees = charge + cents(extracted['vat']);
+            final gross = cents(extracted['amount']);
+            if (fees > 0 && fees <= gross) {
+              extracted['amount'] = (gross - fees) / 100;
+              extracted['serviceCharge'] = charge / 100;
+            }
+          }
+
           return extracted;
-        } else {
-          print("debug: ✗ No match for pattern: ${pattern.description}");
         }
       } catch (e) {
-        print("debug: ✗ Error checking pattern '${pattern.description}': $e");
+        print("debug: A pattern could not be tried: ${e.runtimeType}");
         // Continue to next pattern
       }
     }
 
-    print("debug: \n✗ No matching pattern found for message.");
     return null; // No match found
   }
+
+  static final _inclusive = RegExp(
+    r'\bincluding\s+\.?(?:service\s+charge|s\.charge)\b',
+    caseSensitive: false,
+  );
+  static final _digit = RegExp(r'\d');
+
+  // Some downloaded patterns stop at "number is". Only the next token
+  // can repair that capture, never a balance or date later in the SMS.
+  static String? _followingReference(RegExpMatch match, String word) {
+    if (word.isEmpty) return null;
+    final next = RegExp(
+      r'(?:number|reference|ref|id|no\.?)\s*[:#-]?\s*\b' +
+          RegExp.escape(word) +
+          r'\b[\s:#-]+([a-z0-9@.\-]*[a-z0-9])(?=\s|[.,;!?)]|$)',
+      caseSensitive: false,
+    ).firstMatch(match.input.substring(match.start))?.group(1);
+    return next != null && _digit.hasMatch(next) ? next : null;
+  }
+
+  static bool _isTaught(SmsPattern pattern) =>
+      pattern.description.startsWith(CustomSmsPattern.descriptionPrefix);
 
   static void _assignOptionalAmount(
     Map<String, dynamic> target,

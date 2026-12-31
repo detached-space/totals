@@ -16,7 +16,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.7.8+29
+version: 1.8.0+39
 
 environment:
   sdk: ">=3.2.6 <4.0.0"
@@ -74,6 +74,9 @@ dependencies:
   geolocator: 11.1.0
   google_maps_flutter: 2.14.2
   better_player_plus: 1.0.8
+  audioplayers: ^6.7.1
+  audio_session: 0.2.3
+  wakelock_plus: ^1.5.2
   # background_sms: ^0.0.4
   # background_sms:
   #   git:
@@ -123,7 +126,22 @@ flutter:
     - assets/webapp/assets/
     - assets/icon/totals_icon.png
     - PRIVACY_POLICY.md
+    - assets/wrapped/sounds/
+    - assets/wrapped/fonts/Fell-OFL.txt
+    - assets/wrapped/fonts/Caveat-OFL.txt
+    - assets/wrapped/fonts/Delight-OFL.txt
   uses-material-design: true
+  fonts:
+    - family: WrappedFell
+      fonts:
+        - asset: assets/wrapped/fonts/Fell.ttf
+        - asset: assets/wrapped/fonts/FellI.ttf
+          style: italic
+    - family: WrappedCaveat
+      fonts:
+        - asset: assets/wrapped/fonts/Caveat-Regular.ttf
+        - asset: assets/wrapped/fonts/Caveat-Bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -334,7 +334,7 @@ class _RedesignAdvancedSettingsPageState
                   for (final item in availableTools) ...[
                     _ToolsFabOptionTile(
                       icon: _toolsFabIcon(item),
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                       title: _toolsFabLabel(ctx, item),
                       selected: draft.contains(item),
                       canToggle: item != ToolsFabItem.spendingMap &&
@@ -393,6 +393,8 @@ class _RedesignAdvancedSettingsPageState
         return context.l10nText('Spending Map');
       case ToolsFabItem.failedParsings:
         return context.l10nText('Failed Parsings');
+      case ToolsFabItem.teachBank:
+        return context.l10nText('Teach a bank');
       case ToolsFabItem.dataSync:
         return context.l10nText('Data Sync');
       case ToolsFabItem.webDashboard:
@@ -412,6 +414,8 @@ class _RedesignAdvancedSettingsPageState
         return AppIcons.map_rounded;
       case ToolsFabItem.failedParsings:
         return AppIcons.sms_outlined;
+      case ToolsFabItem.teachBank:
+        return AppIcons.school_rounded;
       case ToolsFabItem.dataSync:
         return AppIcons.cloud_download;
       case ToolsFabItem.webDashboard:
@@ -452,7 +456,7 @@ class _RedesignAdvancedSettingsPageState
                   ),
                   trailing: Switch(
                     value: _telegramBackupEnabled,
-                    activeThumbColor: AppColors.primaryLight,
+                    activeThumbColor: AppColors.accent(context),
                     onChanged: _setTelegramBackupEnabled,
                   ),
                   onTap: _telegramBackupEnabled
@@ -474,7 +478,7 @@ class _RedesignAdvancedSettingsPageState
                         )
                       : Switch(
                           value: _spendingMapEnabled,
-                          activeThumbColor: AppColors.primaryLight,
+                          activeThumbColor: AppColors.accent(context),
                           onChanged: _setSpendingMapEnabled,
                         ),
                   onTap: () => _setSpendingMapEnabled(!_spendingMapEnabled),
@@ -497,13 +501,13 @@ class _RedesignAdvancedSettingsPageState
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color:
-                                AppColors.primaryLight.withValues(alpha: 0.12),
+                            color: AppColors.accent(context)
+                                .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             AppIcons.person_outline_rounded,
-                            color: AppColors.primaryLight,
+                            color: AppColors.accent(context),
                             size: 20,
                           ),
                         ),
@@ -560,13 +564,13 @@ class _RedesignAdvancedSettingsPageState
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color:
-                                AppColors.primaryLight.withValues(alpha: 0.12),
+                            color: AppColors.accent(context)
+                                .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             AppIcons.grid_view_outlined,
-                            color: AppColors.primaryLight,
+                            color: AppColors.accent(context),
                             size: 20,
                           ),
                         ),
@@ -624,7 +628,7 @@ class _OptionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected
-          ? AppColors.primaryLight.withValues(alpha: 0.12)
+          ? AppColors.accent(context).withValues(alpha: 0.12)
           : AppColors.surfaceColor(context),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -644,9 +648,9 @@ class _OptionTile extends StatelessWidget {
                 ),
               ),
               if (selected)
-                const Icon(
+                Icon(
                   AppIcons.check_rounded,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   size: 20,
                 ),
             ],
@@ -717,7 +721,7 @@ class _ToolsFabOptionTile extends StatelessWidget {
                 Checkbox(
                   value: selected,
                   onChanged: canToggle ? (_) => onTap() : null,
-                  checkColor: AppColors.white,
+                  checkColor: AppColors.onColor(color),
                   fillColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.selected)) return color;
                     return Colors.transparent;

@@ -652,7 +652,7 @@ class _SettingsPageState extends State<SettingsPage>
       try {
         Provider.of<TransactionProvider>(context, listen: false).loadData();
       } catch (e) {
-        print("debug: Error reloading transaction provider: $e");
+        print("debug: Error reloading transaction provider: ${e.runtimeType}");
       }
     }
   }

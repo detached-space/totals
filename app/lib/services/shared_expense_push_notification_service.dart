@@ -63,7 +63,7 @@ class SharedExpensePushNotificationService {
       (_) => unawaited(syncRegistration()),
       onError: (Object error) {
         if (kDebugMode) {
-          debugPrint('debug: FCM token refresh failed: $error');
+          debugPrint('debug: FCM token refresh failed: ${error.runtimeType}');
         }
       },
     );
@@ -71,7 +71,9 @@ class SharedExpensePushNotificationService {
       _handleForegroundMessage,
       onError: (Object error) {
         if (kDebugMode) {
-          debugPrint('debug: FCM foreground message failed: $error');
+          debugPrint(
+            'debug: FCM foreground message failed: ${error.runtimeType}',
+          );
         }
       },
     );
@@ -79,7 +81,9 @@ class SharedExpensePushNotificationService {
       _handleNotificationTap,
       onError: (Object error) {
         if (kDebugMode) {
-          debugPrint('debug: FCM notification open failed: $error');
+          debugPrint(
+            'debug: FCM notification open failed: ${error.runtimeType}',
+          );
         }
       },
     );
@@ -103,7 +107,10 @@ class SharedExpensePushNotificationService {
       );
     } catch (error) {
       if (kDebugMode) {
-        debugPrint('debug: Shared expense push registration failed: $error');
+        debugPrint(
+          'debug: Shared expense push registration failed: '
+          '${error.runtimeType}',
+        );
       }
     }
   }
@@ -121,7 +128,8 @@ class SharedExpensePushNotificationService {
     } catch (error) {
       if (kDebugMode) {
         debugPrint(
-          'debug: Firebase is not configured yet; shared expense push disabled: $error',
+          'debug: Firebase is not configured yet; shared expense push disabled: '
+          '${error.runtimeType}',
         );
       }
       return false;
@@ -164,7 +172,9 @@ Future<void> sharedExpenseFirebaseMessagingBackgroundHandler(
     await _pullAndNotify(message, runningInBackground: true);
   } catch (error) {
     if (kDebugMode) {
-      debugPrint('debug: Shared expense background push failed: $error');
+      debugPrint(
+        'debug: Shared expense background push failed: ${error.runtimeType}',
+      );
     }
   }
 }
@@ -211,7 +221,9 @@ Future<void> _pullAndNotify(
     } catch (error) {
       syncThrew = true;
       if (kDebugMode) {
-        debugPrint('debug: Shared expense syncGroup threw: $error');
+        debugPrint(
+          'debug: Shared expense syncGroup threw: ${error.runtimeType}',
+        );
       }
     }
     final group = await repository.getGroupById(groupId);
@@ -243,7 +255,9 @@ Future<void> _pullAndNotify(
     _logDoorbell(syncThrew ? 'sync-threw' : 'ok', stopwatch);
   } catch (error) {
     if (kDebugMode) {
-      debugPrint('debug: Shared expense doorbell pull failed: $error');
+      debugPrint(
+        'debug: Shared expense doorbell pull failed: ${error.runtimeType}',
+      );
     }
     _logDoorbell('pull-failed', stopwatch);
   }

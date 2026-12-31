@@ -68,7 +68,7 @@ class DetectedBank {
         holderSuggestionsScanned: json['holderSuggestionsScanned'] == true,
       );
     } catch (e) {
-      print("debug: Error parsing DetectedBank from JSON: $e");
+      print("debug: Error parsing DetectedBank from JSON: ${e.runtimeType}");
       return null;
     }
   }
@@ -110,7 +110,7 @@ class BankDetectionService {
         ...await FallbackSmsParser.supportedBankIds(),
       };
     } catch (e) {
-      print("debug: Error loading supported bank IDs: $e");
+      print("debug: Error loading supported bank IDs: ${e.runtimeType}");
       return FallbackSmsParser.supportedBankIds();
     }
   }
@@ -147,14 +147,12 @@ class BankDetectionService {
       }
 
       // No cache or force refresh - scan SMS
-      // Force reload banks to ensure we have latest synced banks
       return await _scanAndCacheBanks(
         registeredBankIds,
         supportedBankIds: supportedBankIds,
-        forceReloadBanks: forceRefresh,
       );
     } catch (e) {
-      print("debug: Error detecting banks from SMS: $e");
+      print("debug: Error detecting banks from SMS: ${e.runtimeType}");
       // Try to return cached data on error
       final cachedBanks = await _getCachedBanks();
       if (cachedBanks != null) {
@@ -208,18 +206,21 @@ class BankDetectionService {
         // If there's a type mismatch (e.g., old Bank type in cache), clear cache
         if (e.toString().contains('is not a subtype') ||
             e.toString().contains('Bank')) {
-          print("debug: Type mismatch detected in cache, clearing: $e");
+          print(
+            "debug: Type mismatch detected in cache, clearing: "
+            "${e.runtimeType}",
+          );
           await clearCache();
         }
         return null;
       }
     } catch (e) {
-      print("debug: Error reading bank cache: $e");
+      print("debug: Error reading bank cache: ${e.runtimeType}");
       // Clear cache on any error to prevent stale data
       try {
         await clearCache();
       } catch (clearError) {
-        print("debug: Error clearing cache: $clearError");
+        print("debug: Error clearing cache: ${clearError.runtimeType}");
       }
       return null;
     }
@@ -235,7 +236,7 @@ class BankDetectionService {
           _cacheTimestampKey, DateTime.now().toIso8601String());
       print("debug: Saved ${banks.length} banks to cache");
     } catch (e) {
-      print("debug: Error saving bank cache: $e");
+      print("debug: Error saving bank cache: ${e.runtimeType}");
     }
   }
 
@@ -249,7 +250,7 @@ class BankDetectionService {
       _cachedBanks = null;
       print("debug: Cleared bank detection cache");
     } catch (e) {
-      print("debug: Error clearing bank cache: $e");
+      print("debug: Error clearing bank cache: ${e.runtimeType}");
     }
   }
 
@@ -257,12 +258,10 @@ class BankDetectionService {
   Future<List<DetectedBank>> _scanAndCacheBanks(
     Set<int> registeredBankIds, {
     required Set<int> supportedBankIds,
-    bool forceReloadBanks = false,
   }) async {
-    // Fetch banks from database (reload if forced or not cached)
-    if (_cachedBanks == null || forceReloadBanks) {
-      _cachedBanks = await _bankConfigService.getBanks();
-    }
+    // Always the banks as they are now: one the user just taught is new, and
+    // what this finds is kept for a day.
+    _cachedBanks = await _bankConfigService.getBanks();
 
     // Get SMS messages from inbox
     List<SmsMessage> messages = await _telephony.getInboxSms(
@@ -412,7 +411,7 @@ class BankDetectionService {
 
       return result;
     } catch (e) {
-      print("debug: Error detecting all banks from SMS: $e");
+      print("debug: Error detecting all banks from SMS: ${e.runtimeType}");
       // Try cache on error
       final cachedBanks = await _getCachedBanks();
       return cachedBanks ?? [];

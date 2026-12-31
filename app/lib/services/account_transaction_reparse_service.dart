@@ -8,6 +8,8 @@ import 'package:totals/models/bank.dart';
 import 'package:totals/models/sms_pattern.dart';
 import 'package:totals/models/transaction.dart';
 import 'package:totals/repositories/account_repository.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
+import 'package:totals/repositories/ignored_sms_kind_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/services/account_reparse_result_service.dart';
 import 'package:totals/services/account_sync_status_service.dart';
@@ -16,12 +18,14 @@ import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/background_refresh_signal_service.dart';
 import 'package:totals/services/fallback_sms_parser.dart';
 import 'package:totals/services/notification_service.dart';
+import 'package:totals/services/sms_inbox.dart';
 import 'package:totals/services/sms_service.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/sms_handler/telephony.dart';
 import 'package:totals/utils/account_identity.dart';
-import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:totals/utils/legacy_sms_direction_repair.dart';
+import 'package:totals/utils/paired_sms.dart';
 import 'package:totals/utils/pattern_parser.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/sms_message_classifier.dart';
@@ -210,7 +214,6 @@ class _SourceDuplicateCleanupResult {
 }
 
 class AccountTransactionReparseService {
-  final Telephony _telephony = Telephony.instance;
   final BankConfigService _bankConfigService = BankConfigService();
   final SmsConfigService _smsConfigService = SmsConfigService();
   final AccountRepository _accountRepo = AccountRepository();
@@ -453,7 +456,8 @@ class AccountTransactionReparseService {
       );
     }
 
-    _cachedBanks ??= await _bankConfigService.getBanks();
+    // Read each time: a bank, or a new sender of one, may have been taught.
+    _cachedBanks = await _bankConfigService.getBanks();
     final bank = _cachedBanks!.firstWhere(
       (item) => item.id == bankId,
       orElse: () => throw StateError('Bank $bankId not found'),
@@ -556,9 +560,7 @@ class AccountTransactionReparseService {
           failedAccounts++;
           firstFailureMessage ??= e.toString();
           if (kDebugMode) {
-            print(
-              'debug: Reparse failed for ${target.displayLabel}: $e',
-            );
+            print('debug: Reparse failed: ${e.runtimeType}');
           }
         } finally {
           _syncStatusService.clearSyncStatus(target.accountNumber, bank.id);
@@ -597,7 +599,9 @@ class AccountTransactionReparseService {
         );
       } catch (e) {
         if (kDebugMode) {
-          print('debug: Failed to store reparse debug result: $e');
+          print(
+            'debug: Failed to store reparse debug result: ${e.runtimeType}',
+          );
         }
       }
       await _notificationService.showAccountSyncComplete(
@@ -732,6 +736,12 @@ class AccountTransactionReparseService {
       );
     }
 
+    final putAway = IgnoredSmsKinds(await IgnoredSmsKindRepository().getAll());
+    final taught = {
+      for (final pattern
+          in await CustomSmsPatternRepository().getPatterns(bankId: bank.id))
+        pattern.regex: pattern,
+    };
     final parsedMessages = <_ParsedBankSmsMessage>[];
     final parsedMessagesByTarget = <String, List<_ParsedBankSmsMessage>>{};
     final obsoleteTelebirrCreditReferences = <String>{};
@@ -796,7 +806,14 @@ class AccountTransactionReparseService {
           messageDate: messageDate,
           bank: bank,
         );
-        if (details == null) continue;
+        if (details == null ||
+            putAway.keepsOut(
+              taught: taught[details[PatternParser.patternDetail]],
+              address: address,
+              body: body,
+            )) {
+          continue;
+        }
 
         final parsedBankId = (details['bankId'] as num?)?.toInt() ?? bank.id;
         final source = SmsTransactionSource.fromMessage(
@@ -955,9 +972,12 @@ class AccountTransactionReparseService {
       candidates: existingByReference.values,
     );
 
-    for (var index = 0; index < parsedBankMessages.length; index++) {
+    // Oldest first, the way they would have arrived: two SMS about one payment
+    // find each other in that order.
+    final oldestFirst = parsedBankMessages.reversed.toList(growable: false);
+    for (var index = 0; index < oldestFirst.length; index++) {
       try {
-        final parsedMessage = parsedBankMessages[index];
+        final parsedMessage = oldestFirst[index];
         final message = parsedMessage.message;
         final body = parsedMessage.body;
         final address = parsedMessage.address;
@@ -1095,11 +1115,14 @@ class AccountTransactionReparseService {
           continue;
         }
 
-        if (_sourceAlreadyImported(
-          details,
-          sourceMessageIds: existingSourceMessageIds,
-          sourceFingerprints: existingSourceFingerprints,
-        )) {
+        // The same words can be about the rent of another month. Reading the
+        // message tells.
+        if (!canSmsRepeat(details) &&
+            _sourceAlreadyImported(
+              details,
+              sourceMessageIds: existingSourceMessageIds,
+              sourceFingerprints: existingSourceFingerprints,
+            )) {
           continue;
         }
 
@@ -1183,7 +1206,9 @@ class AccountTransactionReparseService {
       bank: bank,
       accountNumber: accountNumber,
       bankAccounts: bankAccounts,
-      parsedSmsTransactions: parsedSourceSmsTransactions,
+      // Of messages with the same words, the newest one counts here.
+      parsedSmsTransactions:
+          parsedSourceSmsTransactions.reversed.toList(growable: false),
       startDate: normalizedStartDate,
       unmatchedOnly: unmatchedOnly,
     );
@@ -1294,6 +1319,14 @@ class AccountTransactionReparseService {
           ? null
           : parsedBySourceKey[transactionSourceKey];
       if (directSourceMatch != null) {
+        if (SmsTransactionSource.isMadeFromDate(transaction.reference) &&
+            !isSameSmsTime(
+              DateTime.tryParse(transaction.time ?? ''),
+              directSourceMatch.messageDate,
+            )) {
+          // Another month's, and no duplicate of this one.
+          continue;
+        }
         matches = <_ParsedSourceSmsTransaction>[directSourceMatch];
       } else {
         final messageId = transaction.sourceMessageId?.trim();
@@ -1852,92 +1885,26 @@ class AccountTransactionReparseService {
     return processedCount % 10 == 0;
   }
 
+  /// Newest first.
   Future<List<SmsMessage>> _loadBankMessages(
     Bank bank, {
     DateTime? startDate,
   }) async {
-    final bankCodes =
-        bank.codes.where((code) => code.trim().isNotEmpty).toList();
-    final allMessages = <SmsMessage>[];
-    final startMillis = startDate?.millisecondsSinceEpoch;
-
-    if (bankCodes.isEmpty) {
-      allMessages.addAll(
-        await _queryInboxSmsWithSubscription(
-          filter: startMillis == null
-              ? null
-              : SmsFilter.where(
-                  SmsColumn.DATE,
-                ).greaterThanOrEqualTo(startMillis.toString()),
+    final messages = await SmsInbox.instance.ofBank(
+      bank,
+      allBanks: _cachedBanks ?? <Bank>[bank],
+      since: startDate,
+    );
+    return [
+      for (final sms in messages)
+        SmsMessage(
+          id: sms.id,
+          address: sms.address,
+          body: sms.body,
+          date: sms.dateMillis,
+          subscriptionId: sms.subscriptionId,
         ),
-      );
-    } else {
-      for (final code in bankCodes.toSet()) {
-        var filter = SmsFilter.where(SmsColumn.ADDRESS).like('%$code%');
-        if (startMillis != null) {
-          filter = filter
-              .and(
-                SmsColumn.DATE,
-              )
-              .greaterThanOrEqualTo(startMillis.toString());
-        }
-        final batch = await _queryInboxSmsWithSubscription(
-          filter: filter,
-        );
-        allMessages.addAll(batch);
-      }
-    }
-
-    final byKey = <String, SmsMessage>{};
-    for (final message in allMessages) {
-      if (startMillis != null &&
-          (message.date == null || message.date! < startMillis)) {
-        continue;
-      }
-      final address = message.address;
-      final body = message.body;
-      if (address == null || body == null) continue;
-      if (!_matchesBankAddress(bank, address)) continue;
-      final key = message.id == null
-          ? '${message.date}_${address.trim()}_${body.trim()}'
-          : 'id:${message.id}';
-      byKey.putIfAbsent(key, () => message);
-    }
-
-    final unique = byKey.values.toList(growable: false);
-    unique.sort((a, b) => (b.date ?? 0).compareTo(a.date ?? 0));
-    return unique;
-  }
-
-  Future<List<SmsMessage>> _queryInboxSmsWithSubscription({
-    SmsFilter? filter,
-  }) async {
-    try {
-      return await _telephony.getInboxSms(
-        columns: const [
-          SmsColumn.ADDRESS,
-          SmsColumn.ID,
-          SmsColumn.BODY,
-          SmsColumn.DATE,
-          SmsColumn.SUBSCRIPTION_ID,
-        ],
-        sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
-        filter: filter,
-      );
-    } catch (_) {
-      // Some OEM SMS providers do not expose sub_id. Reparse can still use
-      // explicit account-number and holder-name evidence on those devices.
-      return _telephony.getInboxSms(
-        columns: const [
-          SmsColumn.ADDRESS,
-          SmsColumn.ID,
-          SmsColumn.BODY,
-          SmsColumn.DATE,
-        ],
-        sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
-        filter: filter,
-      );
-    }
+    ];
   }
 
   DateTime? _normalizeStartDate(DateTime? startDate) {
@@ -2001,14 +1968,6 @@ class AccountTransactionReparseService {
       }
     }
     return byReference;
-  }
-
-  bool _matchesBankAddress(Bank bank, String address) {
-    return senderAddressMatchesBank(
-      bank,
-      address,
-      allBanks: _cachedBanks,
-    );
   }
 
   Set<String> _sourceMessageIds(Iterable<Transaction> transactions) {

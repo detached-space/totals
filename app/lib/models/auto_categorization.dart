@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:totals/models/transaction.dart';
+
 class AutoCategorizationRule {
   final int? id;
   final String counterparty;
@@ -108,6 +111,32 @@ class AutoCategorizationSelection {
   });
 
   bool get isEmpty => categoryIds.isEmpty;
+}
+
+/// Transactions that were there before a rule was set and got its categories
+/// because of it, so that it can be taken back.
+class FilledInTransactions {
+  const FilledInTransactions(this.given);
+
+  static const none = FilledInTransactions(<String, List<int>>{});
+
+  /// The categories each of them got, by its reference.
+  final Map<String, List<int>> given;
+
+  int get count => given.length;
+  bool get isEmpty => given.isEmpty;
+
+  /// Whether [transaction] is one of them and still has just what it got.
+  bool holds(Transaction transaction) => listEquals(
+        given[transaction.reference],
+        transaction.selectedCategoryIds,
+      );
+
+  bool isSameAs(FilledInTransactions other) =>
+      count == other.count &&
+      given.entries.every(
+        (entry) => listEquals(entry.value, other.given[entry.key]),
+      );
 }
 
 class AutoCategoryPromptDismissal {

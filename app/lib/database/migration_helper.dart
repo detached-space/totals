@@ -42,7 +42,7 @@ class MigrationHelper {
       print("debug: Migration completed successfully");
       return true;
     } catch (e) {
-      print("debug: Migration error: $e");
+      print("debug: Migration error: ${e.runtimeType}");
       rethrow;
     }
   }
@@ -92,7 +92,7 @@ class MigrationHelper {
         );
         count++;
       } catch (e) {
-        print("debug: Error migrating transaction: $e");
+        print("debug: Error migrating transaction: ${e.runtimeType}");
       }
     }
 
@@ -128,7 +128,7 @@ class MigrationHelper {
         });
         count++;
       } catch (e) {
-        print("debug: Error migrating failed parse: $e");
+        print("debug: Error migrating failed parse: ${e.runtimeType}");
       }
     }
 
@@ -170,7 +170,7 @@ class MigrationHelper {
         });
         count++;
       } catch (e) {
-        print("debug: Error migrating SMS pattern: $e");
+        print("debug: Error migrating SMS pattern: ${e.runtimeType}");
       }
     }
 
@@ -208,7 +208,7 @@ class MigrationHelper {
         });
         count++;
       } catch (e) {
-        print("debug: Error migrating account: $e");
+        print("debug: Error migrating account: ${e.runtimeType}");
       }
     }
 

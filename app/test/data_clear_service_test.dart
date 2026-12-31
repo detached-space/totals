@@ -132,6 +132,62 @@ void main() {
     );
     expect(await _count(db, 'sms_patterns'), 1);
   });
+
+  test("clears what was taught, but keeps a named bank that has an account",
+      () async {
+    final now = DateTime(2026, 12, 24).toIso8601String();
+    for (final bankId in const [10000, 10001]) {
+      await db.insert('custom_banks', {
+        'id': bankId,
+        'name': 'Bank $bankId',
+        'shortName': 'Bank $bankId',
+        'codes': '["SENDER$bankId"]',
+        'image': 'assets/images/custom_bank.png',
+        'createdAt': now,
+      });
+      await db.insert('custom_sms_patterns', {
+        'bankId': bankId,
+        'senderId': 'SENDER$bankId',
+        'regex': r'ETB (?<amount>d+)',
+        'type': 'DEBIT',
+        'description': 'Custom: ETB {amount}',
+        'hasAccount': 0,
+        'exampleBody': 'Dear Abebe, ETB 5',
+        'createdAt': now,
+      });
+    }
+    await db.insert('ignored_sms_kinds', {
+      'scope': 'bank:10000',
+      'sender': 'sender10000',
+      'exampleBody': 'Your loan is due.',
+      'createdAt': now,
+    });
+    // On another profile: what was taught is shared by all of them.
+    await db.insert('profiles', {'id': 7, 'name': 'Shop', 'createdAt': now});
+    await db.insert('accounts', {
+      'accountNumber': 'kept-account',
+      'bank': 10001,
+      'balance': 5,
+      'accountHolderName': 'Owner',
+      'profileId': 7,
+    });
+
+    final accounts = await _count(db, 'accounts');
+
+    await DataClearService().clear(const ClearDataSelection(taughtBanks: true));
+
+    expect(await _count(db, 'custom_sms_patterns'), 0);
+    expect(await _count(db, 'ignored_sms_kinds'), 0);
+    // The account still needs its bank's name and logo. The sender is free to
+    // be taught again, also under another bank.
+    final kept = (await db.query('custom_banks')).single;
+    expect(kept['id'], 10001);
+    expect(kept['name'], 'Bank 10001');
+    expect(kept['codes'], '[]');
+    expect(await _count(db, 'accounts'), accounts);
+    expect(await _count(db, 'transactions'), 1);
+    expect(await _count(db, 'sms_patterns'), 1);
+  });
 }
 
 Future<int> _count(Database db, String table) async {

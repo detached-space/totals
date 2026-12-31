@@ -1,3 +1,4 @@
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/models/bank.dart';
 
 String normalizeBankSenderToken(String value) {
@@ -24,6 +25,7 @@ Bank? findBestBankForSenderAddress(String? address, Iterable<Bank> banks) {
         isExact: normalizedAddress == normalizedCode,
         startsAtBeginning: matchIndex == 0,
         unmatchedLength: normalizedAddress.length - normalizedCode.length,
+        isCustom: CustomPatternConstants.isCustomBankId(bank.id),
       );
       if (match.isBetterThan(bestMatch)) bestMatch = match;
     }
@@ -60,6 +62,7 @@ class _BankSenderMatch {
   final bool isExact;
   final bool startsAtBeginning;
   final int unmatchedLength;
+  final bool isCustom;
 
   const _BankSenderMatch({
     required this.bank,
@@ -67,6 +70,7 @@ class _BankSenderMatch {
     required this.isExact,
     required this.startsAtBeginning,
     required this.unmatchedLength,
+    required this.isCustom,
   });
 
   bool isBetterThan(_BankSenderMatch? other) {
@@ -79,6 +83,9 @@ class _BankSenderMatch {
     if (unmatchedLength != other.unmatchedLength) {
       return unmatchedLength < other.unmatchedLength;
     }
+    // A bank the user added for this sender keeps it if an official bank
+    // with the same code shows up later, so their account doesn't go quiet.
+    if (isCustom != other.isCustom) return isCustom;
     return false;
   }
 }

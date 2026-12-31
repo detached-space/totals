@@ -1,9 +1,15 @@
+import 'package:totals/constants/custom_patterns.dart';
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:totals/_redesign/screens/custom_patterns/custom_patterns_page.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_bank_flow.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_list_widgets.dart';
+import 'package:totals/_redesign/screens/custom_patterns/teach_widgets.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
 import 'package:totals/l10n/app_localizations.dart';
@@ -12,9 +18,13 @@ import 'package:totals/models/failed_parse.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/failed_parse_repository.dart';
 import 'package:totals/services/bank_config_service.dart';
+import 'package:totals/services/custom_pattern_service.dart';
 import 'package:totals/services/failed_parse_review_service.dart';
 import 'package:totals/services/notification_service.dart';
 import 'package:totals/services/sms_service.dart';
+import 'package:totals/services/taught_history_service.dart';
+import 'package:totals/services/unread_payments_service.dart';
+import 'package:totals/utils/ignored_sms_kinds.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const String _telegramBotUsername = 'detached_totals_bot';
@@ -37,6 +47,15 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   bool _retrying = false;
   List<FailedParse> _items = const [];
   List<Bank> _banks = const [];
+
+  /// Payments on this phone that Totals couldn't read either, but never put on
+  /// the list. Null until they were looked for.
+  List<MissedPayments>? _missed;
+  int _missedRun = 0;
+
+  /// How many types of messages the user said aren't payments. Messages like
+  /// them are kept out of this list.
+  int _notPaymentTypes = 0;
   Set<int> _registeredBankIds = <int>{};
   String? _selectedGroupKey;
   final Set<int> _selectedCardIds = {};
@@ -53,27 +72,50 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  Future<void> _load({bool force = false}) async {
+    setState(() {
+      _loading = true;
+      _missed = null;
+    });
     try {
       final results = await Future.wait([
         _repo.getAll(),
         _bankConfigService.getBanks(),
         AccountRepository().getAccounts(),
+        CustomPatternService.instance.ignoredKinds(),
       ]);
       if (!mounted) return;
       final accounts = results[2] as List;
+      final banks = results[1] as List<Bank>;
+      final ignored = results[3] as IgnoredSmsKinds;
       setState(() {
-        _items = results[0] as List<FailedParse>;
-        _banks = results[1] as List<Bank>;
+        _notPaymentTypes = ignored.kinds.length;
+        // Not the kinds the user said aren't payments.
+        _items = [
+          for (final item in results[0] as List<FailedParse>)
+            if (ignored.matchMessage(
+                  address: item.address,
+                  body: item.body,
+                  banks: banks,
+                ) ==
+                null)
+              item,
+        ];
+        _banks = banks;
         _registeredBankIds =
             accounts.map((account) => account.bank as int).toSet();
         _loading = false;
         _bankByAddress.clear();
       });
+      // Going through the phone's messages takes a moment. What is on the list
+      // doesn't have to wait for it.
+      unawaited(_lookForMissed(force: force));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _missed = const [];
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -82,6 +124,21 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
         ),
       );
     }
+  }
+
+  Future<void> _lookForMissed({required bool force}) async {
+    final run = ++_missedRun;
+    var missed = const <MissedPayments>[];
+    try {
+      missed = await UnreadPaymentsService.missed(
+        await CustomPatternService.instance.loadSources(force: force),
+        listed: _items,
+      );
+    } catch (error) {
+      // Totals may not be allowed to read SMS.
+      debugPrint('debug: No missed payments looked up: ${error.runtimeType}');
+    }
+    if (mounted && run == _missedRun) setState(() => _missed = missed);
   }
 
   static final _transactionSignals = RegExp(
@@ -93,7 +150,11 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     return _items
         .where((item) =>
             item.isMissingPattern &&
-            _transactionSignals.hasMatch(item.body) &&
+            // Messages from before Totals checked what it puts here can be
+            // anything, so only ones that look like a payment, in English or
+            // by their shape.
+            (_transactionSignals.hasMatch(item.body) ||
+                SmsService.looksLikeTransactionMessage(item.body)) &&
             _isRegisteredBankFailedParse(item))
         .toList(growable: false);
   }
@@ -418,12 +479,12 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     Object? error;
 
     try {
-      result = await SmsService.retryFailedParse(
+      result = await UnreadPaymentsService.retry(
         item.body,
         item.address,
         messageDate: DateTime.tryParse(item.timestamp),
       );
-      if (result.status == ParseStatus.success && item.id != null) {
+      if (result.isResolved && item.id != null) {
         await _repo.deleteById(item.id!);
       }
       await _load();
@@ -439,7 +500,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     String message;
     if (error != null) {
       message = '${context.l10nTextRead('Retry failed')}: $error';
-    } else if (result?.status == ParseStatus.success) {
+    } else if (result?.isResolved == true) {
       message = context.l10nTextRead('Retry succeeded');
     } else if (result?.status == ParseStatus.duplicate) {
       message = context.l10nTextRead('Duplicate still exists');
@@ -464,14 +525,17 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     Object? batchError;
 
     try {
-      for (final item in items) {
+      // Oldest first, so that two SMS about one payment find each other.
+      final oldestFirst = [...items]
+        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      for (final item in oldestFirst) {
         try {
-          final result = await SmsService.retryFailedParse(
+          final result = await UnreadPaymentsService.retry(
             item.body,
             item.address,
             messageDate: DateTime.tryParse(item.timestamp),
           );
-          if (result.status == ParseStatus.success) {
+          if (result.isResolved) {
             success++;
             if (item.id != null) {
               idsToDelete.add(item.id!);
@@ -539,17 +603,18 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   Widget _buildOverview() {
     final theme = Theme.of(context);
     final groups = _groups;
+    final missed = _missed;
 
-    if (_loading) {
+    if (_loading || groups.isEmpty && missed == null) {
       return Center(
         child: CircularProgressIndicator(
-          color: AppColors.primaryLight,
+          color: AppColors.accent(context),
           strokeWidth: 2.5,
         ),
       );
     }
 
-    if (groups.isEmpty) {
+    if (groups.isEmpty && missed!.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -561,7 +626,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
             ),
             const SizedBox(height: 12),
             Text(
-              context.l10nText('No failed parsings'),
+              context.l10nText('No payments are waiting here.'),
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
                 color: AppColors.textSecondary(context),
@@ -569,33 +634,112 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              context.l10nText('All transaction messages are being parsed.'),
+              context.l10nText(
+                "When Totals can't read a payment message, you can add it from here.",
+              ),
+              textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AppColors.textTertiary(context),
               ),
             ),
+            if (CustomPatternConstants.enabled && _notPaymentTypes > 0) ...[
+              const SizedBox(height: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _buildNotPaymentsRow(),
+              ),
+            ],
           ],
         ),
       );
     }
 
+    final showNotPayments =
+        CustomPatternConstants.enabled && _notPaymentTypes > 0;
     return RefreshIndicator(
-      onRefresh: _load,
-      color: AppColors.primaryLight,
-      child: ListView.separated(
+      onRefresh: () => _load(force: true),
+      color: AppColors.accent(context),
+      child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
-        itemCount: groups.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          final group = groups[index];
-          return _FailedParseBankCard(
-            group: group,
-            onTap: () => _openGroup(group),
-          );
-        },
+        children: [
+          for (final group in groups) ...[
+            _FailedParseBankCard(group: group, onTap: () => _openGroup(group)),
+            const SizedBox(height: 10),
+          ],
+          // They come last: the list is there before they are found.
+          if (missed != null && missed.isNotEmpty) ...[
+            TeachSectionLabel(
+              context.l10nText("Messages Totals can't read yet"),
+            ),
+            for (final one in missed)
+              MissedPaymentsTile(missed: one, onTap: () => _teachMissed(one)),
+          ],
+          if (showNotPayments) _buildNotPaymentsRow(),
+        ],
       ),
     );
+  }
+
+  /// Says that some messages are kept out of this list on purpose, and leads
+  /// to where that's changed. Without it, a "No" tapped by mistake on a
+  /// "Was this a transaction?" notification would hide a type of payment and
+  /// leave no trace here, the place people look when something is missing.
+  Widget _buildNotPaymentsRow() {
+    final count = _notPaymentTypes;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _reviewNotPayments,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                AppIcons.remove_circle_outline,
+                size: 18,
+                color: AppColors.textTertiary(context),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  count == 1
+                      ? context.l10nText(
+                          '1 type of message is hidden as not a payment',
+                        )
+                      : context.l10nFilled(
+                          '{count} types of messages are hidden as not payments',
+                          {'count': count},
+                        ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.35,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                context.l10nText('Review'),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.accent(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reviewNotPayments() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const CustomPatternsPage()),
+    );
+    if (mounted) await _load();
   }
 
   // ── Detail ────────────────────────────────────────────────────────────────
@@ -649,7 +793,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   width: 1.5,
                 ),
               ),
@@ -676,7 +820,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
                 )
               : RefreshIndicator(
                   onRefresh: _load,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
@@ -755,6 +899,67 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
     await _retryBulk(items);
   }
 
+  /// Reading the inbox takes a moment: a second tap opens nothing else.
+  bool _isTeaching = false;
+
+  /// Teaches a pattern from [item], then retries the failed messages from the
+  /// same sender with it.
+  Future<void> _teach(FailedParse item) async {
+    if (!CustomPatternConstants.enabled) return;
+    if (_isTeaching) return;
+    _isTeaching = true;
+    final int? bankId;
+    try {
+      final source = await CustomPatternService.instance.sourceForMessage(
+        address: item.address,
+        body: item.body,
+        date: DateTime.tryParse(item.timestamp),
+      );
+      if (!mounted) return;
+      bankId = await openTeachBank(context, source, exampleBody: item.body);
+    } finally {
+      _isTeaching = false;
+    }
+    if (!mounted) return;
+    if (bankId == null) {
+      // Nothing was taught, but the user may have said it isn't a payment:
+      // those messages come off the list.
+      await _load();
+      return;
+    }
+
+    // What was taught brings the bank's old payments in, and most of these
+    // messages are among them. Only what is on the list after that is tried
+    // again.
+    setState(() => _retrying = true);
+    await TaughtHistoryService.instance.finishUnfinished(bankId: bankId);
+    if (!mounted) return;
+    setState(() => _retrying = false);
+    await _load();
+    if (!mounted) return;
+
+    final sender = _normalizeToken(item.address);
+    await _retryBulk([
+      for (final other in _items)
+        if (_normalizeToken(other.address) == sender) other,
+    ]);
+  }
+
+  Future<void> _teachMissed(MissedPayments missed) async {
+    if (_isTeaching) return;
+    _isTeaching = true;
+    final int? bankId;
+    try {
+      bankId = await openMissedPayments(context, missed);
+    } finally {
+      _isTeaching = false;
+    }
+    if (bankId != null) {
+      await TaughtHistoryService.instance.finishUnfinished(bankId: bankId);
+    }
+    if (mounted) await _load();
+  }
+
   Widget _buildParseCard(FailedParse item) {
     final selected = item.id != null && _selectedCardIds.contains(item.id);
     return _FailedParseCard(
@@ -764,6 +969,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
       retrying: _retrying,
       formattedTimestamp: _formatTimestamp(item.timestamp),
       onRetry: () => _retrySingle(item),
+      onTeach: () => _teach(item),
       onCopy: _copy,
       selected: selected,
       selecting: _isSelecting,
@@ -774,7 +980,12 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
   // ── Scaffold ──────────────────────────────────────────────────────────────
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: CustomPatternConstants.teaching,
+        builder: (context, _) => _buildUnread(context),
+      );
+
+  Widget _buildUnread(BuildContext context) {
     final theme = Theme.of(context);
     final selectedGroup = _selectedGroup;
     final visibleItems = _visibleItems;
@@ -839,7 +1050,7 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
                   child: Text(
                     context.l10nText('All'),
                     style: TextStyle(
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -879,9 +1090,9 @@ class _FailedParsesPageState extends State<FailedParsesPage> {
               if (_retrying)
                 LinearProgressIndicator(
                   minHeight: 2,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                   backgroundColor:
-                      AppColors.primaryLight.withValues(alpha: 0.15),
+                      AppColors.accent(context).withValues(alpha: 0.15),
                 ),
               Expanded(
                 child: selectedGroup == null
@@ -925,6 +1136,7 @@ class _FailedParseCard extends StatefulWidget {
   final bool retrying;
   final String formattedTimestamp;
   final VoidCallback onRetry;
+  final VoidCallback onTeach;
   final Future<void> Function(FailedParse item) onCopy;
   final bool selected;
   final bool selecting;
@@ -936,6 +1148,7 @@ class _FailedParseCard extends StatefulWidget {
     required this.retrying,
     required this.formattedTimestamp,
     required this.onRetry,
+    required this.onTeach,
     required this.onCopy,
     required this.selected,
     required this.selecting,
@@ -1184,12 +1397,12 @@ class _FailedParseCardState extends State<_FailedParseCard> {
         curve: Curves.easeOut,
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.primaryLight.withValues(alpha: 0.06)
+              ? AppColors.accent(context).withValues(alpha: 0.06)
               : AppColors.cardColor(context),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected
-                ? AppColors.primaryLight.withValues(alpha: 0.5)
+                ? AppColors.accent(context).withValues(alpha: 0.5)
                 : AppColors.borderColor(context),
             width: isSelected ? 1.5 : 1,
           ),
@@ -1210,7 +1423,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                           : AppIcons.add_circle_outline,
                       size: 20,
                       color: isSelected
-                          ? AppColors.primaryLight
+                          ? AppColors.accent(context)
                           : AppColors.textTertiary(context),
                     ),
                   ),
@@ -1319,10 +1532,17 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
+                  if (CustomPatternConstants.enabled)
+                    _QuickAction(
+                      label: context.l10nText('Teach Totals'),
+                      icon: AppIcons.school_rounded,
+                      color: AppColors.accent(context),
+                      onTap: widget.onTeach,
+                    ),
                   _QuickAction(
                     label: context.l10nText('Share to Telegram'),
                     icon: Icons.share_outlined,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                     onTap: _shareToTelegram,
                   ),
                   if (_numberIndices.isNotEmpty &&
@@ -1337,7 +1557,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                     _QuickAction(
                       label: context.l10nText('Unscramble all'),
                       icon: AppIcons.visibility_outlined,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                       onTap: _unscrambleAll,
                     ),
                 ],
@@ -1376,7 +1596,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                 ),
                 if (!widget.selecting)
                   Material(
-                    color: AppColors.primaryLight.withValues(alpha: 0.1),
+                    color: AppColors.accent(context).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(8),
@@ -1392,7 +1612,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                             Icon(
                               AppIcons.refresh,
                               size: 15,
-                              color: AppColors.primaryLight,
+                              color: AppColors.accent(context),
                             ),
                             const SizedBox(width: 5),
                             Text(
@@ -1400,7 +1620,7 @@ class _FailedParseCardState extends State<_FailedParseCard> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.primaryLight,
+                                color: AppColors.accent(context),
                               ),
                             ),
                           ],
@@ -1771,7 +1991,7 @@ class _BankLogo extends StatelessWidget {
           ? Icon(
               AppIcons.account_balance_rounded,
               size: size * 0.52,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
             )
           : Padding(
               padding: EdgeInsets.all(size * 0.18),
@@ -1782,8 +2002,9 @@ class _BankLogo extends StatelessWidget {
                   return Icon(
                     AppIcons.account_balance_rounded,
                     size: size * 0.52,
-                    color:
-                        darkForeground ? Colors.white : AppColors.primaryLight,
+                    color: darkForeground
+                        ? Colors.white
+                        : AppColors.accent(context),
                   );
                 },
               ),

@@ -274,7 +274,7 @@ class _IosFormInput extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _iosPrimary, width: 2),
+          borderSide: BorderSide(color: AppColors.accent(context), width: 2),
         ),
       ),
     );
@@ -370,7 +370,7 @@ class _IosValueRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: AppColors.primaryLight),
+            Icon(icon, size: 18, color: AppColors.accent(context)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -457,7 +457,7 @@ class _IosSearchField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _iosPrimary, width: 2),
+          borderSide: BorderSide(color: AppColors.accent(context), width: 2),
         ),
       ),
     );
@@ -627,11 +627,11 @@ class _IosSharedChip extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
         decoration: BoxDecoration(
           color: active
-              ? const Color(0xFF6366F1).withValues(alpha: 0.08)
+              ? AppColors.accent(context).withValues(alpha: 0.08)
               : cardColor,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: active ? _iosPrimary : borderColor,
+            color: active ? AppColors.accent(context) : borderColor,
           ),
         ),
         child: Row(
@@ -690,8 +690,8 @@ class _IosTextAction extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: Text(
           context.l10nText(label),
-          style: const TextStyle(
-            color: _iosPrimary,
+          style: TextStyle(
+            color: AppColors.accent(context),
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -730,10 +730,15 @@ class _IosFormSubmit extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: Ink(
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [_iosPrimary, _iosPrimaryLight],
+                  colors: AppColors.isDark(context)
+                      ? [
+                          AppColors.accentFill(context),
+                          AppColors.accentFill(context),
+                        ]
+                      : const [_iosPrimary, _iosPrimaryLight],
                 ),
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -746,27 +751,27 @@ class _IosFormSubmit extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (isBusy) ...[
-                      const SizedBox(
+                      SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: AppColors.onAccent(context),
                         ),
                       ),
                       const SizedBox(width: 8),
                     ],
                     Text(
                       context.l10nText(label),
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.onAccent(context),
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     if (!isBusy && icon != null) ...[
                       const SizedBox(width: 8),
-                      Icon(icon, size: 18, color: Colors.white),
+                      Icon(icon, size: 18, color: AppColors.onAccent(context)),
                     ],
                   ],
                 ),

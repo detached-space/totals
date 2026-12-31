@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:totals/utils/account_number.dart';
+
 class Account {
   final String accountNumber;
   final int bank; // Mapped to 'bank' in JSON
@@ -37,6 +39,10 @@ class Account {
     this.isDormant = false,
     this.isDefault = false,
   });
+
+  /// Whether somebody else can send money to it with this number. It can be
+  /// the way an SMS shows it, "5107******011", or just the last digits.
+  bool get hasWholeNumber => isWholeAccountNumber(accountNumber);
 
   factory Account.fromJson(Map<String, dynamic> json) {
     return Account(

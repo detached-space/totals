@@ -76,7 +76,8 @@ class TelegramBackupScheduler {
     } catch (error) {
       if (kDebugMode) {
         debugPrint(
-          'debug: Failed to sync Telegram backup schedule: $error',
+          'debug: Failed to sync Telegram backup schedule: '
+          '${error.runtimeType}',
         );
       }
     }
@@ -104,7 +105,8 @@ class TelegramBackupScheduler {
     } catch (error) {
       if (kDebugMode) {
         debugPrint(
-          'debug: Failed to request Telegram backup after summary: $error',
+          'debug: Failed to request Telegram backup after summary: '
+          '${error.runtimeType}',
         );
       }
     }

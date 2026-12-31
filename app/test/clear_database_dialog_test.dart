@@ -87,6 +87,7 @@ void main() {
       'Auto-categorization rules',
       'Loans and debts',
       'Failed message diagnostics',
+      "What you've taught",
     ]) {
       await tester.scrollUntilVisible(
         find.text(title),

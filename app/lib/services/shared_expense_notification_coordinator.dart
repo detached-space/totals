@@ -68,7 +68,7 @@ class SharedExpenseNotificationCoordinator {
 
       unawaited(_refreshGroupsAndSubscriptions());
     } catch (error, stackTrace) {
-      _sharedExpenseNotificationLog('start failed: $error');
+      _sharedExpenseNotificationLog('start failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     }
   }
@@ -165,7 +165,9 @@ class SharedExpenseNotificationCoordinator {
     _groupListSubscription = _repository.watchGroupListRealtime().listen(
       (_) => _refreshGroupsAndSubscriptions(),
       onError: (Object error, StackTrace stackTrace) {
-        _sharedExpenseNotificationLog('group list stream failed: $error');
+        _sharedExpenseNotificationLog(
+          'group list stream failed: ${error.runtimeType}',
+        );
         if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
         _groupListSubscription = null;
         _scheduleGroupListReconnect();
@@ -192,7 +194,9 @@ class SharedExpenseNotificationCoordinator {
       final groups = await _repository.refreshGroups();
       _syncGroupSubscriptions(groups);
     } catch (error, stackTrace) {
-      _sharedExpenseNotificationLog('group refresh failed: $error');
+      _sharedExpenseNotificationLog(
+        'group refresh failed: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     } finally {
       _refreshingGroups = false;
@@ -241,7 +245,9 @@ class SharedExpenseNotificationCoordinator {
     final subscription = _repository.watchGroupRealtime(groupId).listen(
       _handleGroupUpdated,
       onError: (Object error, StackTrace stackTrace) {
-        _sharedExpenseNotificationLog('group stream failed: $error');
+        _sharedExpenseNotificationLog(
+          'group stream failed: ${error.runtimeType}',
+        );
         if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
         _groupSubscriptions.remove(groupId);
         if (error is TotalsEngineException && error.statusCode == 403) {
@@ -287,7 +293,8 @@ class SharedExpenseNotificationCoordinator {
         _myPublicKey = await _repository.myPublicKey();
       } catch (error) {
         _sharedExpenseNotificationLog(
-            'notifyForUnseenActivities pubkey load failed: $error');
+          'notifyForUnseenActivities pubkey load failed: ${error.runtimeType}',
+        );
         return;
       }
     }
@@ -311,7 +318,8 @@ class SharedExpenseNotificationCoordinator {
         _myPublicKey = await _repository.myPublicKey();
       } catch (error) {
         _sharedExpenseNotificationLog(
-            'notifyForActivityIds pubkey load failed: $error');
+          'notifyForActivityIds pubkey load failed: ${error.runtimeType}',
+        );
         return;
       }
     }
@@ -335,7 +343,8 @@ class SharedExpenseNotificationCoordinator {
         await previous;
       } catch (error, stackTrace) {
         _sharedExpenseNotificationLog(
-          'previous notification pass failed for group=$groupId: $error',
+          'previous notification pass failed for group=$groupId: '
+          '${error.runtimeType}',
         );
         if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       }

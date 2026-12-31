@@ -102,4 +102,8 @@ class AppIcons {
   static const IconData shield_check = PhosphorIconsRegular.shieldCheck;
   static const IconData code_rounded = PhosphorIconsRegular.code;
   static const IconData cloud_download = PhosphorIconsRegular.cloudArrowDown;
+  static const IconData school_rounded = PhosphorIconsRegular.graduationCap;
+  static const IconData lightbulb = PhosphorIconsFill.lightbulb;
+  static const IconData south_west = PhosphorIconsRegular.arrowDownLeft;
+  static const IconData north_east = PhosphorIconsRegular.arrowUpRight;
 }

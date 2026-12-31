@@ -4,6 +4,9 @@ import 'dart:ui';
 import 'package:another_telephony/telephony.dart';
 import 'package:flutter/foundation.dart';
 import 'package:totals/models/bank.dart';
+import 'package:totals/constants/custom_patterns.dart';
+import 'package:totals/models/custom_sms_pattern.dart';
+import 'package:totals/models/sms_pattern.dart';
 import 'package:totals/services/sms_config_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/utils/pattern_parser.dart';
@@ -27,9 +30,16 @@ import 'package:totals/services/background_refresh_signal_service.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/services/widget_service.dart';
 import 'package:totals/repositories/profile_repository.dart';
+import 'package:totals/repositories/custom_sms_pattern_repository.dart';
+import 'package:totals/repositories/ignored_sms_kind_repository.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/utils/bank_sender_matcher.dart';
+import 'package:totals/services/sms_payment_importer.dart';
+import 'package:totals/services/sms_inbox.dart';
+import 'package:totals/utils/ignored_sms_kinds.dart';
+import 'package:totals/utils/paired_sms.dart';
 import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/sms_message_classifier.dart';
 import 'package:totals/utils/transaction_duplicate_detector.dart';
@@ -50,13 +60,19 @@ class ParseResult {
   final Transaction? transaction;
   final String? reason;
 
+  /// The saved payment that the message was joined to, as the second SMS
+  /// about it. The status is [ParseStatus.duplicate] then: nothing new came in.
+  final Transaction? joinedTo;
+
   const ParseResult({
     required this.status,
     this.transaction,
     this.reason,
+    this.joinedTo,
   });
 
-  bool get isResolved => status == ParseStatus.success;
+  /// Whether the message is dealt with, so there's nothing left to report.
+  bool get isResolved => status == ParseStatus.success || joinedTo != null;
 }
 
 class TodaySmsSyncResult {
@@ -87,24 +103,21 @@ onBackgroundMessage(SmsMessage message) async {
   try {
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
-
-    print("debug: BG: Handler started.");
-
-    final String? address = message.address;
-    print("debug: BG: Address: '$address'");
-
-    final String? body = message.body;
-    if (body == null) {
-      print("debug: BG: Body is null. Exiting.");
-      return;
+    if (CustomPatternConstants.enabled !=
+        await CustomPatternConstants.load(reload: true)) {
+      SmsService.invalidateBankCache();
     }
 
-    print("debug: BG: Checking if relevant...");
+    // Never print an SMS, who sent it or what was read from it, here or
+    // anywhere: the phone's log can be read by others, also in a release.
+    final String? address = message.address;
+    final String? body = message.body;
+    if (body == null) return;
+
     if (await SmsService.isRelevantMessage(
       address,
       allowRemoteBankFetch: false,
     )) {
-      print("debug: BG: Message IS relevant. Processing...");
       final receivedAt = message.date == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(message.date!);
@@ -118,12 +131,9 @@ onBackgroundMessage(SmsMessage message) async {
       if (transaction != null) {
         BackgroundRefreshSignalService.notifyDataChanged();
       }
-      print("debug: BG: Processing finished.");
-    } else {
-      print("debug: BG: Message NOT relevant.");
     }
   } catch (e, stack) {
-    print("debug: BG: CRITICAL ERROR: $e");
+    print("debug: BG: CRITICAL ERROR: ${e.runtimeType}");
     print(stack);
   }
 }
@@ -136,6 +146,13 @@ class SmsService {
   static Future<void> _transactionNotificationTurn = Future<void>.value();
   static List<Bank>? _cachedBanks;
   static bool _cachedBanksLoadedWithRemoteFetch = false;
+  static DateTime? _cachedBanksLoadedAt;
+
+  /// Goes up each time the cached banks are dropped.
+  static int _bankCacheGeneration = 0;
+  static IgnoredSmsKinds? _ignoredKinds;
+  static DateTime? _ignoredKindsLoadedAt;
+  static const Duration _bankCacheMissRefresh = Duration(minutes: 1);
   static const String _atmCashCutoffPrefPrefix =
       'atm_cash_transfer_cutoff_iso_profile_';
   static const String _lastSmsCatchupPrefPrefix =
@@ -167,7 +184,8 @@ class SmsService {
           await AccountOwnershipService.instance.runPendingMigration();
         } catch (error) {
           debugPrint(
-            'debug: Pending account ownership migration failed: $error',
+            'debug: Pending account ownership migration failed: '
+            '${error.runtimeType}',
           );
         }
       }());
@@ -177,7 +195,6 @@ class SmsService {
   }
 
   void _handleForegroundMessage(SmsMessage message) async {
-    print("debug: Foreground message from ${message.address}: ${message.body}");
     if (message.body == null) return;
 
     try {
@@ -196,7 +213,7 @@ class SmsService {
         }
       }
     } catch (e) {
-      print("debug: Error processing foreground message: $e");
+      print("debug: Error processing foreground message: ${e.runtimeType}");
     }
   }
 
@@ -296,7 +313,9 @@ class SmsService {
     int skipped = 0;
     int errors = 0;
 
-    for (final message in messages) {
+    // Oldest first, the way they would have arrived: the second SMS about a
+    // payment finds the first one, and the newest balance is stored last.
+    for (final message in messages.reversed) {
       final body = message.body;
       final address = message.address;
       if (body == null || address == null) {
@@ -342,7 +361,7 @@ class SmsService {
         }
       } catch (e) {
         errors++;
-        print("debug: Error processing SMS: $e");
+        print("debug: Error processing SMS: ${e.runtimeType}");
       }
     }
 
@@ -374,17 +393,60 @@ class SmsService {
     String? address, {
     bool allowRemoteFetch = true,
   }) async {
-    if (address == null) return null;
+    final (bank, _) = await _relevantBankAmong(
+      address,
+      allowRemoteFetch: allowRemoteFetch,
+    );
+    return bank;
+  }
+
+  /// The bank [address] belongs to, with the list of banks it was looked up
+  /// in. A caller that goes on working with the banks uses this list: the
+  /// cached one is dropped whenever a bank or sender is taught, which can
+  /// happen while a message is on its way through.
+  static Future<(Bank?, List<Bank>)> _relevantBankAmong(
+    String? address, {
+    bool allowRemoteFetch = true,
+  }) async {
+    if (address == null) return (null, const <Bank>[]);
 
     // Fetch banks from database (with static caching)
-    if (_cachedBanks == null ||
+    var banks = _cachedBanks;
+    if (banks == null ||
         (allowRemoteFetch && !_cachedBanksLoadedWithRemoteFetch)) {
-      _cachedBanks =
-          await _bankConfigService.getBanks(allowRemoteFetch: allowRemoteFetch);
-      _cachedBanksLoadedWithRemoteFetch = allowRemoteFetch;
+      banks = await _loadBanksIntoCache(allowRemoteFetch: allowRemoteFetch);
     }
 
-    return findBestBankForSenderAddress(address, _cachedBanks!);
+    final bank = findBestBankForSenderAddress(address, banks);
+    if (bank != null) return (bank, banks);
+
+    // The background SMS isolate keeps its cache, so a sender taught in the
+    // app after it loaded would stay unknown. Re-read the banks on a miss, at
+    // most once a minute.
+    final loadedAt = _cachedBanksLoadedAt;
+    if (loadedAt != null &&
+        DateTime.now().difference(loadedAt) < _bankCacheMissRefresh) {
+      return (null, banks);
+    }
+    banks = await _loadBanksIntoCache(allowRemoteFetch: false);
+    return (findBestBankForSenderAddress(address, banks), banks);
+  }
+
+  /// Reads the banks, and keeps them at hand unless the cache was dropped
+  /// while they were being read: something was taught meanwhile, and this
+  /// list may be from before it.
+  static Future<List<Bank>> _loadBanksIntoCache({
+    required bool allowRemoteFetch,
+  }) async {
+    final generation = _bankCacheGeneration;
+    final banks =
+        await _bankConfigService.getBanks(allowRemoteFetch: allowRemoteFetch);
+    if (generation == _bankCacheGeneration) {
+      _cachedBanks = banks;
+      if (allowRemoteFetch) _cachedBanksLoadedWithRemoteFetch = true;
+      _cachedBanksLoadedAt = DateTime.now();
+    }
+    return banks;
   }
 
   static double sanitizeAmount(String? raw) {
@@ -434,71 +496,226 @@ class SmsService {
     );
   }
 
-  static bool _looksLikeTransactionMessage(String messageBody) {
+  /// Drops the cached bank list so a bank or sender added while teaching a
+  /// pattern is recognized without restarting the app.
+  static void invalidateBankCache() {
+    _cachedBanks = null;
+    _cachedBanksLoadedWithRemoteFetch = false;
+    _cachedBanksLoadedAt = null;
+    _bankCacheGeneration++;
+  }
+
+  /// Drops the cached kinds of messages the user said aren't payments.
+  static void invalidateIgnoredKinds() {
+    _ignoredKinds = null;
+    _ignoredKindsLoadedAt = null;
+  }
+
+  /// What the user said isn't a payment. Re-read at most once a minute, for
+  /// the background SMS isolate.
+  static Future<IgnoredSmsKinds> _knownIgnoredKinds() async {
+    final loadedAt = _ignoredKindsLoadedAt;
+    if (_ignoredKinds == null ||
+        loadedAt == null ||
+        DateTime.now().difference(loadedAt) >= _bankCacheMissRefresh) {
+      try {
+        _ignoredKinds = IgnoredSmsKinds(await IgnoredSmsKindRepository().getAll());
+      } catch (e) {
+        debugPrint(
+          'debug: Error loading ignored message kinds: ${e.runtimeType}',
+        );
+        _ignoredKinds = IgnoredSmsKinds.none;
+      }
+      _ignoredKindsLoadedAt = DateTime.now();
+    }
+    return _ignoredKinds!;
+  }
+
+  /// Whether the user said messages like this one aren't payments.
+  static Future<bool> _isIgnoredKind(
+    Bank bank,
+    String address,
+    String body,
+  ) async =>
+      (await _knownIgnoredKinds()).match(
+        scope: IgnoredSmsKinds.scopeFor(address, bank),
+        address: address,
+        body: body,
+      ) !=
+      null;
+
+  /// The same for a message that the user's own answers read as [details], by
+  /// the rule of the imports: see [IgnoredSmsKinds.keepsOut].
+  static Future<bool> _isPutAway(
+    Bank bank,
+    String address,
+    String body,
+    Map<String, dynamic> details,
+  ) async {
+    final kinds = await _knownIgnoredKinds();
+    if (kinds.isEmpty && !SmsMessageClassifier.isVerification(body)) {
+      return false;
+    }
+    final regex = details[PatternParser.patternDetail];
+    final taught = await CustomSmsPatternRepository().getPatterns(
+      bankId: bank.id,
+    );
+    return kinds.keepsOut(
+      taught: taught.where((pattern) => pattern.regex == regex).firstOrNull,
+      address: address,
+      body: body,
+    );
+  }
+
+  /// For teaching a bank: whether a message looks like money moving, by its
+  /// wording or, in any language, by its shape.
+  static bool looksLikeTransactionMessage(String messageBody) {
+    if (SmsMessageClassifier.isVerification(messageBody)) return false;
+    return _hasPaymentWording(messageBody) ||
+        _looksLikePaymentByShape(messageBody);
+  }
+
+  /// Whether a message no pattern read is worth reporting as a payment
+  /// Totals couldn't read.
+  ///
+  /// A bank with built-in patterns needs a payment word, as it always has:
+  /// its balance replies, rate updates and reminders have amounts and
+  /// account numbers too, and nobody asked to hear about those. A bank read
+  /// only by what the user taught may write in any language, so there the
+  /// shape counts as well; "It's not a payment" silences a kind for good.
+  @visibleForTesting
+  static bool looksLikeUnreadPayment(
+    String messageBody, {
+    required bool bankHasBuiltInPatterns,
+  }) {
+    if (SmsMessageClassifier.isVerification(messageBody)) return false;
+    if (_hasPaymentWording(messageBody)) return true;
+    return !bankHasBuiltInPatterns && _looksLikePaymentByShape(messageBody);
+  }
+
+  /// Whether "Was this a transaction?" comes up for a message of [bankId] that
+  /// nothing reads. Not for the two notices that Telebirr sends besides the
+  /// SMS about the payment.
+  static bool asksAbout(
+    String messageBody, {
+    required int bankId,
+    required bool bankHasBuiltInPatterns,
+  }) {
+    final isNotice = bankId == 6 &&
+        (SmsMessageClassifier.isTelebirrAtmAuthorization(messageBody) ||
+            SmsMessageClassifier.isTelebirrAirtimeReceipt(messageBody));
+    return !isNotice &&
+        looksLikeUnreadPayment(
+          messageBody,
+          bankHasBuiltInPatterns: bankHasBuiltInPatterns,
+        );
+  }
+
+  /// A payment word ("debited", "received") together with an amount.
+  static bool _hasPaymentWording(String messageBody) {
     final normalized =
         messageBody.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
     if (normalized.isEmpty) return false;
 
-    const transactionKeywords = <String>[
-      'debited',
-      'credited',
-      'deposit',
-      'withdraw',
-      'withdrawal',
-      'transfer',
-      'transferred',
-      'payment',
-      'paid',
-      'purchase',
-      'received',
-      'sent',
-      'spent',
-      'cash out',
-      'cashout',
-      'atm',
-      'trx',
-      'txn',
-      'transaction',
-    ];
-    const supportingKeywords = <String>[
-      'balance',
-      'amount',
-      'amt',
-      'available balance',
-      'ref',
-      'reference',
-      'account',
-      'ac',
-      'a/c',
-      'card',
-      'merchant',
-      'pos',
-      'wallet',
-      'etb',
-      'birr',
-      'br',
-    ];
-
-    final hasTransactionKeyword = _containsAny(normalized, transactionKeywords);
-    final hasSupportingKeyword = _containsAny(normalized, supportingKeywords);
+    final hasTransactionKeyword = _transactionKeyword.hasMatch(normalized);
+    final hasSupportingKeyword = _supportingKeyword.hasMatch(normalized);
     final hasMonetaryAmount = RegExp(
       r'(?:etb|birr|br)\s*\d|\d[\d,]*(?:\.\d{1,2})?\s*(?:etb|birr|br)',
       caseSensitive: false,
     ).hasMatch(messageBody);
+    // "credited with 5000": no currency word, but the number sits where the
+    // amount goes.
+    final saysAmount = _amountAfterPaymentWord.hasMatch(normalized);
 
-    return hasTransactionKeyword && (hasSupportingKeyword || hasMonetaryAmount);
+    // Failures ("insufficient balance for the requested transaction") and
+    // codes have the words but no amount.
+    return hasTransactionKeyword &&
+        (hasSupportingKeyword || hasMonetaryAmount || saysAmount) &&
+        (saysAmount || _moneyAmount.hasMatch(messageBody));
+  }
+
+  static final RegExp _transactionKeyword = _wordStartPattern(const [
+    'debited', 'credited', 'deposit', 'withdraw', 'withdrawal', 'transfer', //
+    'transferred', 'payment', 'paid', 'purchase', 'received', 'sent', 'spent',
+    'cash out', 'cashout', 'atm', 'trx', 'txn', 'transaction',
+  ]);
+  static final RegExp _supportingKeyword = _wordStartPattern(const [
+    'balance', 'amount', 'amt', 'available balance', 'ref', 'reference', //
+    'account', 'ac', 'a/c', 'card', 'merchant', 'pos', 'wallet', 'etb',
+    'birr', 'br',
+  ]);
+
+  /// Any of [words] where a word starts, so "sent" counts in "you sent" but
+  /// not in "consent", and "br" in "Br 500" but not in "telebirr".
+  static RegExp _wordStartPattern(List<String> words) =>
+      RegExp('(?<![a-z])(?:${words.map(RegExp.escape).join('|')})');
+
+  // An amount with cents, but not a date like 27.10.2026; a period that ends
+  // the sentence is fine, and so is the one in "Br.500.00".
+  static const String _centsAmount =
+      r'(?<!\d)(?<!\d[.,])\d[\d,]*\.\d{2}(?!\d|\.\d)';
+  static final RegExp _decimalAmount = RegExp(_centsAmount);
+  // "Br" after a number only as a whole word: "500 Br", not "5 branches". The
+  // same goes for a currency before a period, a colon or a sign ("Br.500",
+  // "ETB: 500", "ETB -500"): "telebirr. 24 hours" isn't an amount. A period
+  // with a space after it can end the sentence ("... in ETB. 10 winners every
+  // week"), so there it takes a short form and three digits: "ETB. 500".
+  static final RegExp _moneyAmount = RegExp(
+    '$_centsAmount'
+    r'|(?:etb|birr|br|ብር)\s*\d[\d,]*(?:\.\d+)?'
+    r'|(?<![a-z\u1200-\u137f])(?:etb|birr|br|ብር)'
+    r'(?:[.:][-+]?|:\s+[-+]?|\s*[-+])\d'
+    r'|(?<![a-z])(?:etb|br)\.\s+\d[\d,]*\d\d(?![\d%/:])'
+    r'|\d[\d,]*(?:\.\d+)?\s*(?:etb|birr|br\b|ብር)',
+    caseSensitive: false,
+  );
+  // A plain number where the amount goes, for messages with no currency
+  // word, or one with a period ("received ETB. 50 from"): right after a
+  // payment word ("credited with 5000", "payment of 2,500", "Amount: 5000"),
+  // and followed by the end of the sentence or a word like "to" or "from".
+  // So not a count of something else ("received 150 Min", "sent 2 messages"),
+  // a time or a date, and not a phone or account number (more than seven
+  // digits in a row). Read on lowercase text with single spaces.
+  static final RegExp _amountAfterPaymentWord = RegExp(
+    r'(?<![a-z])(?:'
+    r'(?:debited|credited|received|sent|paid|withdrawn|withdrew|deposited'
+    r'|transferred|transfered|spent)'
+    r'(?: (?:with|by|of|an|a|the|amount|sum|total)){0,4} '
+    r'|(?:payment|deposit|withdrawal|transfer|purchase|transaction) of '
+    r'|(?:amount|amt)(?: of| ?[:=-])? ?'
+    r')(?:(?:etb|birr|br)\. ?)?'
+    r'(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d+)?(?![\d.,]?\d)'
+    r'(?: ?$| ?[.,;!)\]]| (?:to|from|on|at|by|for|in|into|via|and|with|using'
+    r'|through|as|has|have|is|was|ref|reference|txn|trx|transaction|your'
+    r'|available|current|balance|bal|successfully|dated|date)(?![a-z]))',
+  );
+  static final RegExp _maskedAccountNumber =
+      RegExp(r'\d+[*xX]{2,}\d+|[*xX]{3,}\d{3,}');
+  static final RegExp _transactionCode =
+      RegExp(r'\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{8,}\b');
+
+  /// Payment messages in any language, by their shape: two amounts with
+  /// cents (the amount and a balance or fee), or an amount with a hidden
+  /// account number or a transaction code. Round amounts alone don't count:
+  /// promotions are full of them ("ከ100 ብር ጀምሮ ... እስከ 10,000 ብር").
+  static bool _looksLikePaymentByShape(String messageBody) {
+    if (_decimalAmount.allMatches(messageBody).length >= 2) return true;
+    if (!_moneyAmount.hasMatch(messageBody)) return false;
+    return _maskedAccountNumber.hasMatch(messageBody) ||
+        _transactionCode.hasMatch(messageBody);
+  }
+
+  /// Whether "Was this a transaction?" can be asked: it's switched on, and
+  /// the phone lets Totals show notifications.
+  static Future<bool> _canAskAboutUnread() async {
+    final enabled = await NotificationSettingsService.instance
+        .isFailedParseReviewNotificationsEnabled();
+    return enabled && !await NotificationService.instance.areBlocked();
   }
 
   static Future<bool> _hasRegisteredAccountForBank(int bankId) async {
     final accounts = await AccountRepository().getAccounts();
     return accounts.any((account) => account.bank == bankId);
-  }
-
-  static bool _containsAny(String text, List<String> values) {
-    for (final value in values) {
-      if (text.contains(value)) return true;
-    }
-    return false;
   }
 
   static String _normalizeSmsComparisonText(String value) {
@@ -567,7 +784,7 @@ class SmsService {
 
     var score = 0;
     if (sameSender) score += 40;
-    if (_looksLikeTransactionMessage(body)) score += 20;
+    if (looksLikeTransactionMessage(body)) score += 20;
     if (body.length > originalBody.length) score += 10;
     score += 20 -
         ((distanceMs / _canonicalInboxLookupWindow.inMilliseconds) * 20)
@@ -691,24 +908,32 @@ class SmsService {
     return null;
   }
 
-  static Future<void> _saveUpdatedAccountBalance(
-    AccountRepository accRepo,
-    Account account,
-    double newBalance,
-  ) async {
-    final updated = Account(
-      accountNumber: account.accountNumber,
-      bank: account.bank,
-      balance: newBalance,
-      accountHolderName: account.accountHolderName,
-      settledBalance: account.settledBalance,
-      pendingCredit: account.pendingCredit,
-      profileId: account.profileId,
-      smsSubscriptionId: account.smsSubscriptionId,
+  /// Stores the balances again after a saved payment changed: it got its
+  /// balance, or it went to another account and took it along.
+  static Future<void> _storeBalancesAfterChange(
+    Transaction before,
+    Transaction now, {
+    required Bank bank,
+    required List<Account> accounts,
+  }) async {
+    final owners = <String?>{
+      for (final version in <Transaction>[before, now])
+        resolveTransactionOwnership(
+          transaction: version,
+          bank: bank,
+          accounts: accounts,
+        )?.accountNumber,
+    };
+    if (owners.length == 1 && before.currentBalance == now.currentBalance) {
+      return;
+    }
+    await AccountOwnershipService.instance.refreshStoredBalances(
+      bankId: bank.id,
+      before: <Transaction>[before],
     );
-    await accRepo.saveAccount(updated);
-    print("debug: Account balance updated for ${account.accountHolderName}");
   }
+
+  static final RegExp _atmWord = RegExp(r'(?<![a-z])atms?(?![a-z])');
 
   static bool _isAtmWithdrawal(
     Map<String, dynamic> details,
@@ -717,13 +942,18 @@ class SmsService {
     final type = (details['type'] ?? '').toString().toUpperCase();
     if (type != 'DEBIT') return false;
 
-    final description =
-        (details['patternDescription'] as String?)?.toLowerCase();
-    if (description != null && description.contains('atm')) {
+    final normalizedBody = messageBody.toLowerCase();
+    final description = details['patternDescription'] as String? ?? '';
+    // A built-in pattern has a title, but a taught one is described by the
+    // words of its message, and "atm" is in "ATM card fee" and in "Fatma".
+    if (description.startsWith(CustomSmsPattern.descriptionPrefix)) {
+      return _atmWord.hasMatch(normalizedBody) &&
+          normalizedBody.contains('withdraw');
+    }
+    if (description.toLowerCase().contains('atm')) {
       return true;
     }
 
-    final normalizedBody = messageBody.toLowerCase();
     return normalizedBody.contains('atm') &&
         normalizedBody.contains('withdraw');
   }
@@ -751,11 +981,7 @@ class SmsService {
     final bankId = withdrawal.bankId;
     if (bankId == null || bankId == CashConstants.bankId) return;
 
-    if (await _isWithdrawalBeforeCashCutoff(withdrawal)) {
-      print(
-          "debug: Skipping historical ATM cash transfer for ${withdrawal.reference}");
-      return;
-    }
+    if (await _isWithdrawalBeforeCashCutoff(withdrawal)) return;
 
     final cashReference = CashConstants.buildAtmReference(withdrawal.reference);
     if (existingTransactions.any((t) => t.reference == cashReference)) {
@@ -907,42 +1133,37 @@ class SmsService {
     );
   }
 
+  /// The payment that was saved from this very SMS.
   static Transaction? _findSmsSourceDuplicate(
-    Map<String, dynamic> details,
+    SmsReading reading,
+    String body,
     List<Transaction> existingTransactions,
   ) {
-    final sourceType = details['sourceType']?.toString().trim();
-    if (sourceType != SmsTransactionSource.smsType) return null;
+    final own = reading.payment;
+    if (own.sourceType != SmsTransactionSource.smsType) return null;
+    final messageId = own.sourceMessageId?.trim() ?? '';
+    final fingerprint = own.sourceFingerprint?.trim() ?? '';
 
-    final sourceMessageId = details['sourceMessageId']?.toString().trim();
-    final sourceFingerprint = details['sourceFingerprint']?.toString().trim();
-    final hasMessageId = sourceMessageId != null && sourceMessageId.isNotEmpty;
-    final hasFingerprint =
-        sourceFingerprint != null && sourceFingerprint.isNotEmpty;
-    if (!hasMessageId && !hasFingerprint) return null;
-
+    final sameWords = <Transaction>[];
     for (final transaction in existingTransactions) {
       if (transaction.sourceType != SmsTransactionSource.smsType) continue;
-
-      if (hasFingerprint &&
-          transaction.sourceFingerprint == sourceFingerprint) {
+      final saved = transaction.sourceFingerprint?.trim() ?? '';
+      final isSameText = fingerprint.isNotEmpty && saved == fingerprint;
+      // Another phone gives the same id to another SMS.
+      if (messageId.isNotEmpty &&
+          transaction.sourceMessageId == messageId &&
+          transaction.bankId == own.bankId &&
+          (isSameText ||
+              (saved.isEmpty &&
+                  SmsTransactionSource.containsAmount(
+                      body, transaction.amount)))) {
         return transaction;
       }
-
-      if (!hasMessageId || transaction.sourceMessageId != sourceMessageId) {
-        continue;
-      }
-
-      final existingFingerprint = transaction.sourceFingerprint?.trim();
-      if (!hasFingerprint ||
-          existingFingerprint == null ||
-          existingFingerprint.isEmpty ||
-          existingFingerprint == sourceFingerprint) {
-        return transaction;
-      }
+      if (isSameText) sameWords.add(transaction);
     }
-
-    return null;
+    // A plain message about the rent has the same words every month.
+    return closestInTime(reading, sameWords) ??
+        (reading.canRepeat ? null : sameWords.firstOrNull);
   }
 
   static Future<void> _captureTransactionSourceSms({
@@ -951,11 +1172,17 @@ class SmsService {
     required String senderAddress,
     required DateTime? receivedAt,
     required int? messageId,
+    bool onlyIfMissing = false,
   }) async {
     final reference = transactionReference.trim();
     if (reference.isEmpty || body.trim().isEmpty) return;
+    final repository = TransactionSourceSmsRepository();
     try {
-      await TransactionSourceSmsRepository().upsert(
+      if (onlyIfMissing &&
+          await repository.getForTransaction(reference) != null) {
+        return;
+      }
+      await repository.upsert(
         TransactionSourceSms(
           transactionReference: reference,
           body: body,
@@ -966,9 +1193,233 @@ class SmsService {
       );
     } catch (error) {
       debugPrint(
-        'debug: Could not retain source SMS for $reference: $error',
+        'debug: Could not retain a source SMS: ${error.runtimeType}',
       );
     }
+  }
+
+  static Future<void> _saveTurn = Future<void>.value();
+
+  /// Runs [action] once all earlier ones are done. A bank's two SMS about one
+  /// payment can arrive in the same moment, and the second has to find what
+  /// the first one saved.
+  static Future<T> _oneAtATime<T>(Future<T> Function() action) async {
+    final previousTurn = _saveTurn;
+    final currentTurn = Completer<void>();
+    _saveTurn = currentTurn.future;
+    try {
+      await previousTurn;
+      return await action();
+    } finally {
+      currentTurn.complete();
+    }
+  }
+
+  /// The payment that came from this very SMS, when the text differs only by
+  /// its spaces: a long one can lose a space when its parts are joined on
+  /// arrival, and the copy in the inbox still has it.
+  static Future<Transaction?> _findCopyWithLostSpace(
+    SmsReading reading,
+    List<Transaction> existingTransactions,
+  ) async {
+    final time = reading.time;
+    if (time == null || reading.textKey == null) return null;
+    final payment = reading.payment;
+    final candidates = <String, Transaction>{
+      for (final transaction in existingTransactions)
+        if (_isSmsPaymentLike(payment, transaction) &&
+            isSameSmsTime(DateTime.tryParse(transaction.time ?? ''), time))
+          transaction.reference: transaction,
+    };
+    final texts = await TransactionSourceSmsRepository()
+        .getForTransactionReferences(candidates.keys);
+    for (final text in texts) {
+      if (smsTextKey(text.body) == reading.textKey) {
+        return candidates[text.transactionReference];
+      }
+    }
+    return null;
+  }
+
+  static bool _isSmsPaymentLike(Transaction payment, Transaction saved) {
+    return saved.sourceType == SmsTransactionSource.smsType &&
+        saved.bankId == payment.bankId &&
+        saved.type == payment.type &&
+        saved.amountMinor == payment.amountMinor;
+  }
+
+  /// Gives a saved [payment] whose message was read once more to its account,
+  /// see [_accountAfterReadingAgain].
+  static Future<void> _assignAfterReadingAgain(
+    Transaction payment,
+    SmsReading reading, {
+    required Account owner,
+    required Bank bank,
+    required List<Account> accounts,
+  }) async {
+    final number = await _accountAfterReadingAgain(
+      payment,
+      reading,
+      owner: owner,
+      bank: bank,
+      accounts: accounts,
+    );
+    final changed = await TransactionRepository().updateTransactionOwnership(
+      reference: payment.reference,
+      ownerAccountNumber: number,
+      ownerAssignmentSource: Transaction.automaticOwnerAssignment,
+      sourceSubscriptionId: reading.payment.sourceSubscriptionId,
+      sourceMessageId: reading.payment.sourceMessageId,
+    );
+    if (!changed) return;
+    await _storeBalancesAfterChange(
+      payment,
+      payment.copyWith(ownerAccountNumber: number),
+      bank: bank,
+      accounts: accounts,
+    );
+  }
+
+  /// The account of a saved [payment] whose message was read once more, now
+  /// that it would go to [owner].
+  ///
+  /// It only moves when the message names its account. The default account is
+  /// just a guess, and of two messages about one payment the other one may be
+  /// the one that knows.
+  static Future<String> _accountAfterReadingAgain(
+    Transaction payment,
+    SmsReading reading, {
+    required Account owner,
+    required Bank bank,
+    required List<Account> accounts,
+  }) async {
+    final current = payment.ownerAccountNumber;
+    final isRegistered = accounts.any(
+      (account) =>
+          account.bank == bank.id &&
+          registeredAccountNumbersMatch(bank, current, account.accountNumber),
+    );
+    if (current == null || !isRegistered) return owner.accountNumber;
+    if (!reading.namesAccount) return current;
+    final joined =
+        await JoinedSmsRepository().joinedReferences(<Transaction>[payment]);
+    return joined.isEmpty ? owner.accountNumber : current;
+  }
+
+  /// Joins a message to the saved payment that it is the second SMS about:
+  /// the payment gets what it lacks, and the message is remembered. Returns
+  /// null when the message is a payment of its own.
+  static Future<ParseResult?> _joinToSavedPayment(
+    SmsReading reading, {
+    required List<Transaction> existingTransactions,
+    required Bank bank,
+    required List<Account> accounts,
+    required List<SmsPattern> patterns,
+    required bool isAtmWithdrawal,
+    required bool skipAutoCategorization,
+    required void Function(Transaction payment) onPaymentChanged,
+  }) async {
+    final repository = JoinedSmsRepository();
+    final rows = await repository.find(reading);
+    if (!CustomPatternConstants.enabled) {
+      // A second SMS already accounted for must not reappear as a payment.
+      return rows.isEmpty
+          ? null
+          : const ParseResult(
+              status: ParseStatus.duplicate, reason: 'Previously joined SMS');
+    }
+
+    Transaction? payment;
+    SmsReading? own;
+    if (rows.isNotEmpty) {
+      // Its payment can be there without what this message says: it was
+      // deleted, and came back from the inbox.
+      payment = existingTransactions
+          .where((transaction) =>
+              rows.any((row) => belongsToJoinedSms(transaction, row)))
+          .firstOrNull;
+      if (payment == null) {
+        return const ParseResult(
+          status: ParseStatus.duplicate,
+          reason: "Second SMS about a payment",
+        );
+      }
+    } else {
+      final match = await _findPairedPayment(
+        reading,
+        existingTransactions: existingTransactions,
+        repository: repository,
+        bank: bank,
+        accounts: accounts,
+        patterns: patterns,
+      );
+      if (match == null) return null;
+      payment = match.payment;
+      own = match.own;
+    }
+
+    final joined = withSecondSms(payment, reading, bank: bank, own: own);
+    final reference = payment.reference;
+    if (!sameSmsPayment(payment, joined) ||
+        !rows.any((row) => row.transactionReference == reference)) {
+      await repository.join(
+        joined,
+        joinedSmsFor(reading, joined),
+        skipAutoCategorization: skipAutoCategorization,
+      );
+      await _storeBalancesAfterChange(
+        payment,
+        joined,
+        bank: bank,
+        accounts: accounts,
+      );
+      if (isAtmWithdrawal) {
+        try {
+          await _createCashTransactionForAtmWithdrawal(
+            joined,
+            existingTransactions,
+          );
+        } catch (e) {
+          print("debug: Error creating cash transfer: ${e.runtimeType}");
+        }
+      }
+      onPaymentChanged(joined);
+    }
+    return ParseResult(
+      status: ParseStatus.duplicate,
+      reason: "Second SMS about a payment",
+      joinedTo: joined,
+    );
+  }
+
+  static Future<SavedSmsPayment?> _findPairedPayment(
+    SmsReading reading, {
+    required List<Transaction> existingTransactions,
+    required JoinedSmsRepository repository,
+    required Bank bank,
+    required List<Account> accounts,
+    required List<SmsPattern> patterns,
+  }) async {
+    // Another bank's payment can have the same number: that's another payment.
+    final sameNumber =
+        await repository.paymentWithNumber(reading, existingTransactions);
+    final candidates = sameNumber != null
+        ? <Transaction>[sameNumber]
+        : possiblePartners(existingTransactions, <SmsReading>[reading]);
+    if (candidates.isEmpty) return null;
+
+    // Neither may have a partner already, this message included.
+    if (sameNumber == null && await repository.hadSecondSms(reading)) {
+      return null;
+    }
+    final joined = await repository.joinedReferences(candidates);
+    final payments = await repository.withOwnMessages(
+      candidates.where((candidate) => !joined.contains(candidate.reference)),
+      bank: bank,
+      accounts: accounts,
+      patterns: patterns,
+    );
+    return findPairedPayment(reading, payments, bank: bank);
   }
 
   static Future<void> _showTransactionNotificationUnlessSelfTransfer(
@@ -989,7 +1440,8 @@ class SmsService {
     Transaction transaction,
   ) async {
     try {
-      final transactions = await TransactionRepository().getTransactions();
+      final transactions =
+          await TransactionRepository().notificationCandidates(transaction);
       final banks = await _bankConfigService.getBanks(allowRemoteFetch: false);
       final accounts = await AccountRepository().getAccounts();
       final categories = await CategoryRepository().getCategories();
@@ -1020,7 +1472,8 @@ class SmsService {
       }
     } catch (error) {
       debugPrint(
-        'debug: Could not check self-transfer notification: $error',
+        'debug: Could not check self-transfer notification: '
+        '${error.runtimeType}',
       );
     }
 
@@ -1086,7 +1539,10 @@ class SmsService {
           }
         }
       } catch (error) {
-        debugPrint('debug: Could not enrich incoming SMS ownership: $error');
+        debugPrint(
+          'debug: Could not enrich incoming SMS ownership: '
+          '${error.runtimeType}',
+        );
       }
     }
 
@@ -1146,15 +1602,17 @@ class SmsService {
     int? sourceMessageId,
     int? sourceSubscriptionId,
   }) async {
-    print("debug: Processing message: $messageBody");
-
-    Bank? bank = await getRelevantBank(
+    final enabledBefore = CustomPatternConstants.enabled;
+    if (enabledBefore != await CustomPatternConstants.load()) {
+      invalidateBankCache();
+    }
+    // This message keeps the list of banks it was matched against: the
+    // cached one can be dropped before the parser gets to it.
+    final (bank, banks) = await _relevantBankAmong(
       senderAddress,
       allowRemoteFetch: allowRemoteBankFetch,
     );
     if (bank == null) {
-      print(
-          "dubg: No bank found for address $senderAddress - skipping processing.");
       return const ParseResult(
         status: ParseStatus.noBank,
         reason: "No matching bank",
@@ -1181,8 +1639,6 @@ class SmsService {
     final hasRegisteredAccount =
         registeredAccounts.any((a) => a.bank == bank.id);
     if (!hasRegisteredAccount) {
-      print(
-          "debug: No registered account for bank ${bank.name} (${bank.id}) - skipping.");
       return const ParseResult(
         status: ParseStatus.unregisteredBank,
         reason: "No registered account for this bank",
@@ -1195,21 +1651,17 @@ class SmsService {
         allowRemoteFetch: allowRemotePatternFetch);
     final relevantPatterns =
         patterns.where((p) => p.bankId == bank.id).toList();
-    print(
-        "debug: Loaded ${relevantPatterns.length} native SMS patterns for ${bank.name}");
     // 2. Parse
-    configService.debugSms(messageBody);
     final cleanedMessageBody = configService.cleanSmsText(messageBody);
     var details = await PatternParser.extractTransactionDetails(
       cleanedMessageBody,
       senderAddress,
       messageDate,
       relevantPatterns,
-      banks: _cachedBanks!,
+      banks: banks,
     );
 
     if (details == null && FallbackSmsParser.isEnabled) {
-      print("debug: Trying fallback SMS parser for ${bank.name}");
       details = await FallbackSmsParser.extractTransactionDetails(
         messageBody: cleanedMessageBody,
         senderAddress: senderAddress,
@@ -1219,7 +1671,6 @@ class SmsService {
     }
 
     if (details == null) {
-      print("debug: No matching pattern found for message from $senderAddress");
       if (notifyUser && recordFailure) {
         try {
           final canonicalResult = await _retryCanonicalInboxCopy(
@@ -1242,40 +1693,51 @@ class SmsService {
             return canonicalResult;
           }
         } catch (e) {
-          debugPrint("debug: Canonical inbox retry failed: $e");
+          debugPrint(
+            "debug: Canonical inbox retry failed: ${e.runtimeType}",
+          );
         }
       }
-      if (recordFailure && _looksLikeTransactionMessage(messageBody)) {
-        if (notifyUser) {
-          final reviewEnabled = await NotificationSettingsService.instance
-              .isFailedParseReviewNotificationsEnabled();
-          if (reviewEnabled) {
-            final reviewId =
-                await FailedParseReviewService.instance.storeCandidate(
-              bank: bank,
+      final bankHasBuiltInPatterns = relevantPatterns.any(
+        (pattern) => !pattern.description
+            .startsWith(CustomSmsPattern.descriptionPrefix),
+      );
+      // Not for kinds the user said aren't payments.
+      if (recordFailure &&
+          looksLikeUnreadPayment(
+            messageBody,
+            bankHasBuiltInPatterns: bankHasBuiltInPatterns,
+          ) &&
+          !await _isIgnoredKind(bank, senderAddress, messageBody)) {
+        if (notifyUser &&
+            CustomPatternConstants.enabled &&
+            await _canAskAboutUnread()) {
+          final reviewId =
+              await FailedParseReviewService.instance.storeCandidate(
+            bank: bank,
+            address: senderAddress,
+            body: messageBody,
+            messageDate: messageDate,
+          );
+          final shown = await NotificationService.instance
+              .showFailedParseReviewNotification(
+            reviewId: reviewId,
+            bankName: bank.shortName,
+            messageBody: messageBody,
+          );
+          if (!shown) {
+            await FailedParseReviewService.instance.discardCandidate(reviewId);
+            await _recordFailedParse(
               address: senderAddress,
               body: messageBody,
-              messageDate: messageDate,
+              reason: FailedParse.noMatchingPatternReason,
+              timestamp: messageDate,
+              bankId: bank.id,
             );
-            final shown = await NotificationService.instance
-                .showFailedParseReviewNotification(
-              reviewId: reviewId,
-              bankName: bank.shortName,
-              messageBody: messageBody,
-            );
-            if (!shown) {
-              await FailedParseReviewService.instance
-                  .discardCandidate(reviewId);
-              await _recordFailedParse(
-                address: senderAddress,
-                body: messageBody,
-                reason: FailedParse.noMatchingPatternReason,
-                timestamp: messageDate,
-                bankId: bank.id,
-              );
-            }
           }
         } else {
+          // Nobody can be asked: the question is switched off, or Android
+          // doesn't show it. The list is then the only place that tells.
           await _recordFailedParse(
             address: senderAddress,
             body: messageBody,
@@ -1291,7 +1753,13 @@ class SmsService {
       );
     }
 
-    print("debug: Extracted details: $details");
+    if (CustomPatternConstants.enabled &&
+        await _isPutAway(bank, senderAddress, messageBody, details)) {
+      return const ParseResult(
+        status: ParseStatus.noPattern,
+        reason: 'Not a payment',
+      );
+    }
 
     // Use message date if provided, otherwise use extracted time or current time
     if (messageDate != null && details['time'] == null) {
@@ -1357,19 +1825,116 @@ class SmsService {
       transactionType: details['type']?.toString(),
     );
 
+    final paymentBank = ownershipBank ?? bank;
+    final reading = SmsReading.fromDetails(
+      details,
+      body: messageBody,
+      bank: paymentBank,
+      accounts: registeredAccounts,
+    );
+    Transaction? changedTx;
+    final result = await _oneAtATime(
+      () => _saveOrJoin(
+        reading,
+        details: details!,
+        messageBody: messageBody,
+        senderAddress: senderAddress,
+        messageDate: messageDate,
+        sourceMessageId: sourceMessageId,
+        bank: paymentBank,
+        accounts: registeredAccounts,
+        owner: resolvedOwner,
+        patterns: relevantPatterns,
+        skipDashenExpenseDuplicates: skipDashenExpenseDuplicates,
+        skipAutoCategorization: skipAutoCategorization,
+        recordFailure: recordFailure,
+        onPaymentChanged: (payment) => changedTx = payment,
+      ),
+    );
+
+    final savedTx = result.transaction;
+    if (savedTx != null && notifyUser) {
+      await _showTransactionNotificationUnlessSelfTransfer(savedTx);
+    }
+    final touchedTx = savedTx ?? changedTx;
+    if (touchedTx == null) return result;
+
+    if (touchedTx.type == 'DEBIT') {
+      try {
+        await BudgetAlertService().checkAndNotifyBudgetAlerts();
+      } catch (e) {
+        print(
+          "debug: Error checking budget alerts after SMS transaction: "
+          "${e.runtimeType}",
+        );
+      }
+    }
+
+    try {
+      await WidgetService.refreshWidget();
+    } catch (e) {
+      print(
+        "debug: Error refreshing widget after SMS transaction: "
+        "${e.runtimeType}",
+      );
+    }
+    // A new payment is announced by whoever asked for it. One that only got
+    // more from its second SMS has nobody else to say so.
+    if (savedTx == null) BackgroundRefreshSignalService.notifyDataChanged();
+
+    return result;
+  }
+
+  /// Saves what a message says as a payment, unless Totals has that payment
+  /// already.
+  static Future<ParseResult> _saveOrJoin(
+    SmsReading reading, {
+    required Map<String, dynamic> details,
+    required String messageBody,
+    required String senderAddress,
+    required DateTime? messageDate,
+    required int? sourceMessageId,
+    required Bank bank,
+    required List<Account> accounts,
+    required Account? owner,
+    required List<SmsPattern> patterns,
+    required bool skipDashenExpenseDuplicates,
+    required bool skipAutoCategorization,
+    required bool recordFailure,
+    required void Function(Transaction payment) onPaymentChanged,
+  }) async {
     // 3. Check duplicate transaction
     TransactionRepository txRepo = TransactionRepository();
-    List<Transaction> existingTx = await txRepo.getTransactions();
+    if (!recordFailure &&
+        await SmsPaymentImporter.leftOutOnReplay(
+          bank,
+          SmsPayment(
+              reading: reading,
+              sms: InboxSms(
+                id: sourceMessageId,
+                address: senderAddress,
+                body: messageBody,
+                date: messageDate,
+              )),
+        )) {
+      return const ParseResult(
+          status: ParseStatus.duplicate, reason: 'Left out by user');
+    }
+    final isAtmWithdrawal = _isAtmWithdrawal(details, messageBody);
+    final existingTx =
+        await txRepo.smsCandidates(reading, atm: isAtmWithdrawal);
 
-    final smsSourceDuplicate = _findSmsSourceDuplicate(details, existingTx);
+    final smsSourceDuplicate =
+        _findSmsSourceDuplicate(reading, messageBody, existingTx) ??
+            await _findCopyWithLostSpace(reading, existingTx);
     if (smsSourceDuplicate != null) {
-      if (resolvedOwner != null) {
-        await txRepo.updateTransactionOwnership(
-          reference: smsSourceDuplicate.reference,
-          ownerAccountNumber: resolvedOwner.accountNumber,
-          ownerAssignmentSource: Transaction.automaticOwnerAssignment,
-          sourceSubscriptionId: sourceSubscriptionId,
-          sourceMessageId: sourceMessageId?.toString(),
+      if (owner != null) {
+        await _assignAfterReadingAgain(
+          smsSourceDuplicate,
+          reading,
+          owner: owner,
+          bank: bank,
+          accounts: accounts,
         );
       }
       await _captureTransactionSourceSms(
@@ -1379,42 +1944,66 @@ class SmsService {
         receivedAt: messageDate,
         messageId: sourceMessageId,
       );
-      print("debug: Duplicate SMS source skipped");
       return const ParseResult(
         status: ParseStatus.duplicate,
         reason: "Duplicate SMS source",
       );
     }
 
-    String? newRef = details['reference'];
-    if (newRef != null && existingTx.any((t) => t.reference == newRef)) {
+    final joined = await _joinToSavedPayment(
+      reading,
+      existingTransactions: existingTx,
+      bank: bank,
+      accounts: accounts,
+      patterns: patterns,
+      isAtmWithdrawal: isAtmWithdrawal,
+      skipAutoCategorization: skipAutoCategorization,
+      onPaymentChanged: onPaymentChanged,
+    );
+    if (joined != null) return joined;
+
+    final newTx = paymentOfItsOwn(
+      reading,
+      (reference) =>
+          existingTx.where((t) => t.reference == reference).firstOrNull,
+    );
+    final newRef = newTx.reference;
+    // The number can also be one that only a second SMS showed.
+    final existing =
+        existingTx.where((t) => t.reference == newRef).firstOrNull ??
+            await JoinedSmsRepository().paymentWithNumber(reading, existingTx);
+    if (existing != null) {
       // A shared bank reference is not ownership evidence. Telebirr debit and
       // credit legs are scoped above; any remaining exact collision is the
       // same logical row and must never overwrite another SMS owner's fields.
-      print("debug: Duplicate transaction skipped");
-      if (resolvedOwner != null) {
-        await txRepo.updateTransactionOwnership(
-          reference: newRef,
-          ownerAccountNumber: resolvedOwner.accountNumber,
-          ownerAssignmentSource: Transaction.automaticOwnerAssignment,
-          sourceSubscriptionId: sourceSubscriptionId,
-          sourceMessageId: sourceMessageId?.toString(),
+      // Another bank's payment with the same number is not this one.
+      final isSameBank = existing.bankId == bank.id;
+      if (owner != null && isSameBank) {
+        await _assignAfterReadingAgain(
+          existing,
+          reading,
+          owner: owner,
+          bank: bank,
+          accounts: accounts,
         );
       }
-      await _captureTransactionSourceSms(
-        transactionReference: newRef,
-        body: messageBody,
-        senderAddress: senderAddress,
-        receivedAt: messageDate,
-        messageId: sourceMessageId,
-      );
-      if (_isAtmWithdrawal(details, messageBody)) {
+      // Another SMS with the same number doesn't take the place of the
+      // payment's own.
+      if (isSameBank) {
+        await _captureTransactionSourceSms(
+          transactionReference: existing.reference,
+          body: messageBody,
+          senderAddress: senderAddress,
+          receivedAt: messageDate,
+          messageId: sourceMessageId,
+          onlyIfMissing: true,
+        );
+      }
+      if (isAtmWithdrawal && isSameBank) {
         try {
-          final existing = existingTx
-              .firstWhere((transaction) => transaction.reference == newRef);
           await _createCashTransactionForAtmWithdrawal(existing, existingTx);
         } catch (e) {
-          print("debug: Error reconciling cash transfer: $e");
+          print("debug: Error reconciling cash transfer: ${e.runtimeType}");
         }
       }
       if (recordFailure) {
@@ -1423,7 +2012,7 @@ class SmsService {
           body: messageBody,
           reason: "Duplicate transaction $newRef",
           timestamp: messageDate,
-          bankId: parsedBankId,
+          bankId: bank.id,
         );
       }
       return ParseResult(
@@ -1434,15 +2023,13 @@ class SmsService {
 
     if (skipDashenExpenseDuplicates &&
         _isDashenExactDuplicate(details, existingTx)) {
-      print(
-          "debug: Duplicate Dashen transaction skipped by amount and balance");
       if (recordFailure) {
         await _recordFailedParse(
           address: senderAddress,
           body: messageBody,
           reason: "Duplicate Dashen transaction by amount and balance",
           timestamp: messageDate,
-          bankId: parsedBankId,
+          bankId: bank.id,
         );
       }
       return const ParseResult(
@@ -1451,59 +2038,41 @@ class SmsService {
       );
     }
 
-    if (resolvedOwner != null && details['currentBalance'] != null) {
-      final newBalance = sanitizeAmount(details['currentBalance']);
-      await _saveUpdatedAccountBalance(
-        AccountRepository(),
-        resolvedOwner,
-        newBalance,
+    // The account the payment shows on. When the bank greets its holder by
+    // another name than the one in Totals, only the number says which it is.
+    final account = owner ??
+        resolveTransactionOwnership(
+          transaction: newTx,
+          bank: bank,
+          accounts: accounts,
+        );
+    final savedTx = await txRepo.saveTransaction(
+      newTx,
+      skipAutoCategorization: skipAutoCategorization,
+      bank: bank,
+      accounts: accounts,
+      balanceAccount: account,
+      sourceSms: TransactionSourceSms(
+        transactionReference: newTx.reference,
+        body: messageBody,
+        senderAddress: senderAddress.trim(),
+        receivedAt: messageDate,
+        messageId: sourceMessageId?.toString(),
+      ),
+    );
+    if (savedTx == null) {
+      return const ParseResult(
+        status: ParseStatus.duplicate,
+        reason: 'Saved in the meantime',
       );
     }
 
-    // 5. Save Transaction
-    // Need to ensure details has all fields or handle parsing
-    // Transaction.fromJson expects Strings mostly?
-    Transaction newTx = Transaction.fromJson(details);
-    await txRepo.saveTransaction(
-      newTx,
-      skipAutoCategorization: skipAutoCategorization,
-    );
-    final savedTx =
-        await txRepo.getTransactionByReference(newTx.reference) ?? newTx;
-    await _captureTransactionSourceSms(
-      transactionReference: savedTx.reference,
-      body: messageBody,
-      senderAddress: senderAddress,
-      receivedAt: messageDate,
-      messageId: sourceMessageId,
-    );
-
-    print("debug: New transaction saved: ${savedTx.reference}");
-
-    if (_isAtmWithdrawal(details, messageBody)) {
+    if (isAtmWithdrawal) {
       try {
         await _createCashTransactionForAtmWithdrawal(savedTx, existingTx);
       } catch (e) {
-        print("debug: Error creating cash transfer: $e");
+        print("debug: Error creating cash transfer: ${e.runtimeType}");
       }
-    }
-
-    if (notifyUser) {
-      await _showTransactionNotificationUnlessSelfTransfer(savedTx);
-    }
-
-    if (savedTx.type == 'DEBIT') {
-      try {
-        await BudgetAlertService().checkAndNotifyBudgetAlerts();
-      } catch (e) {
-        print("debug: Error checking budget alerts after SMS transaction: $e");
-      }
-    }
-
-    try {
-      await WidgetService.refreshWidget();
-    } catch (e) {
-      print("debug: Error refreshing widget after SMS transaction: $e");
     }
 
     return ParseResult(

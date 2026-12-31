@@ -277,7 +277,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     if (transaction == null) {
       if (kDebugMode) {
-        print('debug: Quick categorize: transaction not found for $reference');
+        print('debug: Quick categorize: transaction not found');
       }
       return;
     }
@@ -291,10 +291,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     await provider.setCategoryForTransaction(transaction, category);
-    if (kDebugMode) {
-      print(
-          'debug: Quick categorized ${transaction.reference} as ${category.name}');
-    }
   }
 
   void _highlightTransaction(String reference) {
@@ -869,10 +865,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onRefresh: () async {
                   // Sync regex patterns from remote
                   final configService = SmsConfigService();
-                  final bankConfigService = BankConfigService();
                   try {
                     await configService.syncRemoteConfig();
-                    await bankConfigService.syncRemoteConfig();
                   } catch (e) {
                     print("debug: Error syncing patterns: $e");
                   }

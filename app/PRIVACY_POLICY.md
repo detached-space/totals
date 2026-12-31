@@ -22,6 +22,7 @@ Totals is a personal finance application published by Detached. This Privacy Pol
 ## Data We Access
 
 - SMS messages and SMS-derived transaction data from supported bank notifications.
+- When you open Teach a bank, the sender, text, and date of the other SMS messages on your device, to find banks Totals can't read yet. This happens on your device. Totals keeps only the messages you teach it from or mark as not a payment.
 - Financial information derived from those messages, such as transaction amount, balance, date, account numbers, sender or receiver labels, and references.
 - Camera access for QR scanning and for capturing an image in the payment verification feature.
 - Images you choose to capture or submit for payment verification.
@@ -59,6 +60,7 @@ Totals is a personal finance application published by Detached. This Privacy Pol
 ## When Data Leaves Your Device
 
 - Core SMS tracking: SMS contents used for normal transaction tracking stay on your device unless you explicitly create an export or enable Telegram Backup. Available original source messages linked to exported transactions are included in those backups.
+- Your phone's own backup: If backup is switched on in your phone's settings, Android can include the data Totals stores on your device, with the original SMS messages Totals keeps, in the backup it saves to your Google account. Totals doesn't control this backup. You can turn it off in your phone's settings.
 - Payment verification: If you use the payment verification feature, the data you submit may be transmitted over HTTPS to our verification service hosted at `sms-parsing-visualizer.vercel.app` to process your request.
 - Configuration updates: When Totals downloads updated SMS parsing patterns or bank configuration files, it connects to our hosted configuration endpoints. The app may also perform basic connectivity checks to confirm internet access. These requests are used to download configuration, not to upload your SMS contents for normal tracking.
 - Shared expenses (optional): If you create or join a shared expense group, the app exchanges encrypted payloads with the configured Totals Engine service over HTTPS. Each payload is encrypted on-device with a group symmetric key (for group-wide payloads) or with a one-to-one shared secret derived from device key pairs (for targeted payloads). The Totals Engine stores and relays the encrypted blobs and the public identifiers needed for delivery, such as the random group identifier and the sender and recipient device public keys. The Totals Engine cannot decrypt expense amounts, descriptions, member display names, or other group contents.

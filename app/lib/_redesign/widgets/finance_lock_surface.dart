@@ -73,7 +73,7 @@ class _FinanceLockSurfaceState extends State<FinanceLockSurface>
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.primaryLight.withValues(
+                              color: AppColors.accent(context).withValues(
                                 alpha: _glowAnimation.value * 0.18,
                               ),
                               blurRadius: 28 + (_glowAnimation.value * 14),
@@ -116,35 +116,35 @@ class _FinanceLockSurfaceState extends State<FinanceLockSurface>
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withValues(alpha: 0.1),
+                      color: AppColors.accent(context).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           AppIcons.fingerprint_rounded,
                           size: 18,
-                          color: AppColors.primaryDark,
+                          color: AppColors.accentFill(context),
                         ),
                         const SizedBox(width: 8),
                         Text(
                           promptText,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.primaryDark,
+                            color: AppColors.accentFill(context),
                           ),
                         ),
                       ],
                     ),
                   )
                 else if (widget.showProgressIndicator)
-                  const SizedBox.square(
+                  SizedBox.square(
                     dimension: 24,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                     ),
                   ),
               ],

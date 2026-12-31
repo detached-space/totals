@@ -456,7 +456,7 @@ class _RuleWizardPageState extends State<_RuleWizardPage> {
             minHeight: 3,
             backgroundColor: AppColors.borderColor(context),
             valueColor:
-                const AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+                AlwaysStoppedAnimation<Color>(AppColors.accent(context)),
           ),
         ),
       ),
@@ -1124,12 +1124,12 @@ class _RuleWizardPageState extends State<_RuleWizardPage> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryLight.withValues(alpha: 0.10)
+              ? AppColors.accent(context).withValues(alpha: 0.10)
               : AppColors.cardColor(context),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: selected
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.borderColor(context),
           ),
         ),
@@ -1140,7 +1140,7 @@ class _RuleWizardPageState extends State<_RuleWizardPage> {
                   ? Icons.radio_button_checked_rounded
                   : Icons.radio_button_off_rounded,
               color: selected
-                  ? AppColors.primaryLight
+                  ? AppColors.accent(context)
                   : AppColors.textTertiary(context),
               size: 20,
             ),
@@ -1188,7 +1188,7 @@ class _RuleWizardPageState extends State<_RuleWizardPage> {
                   ? Icons.check_box_rounded
                   : Icons.check_box_outline_blank_rounded,
               color: value
-                  ? AppColors.primaryLight
+                  ? AppColors.accent(context)
                   : enabled
                       ? AppColors.textTertiary(context)
                       : AppColors.slate400,
@@ -1214,7 +1214,7 @@ class _RuleWizardPageState extends State<_RuleWizardPage> {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       value: value,
-      activeThumbColor: AppColors.primaryLight,
+      activeThumbColor: AppColors.accent(context),
       onChanged: onChanged,
       title: Text(title,
           style:
@@ -1277,7 +1277,7 @@ class _SegmentedControl<T> extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 9),
                   decoration: BoxDecoration(
                     color: option.$1 == value
-                        ? AppColors.primaryLight
+                        ? AppColors.accent(context)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                   ),
@@ -1286,7 +1286,7 @@ class _SegmentedControl<T> extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: option.$1 == value
-                          ? Colors.white
+                          ? AppColors.onAccent(context)
                           : AppColors.textSecondary(context),
                       fontSize: 13,
                       fontWeight: FontWeight.w600,

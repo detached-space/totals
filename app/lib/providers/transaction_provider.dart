@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:totals/_redesign/wrapped/data/wrapped_home.dart';
 import 'package:totals/models/account.dart';
 import 'package:totals/models/auto_categorization.dart';
 import 'package:totals/models/bank.dart';
@@ -13,11 +14,13 @@ import 'package:totals/models/transaction_category_split.dart';
 import 'package:totals/models/summary_models.dart';
 import 'package:totals/repositories/account_repository.dart';
 import 'package:totals/repositories/category_repository.dart';
+import 'package:totals/repositories/joined_sms_repository.dart';
 import 'package:totals/repositories/loan_debt_repository.dart';
 import 'package:totals/repositories/reimbursement_repository.dart';
 import 'package:totals/repositories/shared_expense_repository.dart';
 import 'package:totals/repositories/transaction_repository.dart';
 import 'package:totals/constants/cash_constants.dart';
+import 'package:totals/services/account_ownership_service.dart';
 import 'package:totals/services/bank_config_service.dart';
 import 'package:totals/services/budget_alert_service.dart';
 import 'package:totals/services/auto_categorization_service.dart';
@@ -32,7 +35,9 @@ import 'package:totals/utils/account_sort.dart';
 import 'package:totals/utils/auto_categorization_rules_share_payload.dart';
 import 'package:totals/utils/category_filter_utils.dart';
 import 'package:totals/utils/loan_debt_utils.dart';
+import 'package:totals/utils/manual_transaction_selection.dart';
 import 'package:totals/utils/reimbursement_utils.dart';
+import 'package:totals/utils/sms_transaction_source.dart';
 import 'package:totals/utils/text_utils.dart';
 import 'package:totals/utils/transaction_amounts.dart';
 import 'package:totals/utils/transaction_summary_filter.dart';
@@ -241,6 +246,10 @@ class TransactionProvider with ChangeNotifier {
   FinancialHealthSnapshot _financialHealth =
       const FinancialHealthSnapshot.neutral();
   int _dataVersion = 0;
+  WrappedHome? _wrappedHome;
+  int _wrappedHomeVersion = -1;
+  bool _loadFailed = false;
+  bool _reimbursementsFailed = false;
   Future<void>? _activeLoadDataFuture;
   bool _reloadQueuedWhileLoading = false;
 
@@ -316,7 +325,9 @@ class TransactionProvider with ChangeNotifier {
       _sharedExpenseLinkedRefs = await _sharedExpenseRepo.getAllLinkedTxRefs();
     } catch (error) {
       if (kDebugMode) {
-        debugPrint('debug: Could not refresh shared expense links: $error');
+        debugPrint(
+          'debug: Could not refresh shared expense links: ${error.runtimeType}',
+        );
       }
     } finally {
       notifyListeners();
@@ -346,6 +357,10 @@ class TransactionProvider with ChangeNotifier {
   TransactionTrendSeries get monthTrendSeries => _monthTrendSeries;
   FinancialHealthSnapshot get financialHealth => _financialHealth;
   int get dataVersion => _dataVersion;
+  bool get hasCompleteTotals =>
+      dataVersion > 0 && !isLoading && !_loadFailed && !_reimbursementsFailed;
+  WrappedHome? get wrappedHome =>
+      hasCompleteTotals && _wrappedHomeVersion == dataVersion ? _wrappedHome : null;
   Map<int, String> get bankNamesById => _bankNamesById;
   Map<int, String> get bankShortNamesById => _bankShortNamesById;
 
@@ -761,6 +776,27 @@ class TransactionProvider with ChangeNotifier {
   Future<Transaction?> unlinkReimbursementAllocation(int allocationId) async {
     final updated =
         await _transactionRepo.unlinkReimbursementAllocation(allocationId);
+    return _applyReimbursementLinkChange(updated);
+  }
+
+  /// Undoes [unlinkReimbursementAllocation]. Pass the credit as it was before
+  /// the unlink so a reimbursement category it took off comes back.
+  Future<Transaction?> restoreReimbursementAllocation(
+    ReimbursementAllocation allocation, {
+    Transaction? creditBeforeUnlink,
+  }) async {
+    final updated = await _transactionRepo.restoreReimbursementAllocation(
+      allocation,
+      creditBeforeUnlink: creditBeforeUnlink,
+    );
+    return _applyReimbursementLinkChange(updated);
+  }
+
+  /// [updated] is the credit, when the link change also changed its
+  /// categories.
+  Future<Transaction?> _applyReimbursementLinkChange(
+    Transaction? updated,
+  ) async {
     if (updated != null) {
       _replaceTransactionLocally(updated);
     }
@@ -830,9 +866,7 @@ class TransactionProvider with ChangeNotifier {
     try {
       _accounts = await _accountRepo.getAccounts();
       // print all the accounts
-      debugPrint(
-        "debug: Accounts: ${_accounts.map((a) => a.balance).join(', ')}",
-      );
+      debugPrint("debug: Accounts: ${_accounts.length}");
 
       await _categoryRepo.ensureSeeded();
       _categories = await _categoryRepo.getCategories();
@@ -849,7 +883,9 @@ class TransactionProvider with ChangeNotifier {
             await _sharedExpenseRepo.getAllLinkedTxRefs();
       } catch (error) {
         if (kDebugMode) {
-          debugPrint('debug: Could not load shared expense links: $error');
+          debugPrint(
+            'debug: Could not load shared expense links: ${error.runtimeType}',
+          );
         }
         _sharedExpenseLinkedRefs = {};
       }
@@ -875,8 +911,10 @@ class TransactionProvider with ChangeNotifier {
       _filterTransactions(_allTransactions);
       _recomputeRedesignHomeMetrics(_allTransactions);
       _dataVersion += 1;
+      _loadFailed = false;
     } catch (e) {
-      debugPrint("debug: Error loading data: $e");
+      _loadFailed = true;
+      debugPrint("debug: Error loading data: ${e.runtimeType}");
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -893,7 +931,9 @@ class TransactionProvider with ChangeNotifier {
       );
     } catch (error) {
       if (kDebugMode) {
-        debugPrint('debug: Could not load loan/debt person labels: $error');
+        debugPrint(
+          'debug: Could not load loan/debt person labels: ${error.runtimeType}',
+        );
       }
       _loanDebtPersonByReference = {};
     }
@@ -936,9 +976,13 @@ class TransactionProvider with ChangeNotifier {
         for (final entry in byExpense.entries)
           entry.key: List<ReimbursementAllocation>.unmodifiable(entry.value),
       });
+      _reimbursementsFailed = false;
     } catch (error) {
+      _reimbursementsFailed = true;
       if (kDebugMode) {
-        debugPrint('debug: Could not load reimbursements: $error');
+        debugPrint(
+          'debug: Could not load reimbursements: ${error.runtimeType}',
+        );
       }
       _reimbursementAllocations = const [];
       _reimbursementsByCreditReference = const {};
@@ -1045,7 +1089,6 @@ class TransactionProvider with ChangeNotifier {
 
     // Calculate Account Summaries
     _accountSummaries = _accounts.map((account) {
-      final bankAccounts = groupedAccounts[account.bank] ?? const <Account>[];
       final bank = banksById[account.bank];
       final accountTransactions = validTransactions.where((transaction) {
         if (transaction.bankId != account.bank) return false;
@@ -1097,11 +1140,9 @@ class TransactionProvider with ChangeNotifier {
           : reconcileAccountTransactions(accountTransactions);
 
       final isCashAccount = account.bank == CashConstants.bankId;
-      final bankAccountCount = bankAccounts.length;
       final accountBalance = resolveDisplayedAccountBalance(
         account: account,
         accountTransactions: accountTransactions,
-        bankAccountCount: bankAccountCount,
         cashBalanceDelta: cashBalance,
         isCashAccount: isCashAccount,
       );
@@ -1335,7 +1376,7 @@ class TransactionProvider with ChangeNotifier {
         if (!dateMatch) return false;
       } catch (e) {
         debugPrint(
-          "debug: Error parsing transaction date: ${t.time}, error: $e",
+          "debug: Error parsing a transaction date: ${e.runtimeType}",
         );
         return false;
       }
@@ -1361,6 +1402,26 @@ class TransactionProvider with ChangeNotifier {
         return updated;
       }).toList();
     }
+
+    _allTransactions = replaceInList(_allTransactions);
+    _transactions = replaceInList(_transactions);
+    _todayTransactions = replaceInList(_todayTransactions);
+    _monthTransactions = replaceInList(_monthTransactions);
+    return previous;
+  }
+
+  /// [_replaceTransactionLocally] for many at once. Returns them as they were.
+  List<Transaction> _replaceTransactionsLocally(Iterable<Transaction> updates) {
+    final byReference = <String, Transaction>{
+      for (final updated in updates) updated.reference: updated,
+    };
+    final previous = _allTransactions
+        .where((transaction) => byReference.containsKey(transaction.reference))
+        .toList(growable: false);
+    List<Transaction> replaceInList(List<Transaction> source) => [
+          for (final transaction in source)
+            byReference[transaction.reference] ?? transaction,
+        ];
 
     _allTransactions = replaceInList(_allTransactions);
     _transactions = replaceInList(_transactions);
@@ -1439,6 +1500,16 @@ class TransactionProvider with ChangeNotifier {
 
   void _recomputeRedesignHomeMetrics(List<Transaction> transactions) {
     final now = DateTime.now();
+    final wrapped = WrappedHome.start(
+      now,
+      transactions.firstOrNull?.profileId ?? _accounts.firstOrNull?.profileId,
+    );
+    final salaryId = wrapped == null
+        ? null
+        : _categories
+            .where((c) => c.builtInKey == 'income_salary')
+            .firstOrNull
+            ?.id;
     final todayStart = DateTime(now.year, now.month, now.day);
     final tomorrowStart = todayStart.add(const Duration(days: 1));
     // Rolling 7-day window (today + previous 6 days).
@@ -1482,7 +1553,18 @@ class TransactionProvider with ChangeNotifier {
 
     for (final transaction in transactions) {
       final dt = _parseTransactionTimeLocal(transaction.time);
-      if (dt == null) continue;
+      final wrappedDate = wrapped?.paymentTime(transaction, dt);
+      if (dt == null) {
+        // Numeric imports are cheap to recognize even when Home skips them.
+        // Textual legacy formats are handled later by the yielding reader.
+        if (wrapped != null && wrappedDate != null) {
+          wrapped.add(transaction, wrappedDate,
+              spent: netExpenseAmountForTransaction(transaction),
+              income: incomeAmountForTransaction(transaction),
+              salaryId: salaryId);
+        }
+        continue;
+      }
 
       final dateOnly = DateTime(dt.year, dt.month, dt.day);
       final isToday =
@@ -1503,7 +1585,11 @@ class TransactionProvider with ChangeNotifier {
       if (isMonth) {
         monthTransactions.add(transaction);
       }
-      if (isExcludedFromTotals(transaction)) continue;
+      if (isExcludedFromTotals(transaction)) {
+        // A filed-away payment is evidence of coverage even on a quiet day.
+        wrapped?.add(transaction, wrappedDate ?? dt);
+        continue;
+      }
       if (isSelfTransfer) {
         selfTransferCount += 1;
       }
@@ -1520,6 +1606,8 @@ class TransactionProvider with ChangeNotifier {
 
       final incomeAmount = incomeAmountForTransaction(transaction);
       final expenseAmount = netExpenseAmountForTransaction(transaction);
+      wrapped?.add(transaction, wrappedDate ?? dt,
+          spent: expenseAmount, income: incomeAmount, salaryId: salaryId);
       // The balance card is a cash-flow surface: reimbursements remain money
       // in and reimbursed debits remain money out. Spending analytics below
       // continue to exclude reimbursement income and use net expenses.
@@ -1594,6 +1682,8 @@ class TransactionProvider with ChangeNotifier {
       }
     }
 
+    _wrappedHome = wrapped;
+    _wrappedHomeVersion = _dataVersion + 1;
     todayEntries.sort((a, b) => b.value.compareTo(a.value));
 
     _todayTransactions =
@@ -1994,7 +2084,8 @@ class TransactionProvider with ChangeNotifier {
         await _budgetAlertService.checkAndNotifyBudgetAlerts();
       } catch (e) {
         debugPrint(
-          "debug: Error checking budget alerts after transaction: $e",
+          "debug: Error checking budget alerts after transaction: "
+          "${e.runtimeType}",
         );
       }
     }
@@ -2046,7 +2137,6 @@ class TransactionProvider with ChangeNotifier {
           transaction.reference: transaction,
     };
     final updates = <Transaction>[];
-    final previousTransactions = <Transaction>[];
 
     for (final transaction in originalsByReference.values) {
       final isDebit = transaction.type?.trim().toUpperCase() == 'DEBIT';
@@ -2073,46 +2163,78 @@ class TransactionProvider with ChangeNotifier {
               nextCategoryIds.contains(currentPrimaryCategoryId)
           ? currentPrimaryCategoryId
           : targetCategoryId;
-      final updated = transaction.copyWith(
-        categoryId: nextPrimaryCategoryId,
-        categoryIds: nextCategoryIds,
+      updates.add(
+        transaction.copyWith(
+          categoryId: nextPrimaryCategoryId,
+          categoryIds: nextCategoryIds,
+        ),
       );
-      updates.add(updated);
-      final previous = _replaceTransactionLocally(updated);
-      if (previous != null) previousTransactions.add(previous);
     }
 
-    if (updates.isEmpty) return 0;
+    await _saveCategoryChanges(
+      updates,
+      budgetCategoryIds: <int>[if (debitCategoryId != null) debitCategoryId],
+    );
+    return updates.length;
+  }
+
+  /// Shows [updates] at once and saves their categories together. When that
+  /// fails, everything goes back to how it was.
+  Future<void> _saveCategoryChanges(
+    List<Transaction> updates, {
+    Iterable<int> budgetCategoryIds = const <int>[],
+  }) async {
+    if (updates.isEmpty) return;
+    final previous = _replaceTransactionsLocally(updates);
     _notifyOptimisticChange();
 
     try {
       await _transactionRepo.updateTransactionCategories(updates);
-    } catch (error) {
-      for (final previous in previousTransactions) {
-        _replaceTransactionLocally(previous);
-      }
+    } catch (_) {
+      _replaceTransactionsLocally(previous);
       _filterTransactions(_allTransactions);
       _notifyOptimisticChange();
       rethrow;
     }
 
-    for (final transaction in updates) {
-      await NotificationService.instance
-          .dismissTransactionNotification(transaction);
-    }
-
+    unawaited(() async {
+      for (final transaction in updates) {
+        if (transaction.selectedCategoryIds.isEmpty) continue;
+        await NotificationService.instance
+            .dismissTransactionNotification(transaction);
+      }
+    }());
     final changedDebit = updates.any(
       (transaction) => transaction.type?.trim().toUpperCase() == 'DEBIT',
     );
     unawaited(
       _finalizeCategoryMutationAfterSave(
         transactionType: changedDebit ? 'DEBIT' : null,
-        categoryIds: <int>[
-          if (changedDebit && debitCategoryId != null) debitCategoryId,
-        ],
+        categoryIds: changedDebit ? budgetCategoryIds : const <int>[],
       ),
     );
-    return updates.length;
+  }
+
+  /// [transaction] as it is saved now, for an edit that writes all of it back.
+  /// The page it's shown on can be older than the bank's second SMS about it,
+  /// which brought the name or the balance.
+  ///
+  /// It can also be older than right answers on Teach a bank, and those can
+  /// have found that this is the second SMS about another payment. Then the
+  /// edit is for that one. Writing this one back would count it twice.
+  Future<Transaction> _asSaved(Transaction transaction) async {
+    final saved = await _transactionRepo
+        .getTransactionByReference(transaction.reference);
+    if (saved != null) return saved;
+    if (transaction.sourceType != SmsTransactionSource.smsType) {
+      return transaction;
+    }
+    final other = await JoinedSmsRepository().joinedTo(transaction);
+    final stays = other == null
+        ? null
+        : await _transactionRepo.getTransactionByReference(other);
+    if (stays == null) throw StateError('This payment is gone');
+    return stays;
   }
 
   Future<Transaction> updateCategoriesForTransaction(
@@ -2127,6 +2249,7 @@ class TransactionProvider with ChangeNotifier {
       });
     }
 
+    transaction = await _asSaved(transaction);
     final hadReimbursementCategory =
         hasReimbursementCategory(transaction.selectedCategoryIds);
     final normalizedCategoryIds = <int>[];
@@ -2203,7 +2326,7 @@ class TransactionProvider with ChangeNotifier {
         if (kDebugMode) {
           debugPrint(
             'debug: Could not remove reimbursement links after '
-            'category change: $error',
+            'category change: ${error.runtimeType}',
           );
         }
       }
@@ -2233,6 +2356,7 @@ class TransactionProvider with ChangeNotifier {
       throw ArgumentError('Only debit or credit transactions can be split.');
     }
 
+    transaction = await _asSaved(transaction);
     final updated = transaction.copyWith(categorySplits: categorySplits);
     if (!updated.hasCategorySplit) {
       throw ArgumentError(
@@ -2289,7 +2413,8 @@ class TransactionProvider with ChangeNotifier {
       } catch (error) {
         if (kDebugMode) {
           debugPrint(
-            'debug: Could not remove reimbursement links after splitting: $error',
+            'debug: Could not remove reimbursement links after splitting: '
+            '${error.runtimeType}',
           );
         }
       }
@@ -2310,6 +2435,7 @@ class TransactionProvider with ChangeNotifier {
     String? note,
   ) async {
     final normalizedNote = note?.trim();
+    transaction = await _asSaved(transaction);
     final updated = normalizedNote == null || normalizedNote.isEmpty
         ? transaction.copyWith(clearNote: true)
         : transaction.copyWith(note: normalizedNote);
@@ -2338,6 +2464,36 @@ class TransactionProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves a transaction the user added by hand to [time]. Bank SMS
+  /// transactions keep the date the bank reported.
+  Future<Transaction> updateTimeForTransaction(
+    Transaction transaction,
+    DateTime time,
+  ) async {
+    if (!isManuallyAddedTransaction(transaction)) {
+      throw StateError('Only transactions you added can change date');
+    }
+    final updated = transaction.copyWith(time: time.toIso8601String());
+    await _transactionRepo.saveTransaction(
+      updated,
+      skipAutoCategorization: true,
+    );
+    // A new date can move the transaction into another day, month or
+    // budget period, so every total is rebuilt like after adding one.
+    await loadData();
+    try {
+      await WidgetService.refreshWidget();
+      if (updated.type == 'DEBIT') {
+        await _budgetAlertService.checkAndNotifyBudgetAlerts();
+      }
+    } catch (e) {
+      debugPrint(
+        "debug: Error refreshing after changing a date: ${e.runtimeType}",
+      );
+    }
+    return updated;
+  }
+
   Future<Transaction> updateAccountForTransaction(
     Transaction transaction,
     String ownerAccountNumber,
@@ -2358,8 +2514,21 @@ class TransactionProvider with ChangeNotifier {
     if (!changed) {
       throw StateError('Transaction could not be assigned to that account');
     }
+    await _storeBalancesAfterMove(<Transaction>[transaction]);
     await loadData();
     return updated;
+  }
+
+  /// Payments that went to another account take their balance along. [moved]
+  /// are the payments as they were before.
+  Future<void> _storeBalancesAfterMove(Iterable<Transaction> moved) async {
+    for (final bankId in {for (final payment in moved) payment.bankId}) {
+      if (bankId == null) continue;
+      await AccountOwnershipService.instance.refreshStoredBalances(
+        bankId: bankId,
+        before: moved,
+      );
+    }
   }
 
   Future<int> updateAccountForTransactions(
@@ -2370,7 +2539,8 @@ class TransactionProvider with ChangeNotifier {
     if (normalizedOwner.isEmpty) {
       throw ArgumentError('Account number cannot be empty');
     }
-    final updates = transactions
+    final moved = transactions.toList(growable: false);
+    final updates = moved
         .map(
           (transaction) => TransactionOwnershipUpdate(
             reference: transaction.reference,
@@ -2382,7 +2552,10 @@ class TransactionProvider with ChangeNotifier {
     if (updates.isEmpty) return 0;
 
     final changed = await _transactionRepo.updateTransactionOwnerships(updates);
-    if (changed > 0) await loadData();
+    if (changed > 0) {
+      await _storeBalancesAfterMove(moved);
+      await loadData();
+    }
     return changed;
   }
 
@@ -2395,6 +2568,7 @@ class TransactionProvider with ChangeNotifier {
         normalizedCounterparty == null || normalizedCounterparty.isEmpty
             ? null
             : normalizedCounterparty;
+    transaction = await _asSaved(transaction);
     final updated = Transaction(
       amount: transaction.amount,
       reference: transaction.reference,
@@ -2469,7 +2643,9 @@ class TransactionProvider with ChangeNotifier {
         await WidgetService.refreshExpenseWidget();
       }
     } catch (e) {
-      debugPrint("debug: Error recomputing state after categorizing: $e");
+      debugPrint(
+        "debug: Error recomputing state after categorizing: ${e.runtimeType}",
+      );
     }
 
     if (transactionType == 'DEBIT') {
@@ -2479,7 +2655,8 @@ class TransactionProvider with ChangeNotifier {
               .checkAndNotifyBudgetAlertsForCategory(categoryId);
         } catch (e) {
           debugPrint(
-            "debug: Error checking budget alerts after categorizing: $e",
+            "debug: Error checking budget alerts after categorizing: "
+            "${e.runtimeType}",
           );
         }
       }
@@ -2488,7 +2665,10 @@ class TransactionProvider with ChangeNotifier {
 
   Future<void> deleteTransactionsByReferences(
       Iterable<String> references) async {
-    await _transactionRepo.deleteTransactionsByReferences(references);
+    await _transactionRepo.deleteTransactionsByReferences(
+      references,
+      remember: true,
+    );
     await loadData();
     await WidgetService.refreshWidget();
   }
@@ -2606,11 +2786,19 @@ class TransactionProvider with ChangeNotifier {
     }
 
     await loadData();
+    final filledIn = await _fillIn({
+      for (final group in groups.values)
+        (
+          _autoCategorizationService.normalizeCounterparty(group.counterparty),
+          group.flow,
+        ),
+    });
     return AutoCategorizationRulesImportResult(
       createdCategories: createdCategories,
       matchedCategories: matchedCategories,
       importedRuleGroups: importedRuleGroups,
       importedRules: importedRules,
+      filledIn: filledIn,
     );
   }
 
@@ -2877,48 +3065,79 @@ class TransactionProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Apply auto-categorization to existing uncategorized transactions
-  Future<int> applyAutoCategorizationToExisting() async {
-    if (!_autoCategorizationEnabled) return 0;
-
-    // Get all uncategorized transactions
-    final uncategorizedTransactions = _allTransactions
-        .where((t) => t.categoryId == null)
-        .where((t) =>
-            (t.receiver != null && t.receiver!.isNotEmpty) ||
-            (t.creditor != null && t.creditor!.isNotEmpty))
-        .toList();
-
-    int updatedCount = 0;
-    final batch = <Transaction>[];
-
-    for (final transaction in uncategorizedTransactions) {
-      final selection =
-          await _autoCategorizationService.getCategorySelectionForTransaction(
-        type: transaction.type,
-        receiver: transaction.receiver,
-        creditor: transaction.creditor,
-      );
-
-      if (selection != null && !selection.isEmpty) {
-        batch.add(
-          transaction.copyWith(
-            categoryId: selection.primaryCategoryId,
-            categoryIds: selection.categoryIds,
-          ),
-        );
-        updatedCount++;
-      }
-    }
-
-    // Save all updated transactions
-    if (batch.isNotEmpty) {
-      for (final transaction in batch) {
-        await _transactionRepo.saveTransaction(transaction);
-      }
-      await loadData();
-    }
-
-    return updatedCount;
+  /// Gives the rule that was just set for the name on [transaction] to the
+  /// other transactions with that name, wherever there is no category yet. One
+  /// that somebody chose stays.
+  ///
+  /// Pass what the same rule filled in a moment ago as [earlier], and those
+  /// follow it too. Returns what is filled in now, for [takeBackFilledIn].
+  Future<FilledInTransactions> fillInEarlierTransactions(
+    Transaction transaction, {
+    FilledInTransactions earlier = FilledInTransactions.none,
+  }) async {
+    final name = _ruleNameOf(transaction);
+    if (name == null) return FilledInTransactions.none;
+    return _fillIn({name}, except: transaction.reference, earlier: earlier);
   }
+
+  /// What a rule goes by: the name, and whether money comes in or goes out.
+  (String, String)? _ruleNameOf(Transaction transaction) {
+    final counterparty = resolvePrimaryCounterparty(transaction);
+    return counterparty == null
+        ? null
+        : (
+            _autoCategorizationService.normalizeCounterparty(counterparty),
+            autoCategorizationFlowForTransaction(transaction),
+          );
+  }
+
+  Future<FilledInTransactions> _fillIn(
+    Set<(String, String)> names, {
+    String? except,
+    FilledInTransactions earlier = FilledInTransactions.none,
+  }) async {
+    if (!_autoCategorizationEnabled) return FilledInTransactions.none;
+    final categoryIdsByName = <(String, String), List<int>>{};
+    for (final rule in _autoCategorizationRules) {
+      final name = (rule.normalizedCounterparty, rule.flow);
+      if (!names.contains(name) ||
+          !_categoryById.containsKey(rule.categoryId)) {
+        continue;
+      }
+      final ids = categoryIdsByName.putIfAbsent(name, () => <int>[]);
+      if (ids.contains(rule.categoryId)) continue;
+      ids.insert(rule.isPrimary ? 0 : ids.length, rule.categoryId);
+    }
+    if (categoryIdsByName.isEmpty) return FilledInTransactions.none;
+
+    final given = <String, List<int>>{};
+    final updates = <Transaction>[];
+    for (final transaction in _allTransactions) {
+      final current = transaction.selectedCategoryIds;
+      if (transaction.reference == except ||
+          current.isNotEmpty && !earlier.holds(transaction)) {
+        continue;
+      }
+      final ids = categoryIdsByName[_ruleNameOf(transaction)];
+      if (ids == null || _isSelfTransfer(transaction)) continue;
+      given[transaction.reference] = ids;
+      if (listEquals(current, ids)) continue;
+      updates
+          .add(transaction.copyWith(categoryId: ids.first, categoryIds: ids));
+    }
+    await _saveCategoryChanges(
+      updates,
+      budgetCategoryIds: categoryIdsByName.values.expand((ids) => ids).toSet(),
+    );
+    return FilledInTransactions(given);
+  }
+
+  /// Takes the categories away again that a rule gave to earlier transactions,
+  /// except where they were changed since.
+  Future<void> takeBackFilledIn(FilledInTransactions filledIn) =>
+      _saveCategoryChanges([
+        for (final transaction in _allTransactions)
+          if (filledIn.holds(transaction))
+            transaction.copyWith(clearCategoryId: true, clearCategoryIds: true),
+      ]);
 }

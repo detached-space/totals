@@ -86,12 +86,12 @@ class TransactionTile extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.primaryLight.withValues(alpha: 0.08)
+              ? AppColors.accent(context).withValues(alpha: 0.08)
               : AppColors.cardColor(context),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: selected
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.borderColor(context),
           ),
         ),
@@ -104,10 +104,10 @@ class TransactionTile extends StatelessWidget {
             child: Row(
               children: [
                 if (selected) ...[
-                  const Icon(
+                  Icon(
                     AppIcons.check_circle_rounded,
                     size: 20,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                   const SizedBox(width: 10),
                 ],
@@ -160,7 +160,7 @@ class TransactionTile extends StatelessWidget {
                           else if (isShared)
                             _TransactionStatusChip(
                               label: context.l10nText('Shared'),
-                              color: AppColors.primaryLight,
+                              color: AppColors.accent(context),
                             ),
                         ],
                       ),
@@ -397,7 +397,7 @@ class TransactionCategoryChip extends StatelessWidget {
             localizedLabel,
             style: TextStyle(
               color: AppColors.isDark(context)
-                  ? AppColors.slate400
+                  ? AppColors.darkTextSecondary
                   : AppColors.slate700,
               fontSize: 11,
               fontWeight: FontWeight.w600,

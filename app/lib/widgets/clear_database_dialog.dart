@@ -111,6 +111,7 @@ class _ClearDataOptionsSheetState extends State<ClearDataOptionsSheet> {
   bool _clearAutoCategorization = false;
   bool _clearLoansAndDebts = false;
   bool _clearFailedParses = false;
+  bool _clearTaughtBanks = false;
 
   bool get _allBanksSelected =>
       widget.banks.isNotEmpty &&
@@ -127,6 +128,7 @@ class _ClearDataOptionsSheetState extends State<ClearDataOptionsSheet> {
       autoCategorization: _clearAutoCategorization,
       loansAndDebts: _clearLoansAndDebts,
       failedParses: _clearFailedParses,
+      taughtBanks: _clearTaughtBanks,
     );
   }
 
@@ -321,6 +323,18 @@ class _ClearDataOptionsSheetState extends State<ClearDataOptionsSheet> {
                   value: _clearFailedParses,
                   onChanged: (value) =>
                       setState(() => _clearFailedParses = value),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10nText("What you've taught")),
+                  subtitle: Text(
+                    context.l10nText(
+                      "Banks you taught Totals to read, and messages you said aren't payments",
+                    ),
+                  ),
+                  value: _clearTaughtBanks,
+                  onChanged: (value) =>
+                      setState(() => _clearTaughtBanks = value),
                 ),
               ],
             ),

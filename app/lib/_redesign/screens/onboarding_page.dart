@@ -209,7 +209,7 @@ class _PageDots extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(3),
             color: isActive
-                ? AppColors.primaryLight
+                ? AppColors.accent(context)
                 : AppColors.textTertiary(context).withOpacity(0.3),
           ),
         );
@@ -389,23 +389,23 @@ class _WelcomeSlideState extends State<_WelcomeSlide>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 32, vertical: 16),
                       decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                         borderRadius: BorderRadius.circular(30),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
+                          Text(
                             'Get Started',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.white,
+                              color: AppColors.onAccent(context),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Icon(AppIcons.arrow_forward,
-                              size: 18, color: AppColors.white),
+                              size: 18, color: AppColors.onAccent(context)),
                         ],
                       ),
                     ),
@@ -433,10 +433,11 @@ class _FeatureRow extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withOpacity(0.1),
+              color: AppColors.accent(context).withOpacity(0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(feature.icon, size: 22, color: AppColors.primaryLight),
+            child:
+                Icon(feature.icon, size: 22, color: AppColors.accent(context)),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -630,7 +631,7 @@ class _HomePreview extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.primaryDark,
+              color: AppColors.accentFill(context),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -639,24 +640,26 @@ class _HomePreview extends StatelessWidget {
                 Text(
                   'TOTAL BALANCE',
                   style: TextStyle(
-                    color: AppColors.white.withOpacity(0.85),
+                    color: AppColors.onAccent(context).withOpacity(0.85),
                     fontSize: 9,
                     fontWeight: FontWeight.w500,
                     letterSpacing: 1.1,
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'ETB 45.2K',
                   style: TextStyle(
-                    color: AppColors.white,
+                    color: AppColors.onAccent(context),
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
                   ),
                 ),
                 const SizedBox(height: 6),
-                Container(height: 1, color: AppColors.white.withOpacity(0.22)),
+                Container(
+                    height: 1,
+                    color: AppColors.onAccent(context).withOpacity(0.22)),
                 const SizedBox(height: 6),
                 Row(
                   children: [
@@ -866,12 +869,12 @@ class _MoneyPreview extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: active
-            ? AppColors.primaryLight.withOpacity(0.12)
+            ? AppColors.accent(context).withOpacity(0.12)
             : AppColors.surfaceColor(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: active
-              ? AppColors.primaryLight.withOpacity(0.3)
+              ? AppColors.accent(context).withOpacity(0.3)
               : AppColors.borderColor(context),
         ),
       ),
@@ -881,7 +884,7 @@ class _MoneyPreview extends StatelessWidget {
           fontSize: 9,
           fontWeight: active ? FontWeight.w600 : FontWeight.w400,
           color: active
-              ? AppColors.primaryLight
+              ? AppColors.accent(context)
               : AppColors.textSecondary(context),
         ),
       ),
@@ -1162,11 +1165,11 @@ class _BudgetPreview extends StatelessWidget {
                 width: 30,
                 height: 30,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight.withOpacity(0.1),
+                  color: AppColors.accent(context).withOpacity(0.1),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(AppIcons.savings_outlined,
-                    size: 14, color: AppColors.primaryLight),
+                    size: 14, color: AppColors.accent(context)),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1529,8 +1532,9 @@ class _MiniBottomNav extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: List.generate(5, (i) {
         final isActive = i == highlightedIndex;
-        final color =
-            isActive ? AppColors.primaryLight : AppColors.textTertiary(context);
+        final color = isActive
+            ? AppColors.accent(context)
+            : AppColors.textTertiary(context);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1555,7 +1559,7 @@ class _MiniBottomNav extends StatelessWidget {
                 height: 4,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.primaryLight,
+                  color: AppColors.accent(context),
                 ),
               ),
             ],
@@ -1642,8 +1646,12 @@ class _AddAccountSlideState extends State<_AddAccountSlide>
           child: Column(
             children: [
               const Spacer(flex: 3),
-              _fadeScale(t, 0.0, 0.35,
-                  Icon(AppIcons.add, size: 56, color: AppColors.primaryLight)),
+              _fadeScale(
+                  t,
+                  0.0,
+                  0.35,
+                  Icon(AppIcons.add,
+                      size: 56, color: AppColors.accent(context))),
               const SizedBox(height: 28),
               _fadeSlide(
                   t,
@@ -1684,16 +1692,16 @@ class _AddAccountSlideState extends State<_AddAccountSlide>
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight,
+                          color: AppColors.accent(context),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         alignment: Alignment.center,
                         child: Text(
                           context.l10nText('Add Account'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.white,
+                            color: AppColors.onAccent(context),
                           ),
                         ),
                       ),

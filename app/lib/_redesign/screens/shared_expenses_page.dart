@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/_redesign/screens/shared_expense_vault_sheets.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/_redesign/widgets/full_account_number_sheet.dart';
 import 'package:totals/_redesign/widgets/transaction_details_sheet.dart';
 import 'package:totals/constants/cash_constants.dart';
 import 'package:totals/data/all_banks_from_assets.dart';
@@ -29,6 +30,7 @@ import 'package:totals/services/shared_expense_realtime_bus.dart';
 import 'package:totals/services/shared_expense_vault_service.dart';
 import 'package:totals/services/totals_engine_client.dart';
 import 'package:totals/utils/account_sort.dart';
+import 'package:totals/utils/payment_address.dart';
 import 'package:totals/utils/text_utils.dart' show formatAmountCompact;
 
 part 'shared_expenses_page.analytics.dart';
@@ -491,7 +493,7 @@ class SharedExpenseFabButton extends StatelessWidget {
                   heroTag: 'shared-expense-fab',
                   onPressed: () {},
                   backgroundColor:
-                      AppColors.primaryLight.withValues(alpha: 0.82),
+                      AppColors.accent(context).withValues(alpha: 0.82),
                   foregroundColor: AppColors.white,
                   elevation: 8,
                   icon: const SizedBox(
@@ -516,8 +518,8 @@ class SharedExpenseFabButton extends StatelessWidget {
               child: FloatingActionButton(
                 heroTag: 'shared-expense-fab',
                 onPressed: config.onPressed,
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accent(context),
+                foregroundColor: AppColors.onAccent(context),
                 elevation: 8,
                 shape: const CircleBorder(),
                 child: const Icon(AppIcons.add, size: 26),
@@ -763,7 +765,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       _syncRealtimeSubscriptions(groups);
       _tryOpenPendingNotificationGroup();
     } catch (error) {
-      _sharedExpensesPageLog('backgroundRefresh failed: $error');
+      _sharedExpensesPageLog('backgroundRefresh failed: ${error.runtimeType}');
     }
   }
 
@@ -774,7 +776,9 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
         _repository.watchGroupListRealtime().listen(
       (_) => _refreshFromGroupListRealtime(),
       onError: (Object error, StackTrace stackTrace) {
-        _sharedExpensesPageLog('group list realtime failed: $error');
+        _sharedExpensesPageLog(
+          'group list realtime failed: ${error.runtimeType}',
+        );
         if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
         _groupListRealtimeSubscription = null;
         _scheduleGroupListRealtimeReconnect(error);
@@ -813,7 +817,9 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       });
       _syncRealtimeSubscriptions(groups);
     } catch (error) {
-      _sharedExpensesPageLog('refresh from tab switch failed: $error');
+      _sharedExpensesPageLog(
+        'refresh from tab switch failed: ${error.runtimeType}',
+      );
     }
   }
 
@@ -834,7 +840,9 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       _syncRealtimeSubscriptions(groups);
       _tryOpenPendingNotificationGroup();
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('group list realtime refresh failed: $error');
+      _sharedExpensesPageLog(
+        'group list realtime refresh failed: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       if (mounted) setState(() => _engineReachable = false);
     } finally {
@@ -887,7 +895,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
         );
       }
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('loadGroups failed: $error');
+      _sharedExpensesPageLog('loadGroups failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       if (mounted) {
         setState(() => _engineReachable = false);
@@ -919,7 +927,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
         return holderName;
       }
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('defaultDisplayName failed: $error');
+      _sharedExpensesPageLog('defaultDisplayName failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     }
     return '';
@@ -957,55 +965,31 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
     return accounts;
   }
 
-  SharedPaymentAddress _addressFromAccount(AccountSummary account) {
-    return SharedPaymentAddress(
-      bankId: account.bankId,
-      accountNumber: account.accountNumber,
-      accountHolderName: account.accountHolderName,
-    );
-  }
-
   Future<SharedPaymentAddress> _defaultPaymentAddress(
     TransactionProvider provider,
   ) async {
-    final accounts = _selectablePaymentAccounts(provider);
-    final hasNonCash = accounts.any((a) => a.bankId != CashConstants.bankId);
+    SharedPaymentAddress? last;
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_sharedExpensePaymentAddressKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          final saved = SharedPaymentAddress.fromJson(
+          last = SharedPaymentAddress.fromJson(
             Map<String, dynamic>.from(decoded),
           );
-          // Honor a saved preference UNLESS it's Cash and the user has a
-          // real account available. Old saves from when Cash was the auto-
-          // default would otherwise keep coming back even after the user
-          // linked a bank account. Cash-as-default only sticks if it's the
-          // only option.
-          if (saved.isValid &&
-              !(saved.bankId == CashConstants.bankId && hasNonCash)) {
-            for (final account in accounts) {
-              if (account.bankId == saved.bankId &&
-                  account.accountNumber == saved.accountNumber) {
-                return _addressFromAccount(account);
-              }
-            }
-          }
         }
       }
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('defaultPaymentAddress failed: $error');
+      _sharedExpensesPageLog(
+        'defaultPaymentAddress failed: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     }
-    // Prefer the first real (non-cash) account. Cash stays selectable in
-    // the picker, just not the auto-selected option.
-    final firstNonCash = accounts.firstWhere(
-      (a) => a.bankId != CashConstants.bankId,
-      orElse: () => accounts.first,
+    return defaultPaymentAddress(
+      _selectablePaymentAccounts(provider),
+      last: last,
     );
-    return _addressFromAccount(firstNonCash);
   }
 
   Future<void> _saveDefaultPaymentAddress(
@@ -1019,7 +1003,9 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
         jsonEncode(paymentAddress.toJson()),
       );
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('saveDefaultPaymentAddress failed: $error');
+      _sharedExpensesPageLog(
+        'saveDefaultPaymentAddress failed: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     }
   }
@@ -1075,7 +1061,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
         _applyRealtimeGroup(group);
       },
       onError: (Object error, StackTrace stackTrace) {
-        _sharedExpensesPageLog('pending realtime failed: $error');
+        _sharedExpensesPageLog('pending realtime failed: ${error.runtimeType}');
         if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
         _pendingRealtimeSubscription = null;
         if (error is TotalsEngineException && error.statusCode == 403) {
@@ -1263,7 +1249,9 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
           setState(() => _groups = fresh);
           _syncRealtimeSubscriptions(fresh);
         } catch (error) {
-          _sharedExpensesPageLog('leaveGroup background failed: $error');
+          _sharedExpensesPageLog(
+            'leaveGroup background failed: ${error.runtimeType}',
+          );
         }
       }());
       return;
@@ -1622,7 +1610,9 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_accountShareDisplayNameKey, trimmed);
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('saveDefaultDisplayName failed: $error');
+      _sharedExpensesPageLog(
+        'saveDefaultDisplayName failed: ${error.runtimeType}',
+      );
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
     }
   }
@@ -1653,7 +1643,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
     );
     if (input == null) return;
 
-    _sharedExpensesPageLog('createGroup submitted name="${input.groupName}"');
+    _sharedExpensesPageLog('createGroup submitted');
     setState(() {
       _isMutating = true;
       _mutationLabel = 'Creating group';
@@ -1685,7 +1675,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       _showSnack(copiedMessage);
       _sharedExpensesPageLog('createGroup done group=${_logId(group.id)}');
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('createGroup failed: $error');
+      _sharedExpensesPageLog('createGroup failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       if (!_maybeShowGroupLimitSheet(error)) {
         _showSnack(error.toString());
@@ -1729,7 +1719,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
     );
     if (input == null) return;
 
-    _sharedExpensesPageLog('joinGroup submitted code="${input.groupName}"');
+    _sharedExpensesPageLog('joinGroup submitted');
     _beginMutation('Sending request');
     try {
       await _saveDefaultDisplayName(input.displayName);
@@ -1743,7 +1733,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       _showSnack(joined.hasGroupKey ? joinedMessage : requestedMessage);
       _sharedExpensesPageLog('joinGroup done');
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('joinGroup failed: $error');
+      _sharedExpensesPageLog('joinGroup failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       if (!_maybeShowGroupLimitSheet(error)) {
         _showSnack(error.toString());
@@ -1795,7 +1785,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       _showSnack(approvedMessage);
       _sharedExpensesPageLog('approveMember done group=${_logId(group.id)}');
     } catch (error, stackTrace) {
-      _sharedExpensesPageLog('approveMember failed: $error');
+      _sharedExpensesPageLog('approveMember failed: ${error.runtimeType}');
       if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
       _showSnack(error.toString());
     } finally {
@@ -1899,7 +1889,7 @@ class _RedesignSharedExpensesPageState extends State<RedesignSharedExpensesPage>
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () => _loadGroups(refreshFromEngine: true),
-          color: AppColors.primaryLight,
+          color: AppColors.accent(context),
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
@@ -2074,12 +2064,12 @@ class _HeaderJoinButton extends StatelessWidget {
     return OutlinedButton.icon(
       onPressed: disabled ? null : onTap,
       icon: isBusy
-          ? const SizedBox(
+          ? SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: AppColors.primaryLight,
+                color: AppColors.accent(context),
               ),
             )
           : Icon(
@@ -2120,19 +2110,19 @@ class _HeaderCreateButton extends StatelessWidget {
     return FilledButton.icon(
       onPressed: disabled ? null : onTap,
       icon: isBusy
-          ? const SizedBox(
+          ? SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: AppColors.white,
+                color: AppColors.onAccent(context),
               ),
             )
-          : const Icon(AppIcons.add, size: 16, color: AppColors.white),
+          : Icon(AppIcons.add, size: 16, color: AppColors.onAccent(context)),
       label: Text(context.l10nText(isBusy ? 'Creating' : 'New')),
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.primaryLight,
-        foregroundColor: AppColors.white,
+        backgroundColor: AppColors.accent(context),
+        foregroundColor: AppColors.onAccent(context),
         minimumSize: const Size(0, 36),
         padding: const EdgeInsets.symmetric(horizontal: 13),
         textStyle: const TextStyle(
@@ -2175,12 +2165,12 @@ class _SharedGroupsSectionHeader extends StatelessWidget {
           IconButton(
             onPressed: isRefreshing ? null : onRefresh,
             icon: isRefreshing
-                ? const SizedBox(
+                ? SizedBox(
                     width: 14,
                     height: 14,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.primaryLight,
+                      color: AppColors.accent(context),
                     ),
                   )
                 : Icon(
@@ -2306,7 +2296,7 @@ class _SharedHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = AppColors.cardColor(context);
-    final tint = AppColors.primaryLight.withValues(alpha: 0.04);
+    final tint = AppColors.accent(context).withValues(alpha: 0.04);
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       decoration: BoxDecoration(
@@ -2791,14 +2781,14 @@ class _SplitGroupOption extends StatelessWidget {
                       height: 28,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                         shape: BoxShape.circle,
                         border: Border.all(color: cardColor, width: 2),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         AppIcons.group_outlined,
                         size: 14,
-                        color: AppColors.white,
+                        color: AppColors.onAccent(context),
                       ),
                     ),
                 ],
@@ -2906,12 +2896,12 @@ class _EmptySharedState extends StatelessWidget {
             width: 92,
             height: 92,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.09),
+              color: AppColors.accent(context).withValues(alpha: 0.09),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: const Icon(
+            child: Icon(
               AppIcons.group_outlined,
-              color: AppColors.primaryLight,
+              color: AppColors.accent(context),
               size: 38,
             ),
           ),
@@ -2941,23 +2931,23 @@ class _EmptySharedState extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: isBusy ? null : onCreate,
               icon: isCreatingGroup
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.white,
+                        color: AppColors.onAccent(context),
                       ),
                     )
-                  : const Icon(AppIcons.add, color: AppColors.white),
+                  : Icon(AppIcons.add, color: AppColors.onAccent(context)),
               label: Text(
                 context.l10nText(
                   isCreatingGroup ? 'Creating group' : 'Create group',
                 ),
               ),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.white,
+                backgroundColor: AppColors.accent(context),
+                foregroundColor: AppColors.onAccent(context),
                 minimumSize: const Size(0, 56),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -2974,12 +2964,12 @@ class _EmptySharedState extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: isBusy ? null : onJoin,
               icon: isSendingRequest
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.primaryLight,
+                        color: AppColors.accent(context),
                       ),
                     )
                   : Icon(
@@ -3039,7 +3029,7 @@ class _CreatingGroupCard extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: AppColors.primaryLight.withValues(alpha: 0.28),
+            color: AppColors.accent(context).withValues(alpha: 0.28),
           ),
           boxShadow: [
             BoxShadow(
@@ -3096,12 +3086,12 @@ class _CreatingGroupCard extends StatelessWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.primaryLight,
+                    color: AppColors.accent(context),
                   ),
                 ),
                 const SizedBox(width: 10),
