@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:totals/_redesign/theme/app_colors.dart';
 import 'package:totals/_redesign/theme/app_icons.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/l10n/app_localizations.dart';
 
 const String tutorialsBucketUrlEnvironmentKey = 'TUTORIALS_BUCKET_URL';
@@ -61,6 +62,15 @@ const String reimbursementDarkPreviewCacheKey =
     'dark-tutorials/reimbursement.mp4';
 const String reimbursementPreviewDescription =
     'Open an incoming transaction and link it to the original expense as a reimbursement. Totals adjusts your spending and budgets by the amount you received.';
+const String teachBankPreviewPlaceholderAsset =
+    'assets/images/tutorials/teach_bank_blurred.webp';
+const String teachBankPreviewCacheKey = 'tutorials/v1/teach_bank_light.mp4';
+const String teachBankDarkPreviewPlaceholderAsset =
+    'assets/images/tutorials/teach_bank_dark_blurred.webp';
+const String teachBankDarkPreviewCacheKey =
+    'dark-tutorials/teach_bank_dark.mp4';
+const String teachBankPreviewDescription =
+    "When Totals can't read a bank SMS, it asks “Was this a transaction?”. Tap Yes and answer a few questions. Totals adds the payment, and the next ones by itself. For a new bank, open Quick Tools on Home and tap Teach a bank.";
 const String telegramBackupPreviewPlaceholderAsset =
     'assets/images/tutorials/telegram_backup_blurred.webp';
 const String telegramBackupPreviewCacheKey = 'tutorials/v1/telegram-backup.mp4';
@@ -97,6 +107,8 @@ String get spendingMapPreviewUrl =>
 String get reimbursementPreviewUrl =>
     _tutorialVideoUrl(reimbursementPreviewCacheKey);
 
+String get teachBankPreviewUrl => _tutorialVideoUrl(teachBankPreviewCacheKey);
+
 String get telegramBackupPreviewUrl =>
     _tutorialVideoUrl(telegramBackupPreviewCacheKey);
 
@@ -117,6 +129,9 @@ String get spendingMapDarkPreviewUrl =>
 
 String get reimbursementDarkPreviewUrl =>
     _tutorialVideoUrl(reimbursementDarkPreviewCacheKey);
+
+String get teachBankDarkPreviewUrl =>
+    _tutorialVideoUrl(teachBankDarkPreviewCacheKey);
 
 String get telegramBackupDarkPreviewUrl =>
     _tutorialVideoUrl(telegramBackupDarkPreviewCacheKey);
@@ -336,6 +351,23 @@ List<FeaturePreviewItem> get totalsFeaturePreviews =>
           icon: Icons.currency_exchange_rounded,
           accentColor: AppColors.blue,
         ),
+        // Nor is it among the tools while it's switched off.
+        if (CustomPatternConstants.enabled)
+          FeaturePreviewItem(
+            title: 'Teach a Bank',
+            summary: 'Show Totals how to read a new SMS',
+            description: teachBankPreviewDescription,
+            videoUrl: teachBankPreviewUrl,
+            videoCacheKey: teachBankPreviewCacheKey,
+            videoPlaceholderAsset: teachBankPreviewPlaceholderAsset,
+            darkVideo: FeaturePreviewVideo(
+              url: teachBankDarkPreviewUrl,
+              cacheKey: teachBankDarkPreviewCacheKey,
+              placeholderAsset: teachBankDarkPreviewPlaceholderAsset,
+            ),
+            icon: AppIcons.school_rounded,
+            isNew: true,
+          ),
         FeaturePreviewItem(
           title: 'Telegram Backup',
           summary: 'Encrypted backups in your private bot chat',

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:totals/_redesign/widgets/feature_preview_sheet.dart';
+import 'package:totals/constants/custom_patterns.dart';
 import 'package:totals/providers/theme_provider.dart';
 
 void main() {
@@ -23,7 +24,7 @@ void main() {
   });
 
   test('default previews use versioned R2 videos and cache keys', () {
-    expect(totalsFeaturePreviews, hasLength(7));
+    expect(totalsFeaturePreviews, hasLength(8));
     final addBankAccountsPreview = totalsFeaturePreviews.first;
     final autoCategorizationPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Auto-Categorization',
@@ -39,6 +40,9 @@ void main() {
     );
     final reimbursementPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Link Reimbursements',
+    );
+    final teachBankPreview = totalsFeaturePreviews.firstWhere(
+      (preview) => preview.title == 'Teach a Bank',
     );
     final telegramBackupPreview = totalsFeaturePreviews.firstWhere(
       (preview) => preview.title == 'Telegram Backup',
@@ -107,6 +111,21 @@ void main() {
     );
     expect(reimbursementPreview.isNew, isFalse);
 
+    // Uploaded under these names.
+    expect(
+      teachBankPreview.videoUrl,
+      'https://tutorials.example.invalid/tutorials/v1/teach_bank_light.mp4',
+    );
+    expect(
+      teachBankPreview.darkVideo!.url,
+      'https://tutorials.example.invalid/dark-tutorials/teach_bank_dark.mp4',
+    );
+    expect(teachBankPreview.videoCacheKey, teachBankPreviewCacheKey);
+    expect(
+      teachBankPreview.videoPlaceholderAsset,
+      teachBankPreviewPlaceholderAsset,
+    );
+
     expect(telegramBackupPreview.videoUrl, telegramBackupPreviewUrl);
     expect(
       telegramBackupPreview.videoUrl,
@@ -146,7 +165,21 @@ void main() {
       totalsFeaturePreviews.where((preview) => preview.isNew).map(
             (preview) => preview.videoCacheKey,
           ),
-      <String>[categorySplitPreviewCacheKey, spendingMapPreviewCacheKey],
+      <String>[
+        categorySplitPreviewCacheKey,
+        spendingMapPreviewCacheKey,
+        teachBankPreviewCacheKey,
+      ],
+    );
+  });
+
+  test('there is no clip about teaching a bank while that is switched off', () {
+    CustomPatternConstants.teaching.value = false;
+    addTearDown(() => CustomPatternConstants.teaching.value = true);
+    expect(totalsFeaturePreviews, hasLength(7));
+    expect(
+      [for (final preview in totalsFeaturePreviews) preview.title],
+      isNot(contains('Teach a Bank')),
     );
   });
 
